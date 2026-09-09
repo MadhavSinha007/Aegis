@@ -131,3 +131,97 @@ class ScanVerdict(BaseModel):
         'within pixel budget',
         'pixel budget exceeded: opaque-region filter likely too loose',
     ]
+
+
+# --- Protocol 3: multi-field private autofill ---------------------------------------------
+# Generalises the single shipping-address slice to a real form. The server still receives NO
+# page text, label, URL/origin, value, OCR string, or pixels -- only a list of opaque field
+# targets, each tagged with an HTML-autocomplete field kind, and a list of which value kinds
+# the user has made available locally (as opaque refs). The planner pairs them; the extension
+# holds and fills the real values. Every model is extra='forbid' + strict.
+
+FieldKind = Literal[
+    'given-name', 'family-name', 'name', 'email', 'tel',
+    'address-line1', 'address-line2', 'address-level2', 'address-level1',
+    'postal-code', 'country-name', 'organization',
+]
+ValueRef = Literal[
+    'GIVEN_NAME_1', 'FAMILY_NAME_1', 'NAME_1', 'EMAIL_1', 'TEL_1',
+    'ADDRESS_LINE1_1', 'ADDRESS_LINE2_1', 'ADDRESS_LEVEL2_1', 'ADDRESS_LEVEL1_1',
+    'POSTAL_CODE_1', 'COUNTRY_NAME_1', 'ORGANIZATION_1',
+]
+# The one opaque ref that stands for each field kind's local value. Kept as an explicit map so
+# a kind can never be paired with an unrelated ref.
+REF_FOR_KIND: dict[str, str] = {
+    'given-name': 'GIVEN_NAME_1', 'family-name': 'FAMILY_NAME_1', 'name': 'NAME_1',
+    'email': 'EMAIL_1', 'tel': 'TEL_1',
+    'address-line1': 'ADDRESS_LINE1_1', 'address-line2': 'ADDRESS_LINE2_1',
+    'address-level2': 'ADDRESS_LEVEL2_1', 'address-level1': 'ADDRESS_LEVEL1_1',
+    'postal-code': 'POSTAL_CODE_1', 'country-name': 'COUNTRY_NAME_1',
+    'organization': 'ORGANIZATION_1',
+}
+
+
+class AutofillControl(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    target: Id
+    fieldKind: FieldKind
+    state: Literal['empty', 'filled']
+
+
+class AutofillCapability(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    valueRef: ValueRef
+    kind: FieldKind
+    available: Literal[True]
+
+    @model_validator(mode='after')
+    def ref_matches_kind(self):
+        if REF_FOR_KIND[self.kind] != self.valueRef:
+            raise ValueError('valueRef does not match kind')
+        return self
+
+
+class AutofillScene(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    pageKind: Literal['checkout', 'signup', 'form', 'unknown']
+    goal: Literal['fill-personal-fields']
+    controls: Annotated[list[AutofillControl], Field(min_length=1, max_length=40)]
+    privateCapabilities: Annotated[list[AutofillCapability], Field(min_length=1, max_length=12)]
+    localVision: SceneLocalVision
+    allowedActions: Annotated[list[Literal['fill']], Field(min_length=1, max_length=1)]
+
+    @model_validator(mode='after')
+    def internally_consistent(self):
+        targets = [c.target for c in self.controls]
+        if len(set(targets)) != len(targets):
+            raise ValueError('duplicate control target')
+        kinds = [c.kind for c in self.privateCapabilities]
+        if len(set(kinds)) != len(kinds):
+            raise ValueError('duplicate capability kind')
+        return self
+
+
+class AutofillRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    protocol: Literal[3]
+    taskId: Id
+    observationId: Id
+    scene: AutofillScene
+
+
+class PlanFillAction(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    action: Literal['fill']
+    actionId: Id
+    target: Id
+    valueRef: ValueRef
+
+
+class AutofillPlan(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    protocol: Literal[3]
+    planId: Id
+    taskId: Id
+    observationId: Id
+    actions: Annotated[list[PlanFillAction], Field(min_length=0, max_length=40)]

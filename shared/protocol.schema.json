@@ -76,6 +76,103 @@
         "target": { "$ref": "#/definitions/id" },
         "valueRef": { "const": "ADDRESS_1" }
       }
+    },
+
+    "fieldKind": {
+      "enum": [
+        "given-name", "family-name", "name", "email", "tel",
+        "address-line1", "address-line2", "address-level2", "address-level1",
+        "postal-code", "country-name", "organization"
+      ]
+    },
+    "valueRef": {
+      "enum": [
+        "GIVEN_NAME_1", "FAMILY_NAME_1", "NAME_1", "EMAIL_1", "TEL_1",
+        "ADDRESS_LINE1_1", "ADDRESS_LINE2_1", "ADDRESS_LEVEL2_1", "ADDRESS_LEVEL1_1",
+        "POSTAL_CODE_1", "COUNTRY_NAME_1", "ORGANIZATION_1"
+      ]
+    },
+    "autofillControl": {
+      "type": "object", "additionalProperties": false,
+      "required": ["target", "fieldKind", "state"],
+      "properties": {
+        "target": { "$ref": "#/definitions/id" },
+        "fieldKind": { "$ref": "#/definitions/fieldKind" },
+        "state": { "enum": ["empty", "filled"] }
+      }
+    },
+    "autofillCapability": {
+      "type": "object", "additionalProperties": false,
+      "required": ["valueRef", "kind", "available"],
+      "properties": {
+        "valueRef": { "$ref": "#/definitions/valueRef" },
+        "kind": { "$ref": "#/definitions/fieldKind" },
+        "available": { "const": true }
+      }
+    },
+    "autofillScene": {
+      "type": "object", "additionalProperties": false,
+      "required": ["pageKind", "goal", "controls", "privateCapabilities", "localVision", "allowedActions"],
+      "properties": {
+        "pageKind": { "enum": ["checkout", "signup", "form", "unknown"] },
+        "goal": { "const": "fill-personal-fields" },
+        "controls": {
+          "type": "array", "minItems": 1, "maxItems": 40,
+          "items": { "$ref": "#/definitions/autofillControl" }
+        },
+        "privateCapabilities": {
+          "type": "array", "minItems": 1, "maxItems": 12,
+          "items": { "$ref": "#/definitions/autofillCapability" }
+        },
+        "localVision": {
+          "type": "object", "additionalProperties": false,
+          "required": ["status", "textPresence", "preview", "pixelsShared", "ocrTextShared"],
+          "properties": {
+            "status": { "const": "passed" },
+            "textPresence": { "enum": ["detected", "not-detected"] },
+            "preview": { "const": "local-only-best-effort" },
+            "pixelsShared": { "const": false },
+            "ocrTextShared": { "const": false }
+          }
+        },
+        "allowedActions": {
+          "type": "array", "minItems": 1, "maxItems": 1,
+          "items": { "const": "fill" }
+        }
+      }
+    },
+    "autofillRequest": {
+      "type": "object", "additionalProperties": false,
+      "required": ["protocol", "taskId", "observationId", "scene"],
+      "properties": {
+        "protocol": { "const": 3 },
+        "taskId": { "$ref": "#/definitions/id" },
+        "observationId": { "$ref": "#/definitions/id" },
+        "scene": { "$ref": "#/definitions/autofillScene" }
+      }
+    },
+    "autofillPlan": {
+      "type": "object", "additionalProperties": false,
+      "required": ["protocol", "planId", "taskId", "observationId", "actions"],
+      "properties": {
+        "protocol": { "const": 3 },
+        "planId": { "$ref": "#/definitions/id" },
+        "taskId": { "$ref": "#/definitions/id" },
+        "observationId": { "$ref": "#/definitions/id" },
+        "actions": {
+          "type": "array", "minItems": 0, "maxItems": 40,
+          "items": {
+            "type": "object", "additionalProperties": false,
+            "required": ["action", "actionId", "target", "valueRef"],
+            "properties": {
+              "action": { "const": "fill" },
+              "actionId": { "$ref": "#/definitions/id" },
+              "target": { "$ref": "#/definitions/id" },
+              "valueRef": { "$ref": "#/definitions/valueRef" }
+            }
+          }
+        }
+      }
     }
   }
 }

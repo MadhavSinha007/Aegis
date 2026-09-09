@@ -7,6 +7,8 @@ ajv.addSchema(schema);
 const code = standaloneCode(ajv, {
   requestValid: 'urn:privacy-agent:protocol#/definitions/request',
   actionValid: 'urn:privacy-agent:protocol#/definitions/action',
+  autofillRequestValid: 'urn:privacy-agent:protocol#/definitions/autofillRequest',
+  autofillPlanValid: 'urn:privacy-agent:protocol#/definitions/autofillPlan',
 });
 await mkdir(new URL('../extension/generated/', import.meta.url), { recursive: true });
 await writeFile(new URL('../extension/generated/validators.js', import.meta.url), code);

@@ -7,7 +7,10 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 
-from server.models import FillAction, PageScanSummary, PlannerRequest, ScanVerdict
+from server.models import (
+    REF_FOR_KIND, AutofillPlan, AutofillRequest, FillAction, PageScanSummary,
+    PlanFillAction, PlannerRequest, ScanVerdict,
+)
 from server.vlm_planner import VlmPlanRejected, plan_action
 from server.chat import create_chat_router
 
@@ -84,6 +87,32 @@ async def plan(request: PlannerRequest):
     return FillAction(action='fill', actionId=str(uuid4()), taskId=request.taskId,
                       observationId=request.observationId, target=request.target,
                       valueRef=request.valueRef)
+
+
+@app.post('/autofill', response_model=AutofillPlan)
+def autofill(request: AutofillRequest):
+    """Protocol 3: multi-field private autofill planner.
+
+    Pairs each empty control with the one available capability of the same field kind and
+    emits a closed fill action for it. Deterministic pairing only -- there is nothing here a
+    model could usefully decide that the kind match doesn't already settle, and it keeps the
+    trust boundary trivial to audit. Receives counts/enums/opaque refs only; no page text or
+    pixels. No request-body logging."""
+    available = {c.kind: c.valueRef for c in request.scene.privateCapabilities}
+    actions: list[PlanFillAction] = []
+    for control in request.scene.controls:
+        if control.state != 'empty':
+            continue
+        ref = available.get(control.fieldKind)
+        if ref is None or ref != REF_FOR_KIND[control.fieldKind]:
+            continue
+        actions.append(PlanFillAction(
+            action='fill', actionId=str(uuid4()), target=control.target, valueRef=ref,
+        ))
+    return AutofillPlan(
+        protocol=3, planId=str(uuid4()), taskId=request.taskId,
+        observationId=request.observationId, actions=actions,
+    )
 
 
 _PIXEL_BUDGET_PCT = 20.0
