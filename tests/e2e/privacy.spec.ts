@@ -611,7 +611,7 @@ test('autofill scan reports when the page has no matching fields', async ({ demo
   await openAutofillSite(demo, '<label for="q">Search</label><input id="q" name="query">');
   await demo.popup.getByRole('button', { name: 'Scan this form' }).click();
   await expect(demo.popup.locator('#af-status')).toHaveAttribute('data-reason', 'no-fields', { timeout: 30_000 });
-  await expect(demo.popup.locator('#af-fields-note')).toContainText('No personal-data fields');
+  await expect(demo.popup.locator('#af-fields-note')).toContainText('No fillable personal-data fields');
   await expect(demo.popup.getByRole('button', { name: 'Fill this page' })).toBeDisabled();
   expect(demo.requests.filter(r => r.includes('/autofill'))).toHaveLength(0);
 });
