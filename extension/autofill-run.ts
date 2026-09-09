@@ -1,0 +1,159 @@
+// Background-side orchestrator for the protocol-3 multi-field autofill flow. Kept separate
+// from background.ts's single shipping-address state machine; rides the same authenticated
+// popup port. The only network call is the one POST to /autofill with buildAutofillPayload's
+// ids/enums/opaque-refs body -- no page text, no screenshot, no value.
+import { buildAutofillPayload, parseAutofillPlan, REF_FOR_KIND, type AutofillControl, type FieldKind, type ValueRef } from './autofill-protocol';
+import { AutofillVault } from './autofill-vault';
+import { readCapped } from './planner-io';
+import { ORIGIN } from './config';
+
+const PLAN_BODY_LIMIT = 16_384;
+const RESTRICTED = /^(chrome|edge|about|moz-extension|chrome-extension|devtools|view-source):/i;
+type Reason = 'success' | 'no-fields' | 'nothing-to-fill' | 'wrong-tab' | 'permission-needed'
+  | 'observation-failed' | 'capture-failed' | 'vision-failed' | 'stale' | 'planner-rejected'
+  | 'timeout' | 'cancelled' | 'navigated';
+class RunError extends Error { constructor(public reason: Reason) { super(reason); } }
+function fail(r: Reason): never { throw new RunError(r); }
+
+type Run = {
+  port: chrome.runtime.Port; abort: AbortController; timer: ReturnType<typeof setTimeout>;
+  stage: 'observe' | 'vision' | 'plan';
+  tabId?: number; documentId?: string; href?: string;
+  observationId: string; taskId: string;
+  vault: AutofillVault; availableKinds: FieldKind[];
+  sentControls: AutofillControl[];
+  pageKind: 'checkout' | 'signup' | 'form' | 'unknown';
+};
+let active: Run | undefined;
+
+const post = (run: Run, m: unknown) => { try { run.port.postMessage(m); } catch { /* closed */ } };
+const live = (run: Run) => { if (active !== run || run.abort.signal.aborted) fail('cancelled'); };
+
+export function finishAutofill(run: Run | undefined, reason: Reason, filled = 0, planned = 0) {
+  if (!run || active !== run) return;
+  active = undefined;
+  clearTimeout(run.timer);
+  run.abort.abort();
+  run.vault.clear();
+  if (run.tabId !== undefined && run.documentId) {
+    void chrome.tabs.sendMessage(run.tabId, { type: 'AF_CANCEL', observationId: run.observationId },
+      { documentId: run.documentId }).catch(() => {});
+  }
+  post(run, { type: 'AUTOFILL_RESULT', reason, filled, planned });
+}
+
+async function afSend<T>(run: Run, message: unknown): Promise<T> {
+  live(run);
+  const r = await chrome.tabs.sendMessage(run.tabId!, message, { documentId: run.documentId });
+  live(run);
+  return r as T;
+}
+
+export async function startAutofill(port: chrome.runtime.Port, windowId: number | undefined,
+                                    entries: Array<[ValueRef, string]>) {
+  if (active) finishAutofill(active, 'cancelled');
+  const vault = new AutofillVault(entries);
+  const run: Run = {
+    port, abort: new AbortController(), stage: 'observe',
+    observationId: crypto.randomUUID(), taskId: crypto.randomUUID(),
+    vault, availableKinds: [], sentControls: [], pageKind: 'unknown',
+    timer: setTimeout(() => finishAutofill(run, 'timeout'), 30_000),
+  };
+  active = run;
+  run.availableKinds = vault.availableKinds(r => REF_FOR_KIND_INVERSE(r as ValueRef)) as FieldKind[];
+  try {
+    if (!run.availableKinds.length) fail('nothing-to-fill');
+    const [tab] = windowId !== undefined
+      ? await chrome.tabs.query({ active: true, windowId })
+      : await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    live(run);
+    const tabId = tab?.id;
+    const tabUrl = tab?.url;
+    if (tabId === undefined || !tabUrl || !/^https?:\/\//.test(tabUrl) || RESTRICTED.test(tabUrl)) fail('wrong-tab');
+    run.tabId = tabId; run.href = tabUrl;
+    const injected = await chrome.scripting
+      .executeScript({ target: { tabId }, files: ['autofill-content.js'] })
+      .catch(() => fail('permission-needed'));
+    live(run);
+    run.documentId = injected[0]?.documentId;
+    if (!run.documentId) fail('observation-failed');
+
+    const observed = await afSend<{ ok: boolean; reason?: string; origin?: string; pageKind?: string; controls?: AutofillControl[] }>(
+      run, { type: 'AF_OBSERVE', observationId: run.observationId });
+    const controls = observed?.controls ?? [];
+    if (!observed?.ok || !controls.length) fail(observed?.reason === 'no-fields' ? 'no-fields' : 'observation-failed');
+    if (observed.origin !== new URL(tabUrl).origin) fail('observation-failed');
+
+    // Send only controls we actually have a value for -- tighter than describing the whole form.
+    const usable = controls.filter(c => run.availableKinds.includes(c.fieldKind));
+    if (!usable.some(c => c.state === 'empty')) fail('nothing-to-fill');
+    run.sentControls = usable;
+    run.pageKind = (['checkout', 'signup', 'form', 'unknown'] as const).includes(observed.pageKind as never)
+      ? observed.pageKind as 'checkout' | 'signup' | 'form' | 'unknown' : 'unknown';
+
+    const screenshot = await chrome.tabs
+      .captureVisibleTab(tab!.windowId, { format: 'png' })
+      .catch(() => fail('capture-failed'));
+    live(run);
+    run.stage = 'vision';
+    post(run, {
+      type: 'AUTOFILL_CAPTURE', taskId: run.taskId, screenshot,
+      controls: usable, pageKind: run.pageKind,
+    });
+  } catch (e) {
+    finishAutofill(run, e instanceof RunError ? e.reason : 'observation-failed');
+  }
+}
+
+export async function autofillVision(run: Run | undefined, msg: { taskId: string; ok: boolean; textPixels: number }) {
+  if (!run || active !== run || run.stage !== 'vision' || msg.taskId !== run.taskId) return;
+  try {
+    if (!msg.ok) fail('vision-failed');
+    run.stage = 'plan';
+    const fresh = await afSend<{ ok: boolean; origin?: string }>(run, { type: 'AF_CHECK', observationId: run.observationId });
+    if (!fresh?.ok) fail('stale');
+
+    const payload = buildAutofillPayload({
+      taskId: run.taskId, observationId: run.observationId, pageKind: run.pageKind,
+      controls: run.sentControls, availableKinds: run.availableKinds, textPixels: msg.textPixels,
+    });
+    post(run, { type: 'AUTOFILL_PAYLOAD', payload });
+
+    const response = await fetch(`${ORIGIN}/autofill`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+      signal: run.abort.signal, redirect: 'error', credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
+    });
+    live(run);
+    if (!response.ok) fail('planner-rejected');
+    const text = await readCapped(response, PLAN_BODY_LIMIT).catch(() => fail('planner-rejected'));
+    live(run);
+
+    let actions: ReturnType<typeof parseAutofillPlan>;
+    try {
+      actions = parseAutofillPlan(JSON.parse(text), run.sentControls, run.availableKinds);
+    } catch { return fail('planner-rejected'); }
+    if (!actions.length) { finishAutofill(run, 'success', 0, 0); return; }
+
+    const fresh2 = await afSend<{ ok: boolean }>(run, { type: 'AF_CHECK', observationId: run.observationId });
+    if (!fresh2?.ok) fail('stale');
+
+    const fills: Array<{ target: string; value: string }> = [];
+    for (const a of actions) {
+      try { fills.push({ target: a.target, value: run.vault.resolve(a.valueRef) }); }
+      catch { fail('planner-rejected'); }
+    }
+    const result = await afSend<{ ok: boolean; filled?: number }>(run, {
+      type: 'AF_FILL', observationId: run.observationId, fills,
+    });
+    if (!result?.ok) fail('stale');
+    finishAutofill(run, 'success', result.filled ?? 0, actions.length);
+  } catch (e) {
+    finishAutofill(run, e instanceof RunError ? e.reason : 'stale');
+  }
+}
+
+export const getActiveAutofill = () => active;
+
+// autofill-protocol exports REF_FOR_KIND (kind -> ref); the vault needs ref -> kind.
+const _INVERSE = Object.fromEntries(Object.entries(REF_FOR_KIND).map(([k, v]) => [v, k])) as Record<ValueRef, FieldKind>;
+function REF_FOR_KIND_INVERSE(ref: ValueRef): FieldKind { return _INVERSE[ref]; }

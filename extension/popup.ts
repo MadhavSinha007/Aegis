@@ -131,6 +131,8 @@ port.onMessage.addListener(message => {
 port.onDisconnect.addListener(() => {
   generation++; supersedePreview(); previewBuilding = false; busy(false);
   run.disabled = true; status.textContent = 'Connection closed. Reopen the extension.';
+  afGeneration++;
+  try { afRun.disabled = true; afCancel.disabled = true; } catch { /* autofill wiring not ready */ }
 });
 
 // ---------------------------------------------------------------- Page perception
@@ -181,6 +183,7 @@ for (const tab of document.querySelectorAll<HTMLButtonElement>('.tab')) {
       t.setAttribute('aria-selected', String(on));
     }
     (document.querySelector<HTMLElement>('#tab-fill')!).hidden = tab.dataset.tab !== 'fill';
+    (document.querySelector<HTMLElement>('#tab-autofill')!).hidden = tab.dataset.tab !== 'autofill';
     (document.querySelector<HTMLElement>('#tab-scan')!).hidden = tab.dataset.tab !== 'scan';
   });
 }
@@ -289,6 +292,72 @@ scanCopy.addEventListener('click', async () => {
   await navigator.clipboard.writeText(JSON.stringify(scanSnapshot, null, 2));
   scanCopy.textContent = 'Copied';
   setTimeout(() => { scanCopy.textContent = 'Copy snapshot JSON'; }, 1200);
+});
+
+// ---------------------------------------------------------------- Autofill (protocol 3)
+// Multi-field private autofill. Values live only in these inputs (and, once captured, in the
+// background's one-use vault); the planner sees opaque refs only.
+const afRun = document.querySelector<HTMLButtonElement>('#af-run')!;
+const afCancel = document.querySelector<HTMLButtonElement>('#af-cancel')!;
+const afStatus = document.querySelector<HTMLElement>('#af-status')!;
+const afPayload = document.querySelector<HTMLElement>('#af-payload')!;
+const afMetrics = document.querySelector<HTMLElement>('#af-metrics')!;
+const afInputs = [...document.querySelectorAll<HTMLInputElement>('.af-grid input[data-ref]')];
+let afGeneration = 0;
+
+const AF_RESULT_TEXT: Record<string, string> = {
+  success: 'Done. Fields filled locally.',
+  'no-fields': 'No fillable personal-data fields found on this page.',
+  'nothing-to-fill': 'None of this page\'s fields match a value you entered.',
+  'wrong-tab': 'Open an http(s) page in this window, then reopen the extension.',
+  'permission-needed': 'Could not access the tab. Make the site tab active and click the toolbar icon again.',
+  'observation-failed': 'Blocked: could not read the page fields.',
+  'capture-failed': 'Blocked: screen capture failed. Wait a moment and retry.',
+  'vision-failed': 'Blocked: local vision check failed.',
+  stale: 'Blocked: the page changed during the run. Nothing further was filled.',
+  'planner-rejected': 'Blocked: the planner response failed validation. Nothing filled.',
+  timeout: 'Blocked: task timed out.',
+  cancelled: 'Cancelled.',
+  navigated: 'Blocked: the page navigated. Task cleared.',
+};
+
+function afBusy(on: boolean) { afRun.disabled = on; afCancel.disabled = !on; }
+
+afRun.addEventListener('click', () => {
+  const entries = afInputs
+    .map(i => [i.dataset.ref!, i.value.trim()] as [string, string])
+    .filter(([, v]) => v !== '');
+  if (!entries.length) { afStatus.textContent = 'Enter at least one value first.'; return; }
+  afGeneration++;
+  afBusy(true);
+  afStatus.textContent = 'Reading the form locally…';
+  afPayload.textContent = 'No request sent.';
+  afMetrics.textContent = '';
+  void chrome.windows.getCurrent().then(w => port.postMessage({ type: 'AUTOFILL_START', windowId: w.id, entries }));
+});
+afCancel.addEventListener('click', () => { afGeneration++; port.postMessage({ type: 'AUTOFILL_CANCEL' }); });
+
+port.onMessage.addListener(message => {
+  if (message.type === 'AUTOFILL_CAPTURE') {
+    const token = afGeneration;
+    for (const i of afInputs) i.value = '';                 // task captured -> clear plaintext
+    afStatus.textContent = `Running local vision on ${message.controls.length} field(s)…`;
+    void inspectScreenshot(message.screenshot).then(result => {
+      if (token !== afGeneration) return;
+      afMetrics.textContent = `PP-OCRv4 · ${Math.round(result.milliseconds)} ms · ${result.textPixels} text pixels`;
+      port.postMessage({ type: 'AUTOFILL_VISION', taskId: message.taskId, ok: true, textPixels: result.textPixels });
+    }).catch(() => {
+      if (token === afGeneration) port.postMessage({ type: 'AUTOFILL_VISION', taskId: message.taskId, ok: false });
+    });
+  } else if (message.type === 'AUTOFILL_PAYLOAD') {
+    afPayload.textContent = JSON.stringify(message.payload, null, 2);
+    afStatus.textContent = 'Planner receives field references only…';
+  } else if (message.type === 'AUTOFILL_RESULT') {
+    afBusy(false);
+    afStatus.textContent = AF_RESULT_TEXT[message.reason] ?? 'Done.';
+    afStatus.dataset.reason = message.reason ?? '';
+    if (message.reason === 'success') afMetrics.textContent = `Filled ${message.filled} of ${message.planned} planned field(s).`;
+  }
 });
 
 port.onMessage.addListener(message => {

@@ -52,6 +52,8 @@ const configs = [
   // Phase 1 "Scan page" content script (ported from src/content/content.js). Injected
   // on demand into the active tab; reads the DOM, never calls the network.
   { ...common, entryPoints: ['extension/pagescan.ts'], outfile: `${outDir}/pagescan.js`, format: 'iife' },
+  // Protocol-3 multi-field autofill content script. Injected on demand; never calls the network.
+  { ...common, entryPoints: ['extension/autofill-content.ts'], outfile: `${outDir}/autofill-content.js`, format: 'iife' },
   { ...common, entryPoints: ['extension/popup.ts'], outfile: `${outDir}/popup.js`, format: 'esm', plugins: [{
     name: 'packaged-ort', setup(builder) {
       builder.onResolve({ filter: /^onnxruntime-web\/wasm$/ }, () => ({ path: './vendor/ort.wasm.min.mjs', external: true }));

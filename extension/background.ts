@@ -3,6 +3,7 @@ import { Task, type Binding } from './task';
 import { readCapped } from './planner-io';
 import { ORIGIN, FIXTURE_URL as FIXTURE, PLANNER_URL as PLANNER } from './config';
 import { runScan, toggleOverlay, ScanError } from './scan';
+import { startAutofill, autofillVision, finishAutofill, getActiveAutofill } from './autofill-run';
 
 const PLANNER_BODY_LIMIT = 4096;
 // Trims a trailing slash or an accidental ?query/#hash before the exact-match check below --
@@ -230,17 +231,29 @@ chrome.runtime.onConnect.addListener(port => {
         });
     } else if (message.type === 'OVERLAY_TOGGLE') {
       void toggleOverlay(!!message.on);
+    } else if (message.type === 'AUTOFILL_START') {
+      void startAutofill(port, message.windowId, message.entries ?? []);
+    } else if (message.type === 'AUTOFILL_VISION') {
+      void autofillVision(getActiveAutofill(), message);
+    } else if (message.type === 'AUTOFILL_CANCEL') {
+      finishAutofill(getActiveAutofill(), 'cancelled');
     }
   });
   port.onDisconnect.addListener(() => {
     if (active?.port === port) finish(active, STATUS.cancelled, 'cancelled');
+    const af = getActiveAutofill();
+    if (af?.port === port) finishAutofill(af, 'cancelled');
   });
 });
 chrome.tabs.onUpdated.addListener((tabId, change) => {
   if (active?.tabId === tabId && (change.status === 'loading' || change.url)) {
     finish(active, STATUS.navigated, 'navigated');
   }
+  const af = getActiveAutofill();
+  if (af?.tabId === tabId && (change.status === 'loading' || change.url)) finishAutofill(af, 'navigated');
 });
 chrome.tabs.onRemoved.addListener(tabId => {
   if (active?.tabId === tabId) finish(active, STATUS.cancelled, 'cancelled');
+  const af = getActiveAutofill();
+  if (af?.tabId === tabId) finishAutofill(af, 'cancelled');
 });

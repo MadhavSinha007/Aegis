@@ -13,6 +13,7 @@
 
   <nav class="tabs" role="tablist">
     <button class="tab is-on" type="button" data-tab="fill" role="tab" aria-selected="true">Private fill</button>
+    <button class="tab" type="button" data-tab="autofill" role="tab" aria-selected="false">Autofill</button>
     <button class="tab" type="button" data-tab="scan" role="tab" aria-selected="false">Page perception</button>
   </nav>
 
@@ -38,6 +39,33 @@
         <img id="preview-image" class="hidden" alt="Local sanitized preview, never uploaded">
       </details>
       <p class="note">Keep this popup open while running. Closing it cancels the task. Fills one empty shipping street-address field. Does not submit forms. This is not a general PII detector.</p>
+    </main>
+  </section>
+
+  <section id="tab-autofill" class="tabpane" role="tabpanel" hidden>
+    <main>
+      <p class="eyebrow">ON-DEVICE · MULTI-FIELD</p>
+      <h2 class="h1">Fill a real form privately.</h2>
+      <p class="intro">Your values stay in the extension. The planner only sees which field kinds exist and which you have values for — as opaque references. It never sees the page, its text, or your data.</p>
+      <div class="af-grid">
+        <label>First name<input data-ref="GIVEN_NAME_1" type="text" autocomplete="off" spellcheck="false" maxlength="120"></label>
+        <label>Last name<input data-ref="FAMILY_NAME_1" type="text" autocomplete="off" spellcheck="false" maxlength="120"></label>
+        <label class="af-wide">Full name<input data-ref="NAME_1" type="text" autocomplete="off" spellcheck="false" maxlength="200"></label>
+        <label class="af-wide">Email<input data-ref="EMAIL_1" type="text" autocomplete="off" spellcheck="false" maxlength="200"></label>
+        <label class="af-wide">Phone<input data-ref="TEL_1" type="text" autocomplete="off" spellcheck="false" maxlength="40"></label>
+        <label class="af-wide">Address line 1<input data-ref="ADDRESS_LINE1_1" type="text" autocomplete="off" spellcheck="false" maxlength="200"></label>
+        <label class="af-wide">Address line 2<input data-ref="ADDRESS_LINE2_1" type="text" autocomplete="off" spellcheck="false" maxlength="200"></label>
+        <label>City<input data-ref="ADDRESS_LEVEL2_1" type="text" autocomplete="off" spellcheck="false" maxlength="120"></label>
+        <label>State / region<input data-ref="ADDRESS_LEVEL1_1" type="text" autocomplete="off" spellcheck="false" maxlength="120"></label>
+        <label>Postal code<input data-ref="POSTAL_CODE_1" type="text" autocomplete="off" spellcheck="false" maxlength="40"></label>
+        <label>Country<input data-ref="COUNTRY_NAME_1" type="text" autocomplete="off" spellcheck="false" maxlength="120"></label>
+        <label class="af-wide">Organisation<input data-ref="ORGANIZATION_1" type="text" autocomplete="off" spellcheck="false" maxlength="200"></label>
+      </div>
+      <p class="note">Kept in this popup only until the task is captured, then cleared. Filled values become visible to the website. Leave a field blank to not offer it.</p>
+      <div class="actions"><button id="af-run" type="button">Fill this page</button><button id="af-cancel" type="button" disabled>Cancel</button></div>
+      <p id="af-status" role="status" aria-live="polite">Enter the values you want available, open a form, then run.</p>
+      <details><summary>What leaves this device?</summary><pre id="af-payload">No request sent.</pre></details>
+      <p id="af-metrics" class="note"></p>
     </main>
   </section>
 

@@ -90,6 +90,13 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #e8edf5; paddi
 .hidden { display: none; }
 #local-address { width: 100%; padding: 10px; margin-top: 6px; border: 1px solid #8296b2; border-radius: 8px; font: inherit; }
 
+/* ---- autofill multi-field form ---- */
+.af-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; margin: 14px 0 6px; }
+.af-grid label { display: flex; flex-direction: column; font-size: 11px; color: #465774; gap: 3px; }
+.af-grid .af-wide { grid-column: 1 / -1; }
+.af-grid input { width: 100%; padding: 7px 9px; border: 1px solid #8296b2; border-radius: 7px; font: inherit; font-size: 13px; }
+#af-status { min-height: 34px; font-weight: 600; font-size: 13px; }
+
 /* ---- page-perception pane ---- */
 .msg { margin: 0; padding: 10px 16px; background: #fcebeb; border-bottom: 1px solid #f0c8c8; color: #7a2020; font-size: 12px; }
 .msg[hidden] { display: none; }
