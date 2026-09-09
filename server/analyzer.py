@@ -105,6 +105,55 @@ class PiiResult(BaseModel):
     entities: list[PiiEntity]
 
 
+MAX_SCENE_TEXTS = 2000
+MAX_SCENE_TEXT_LEN = 4000
+
+
+class SceneRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    protocol: Literal[1]
+    imageBase64: Annotated[str, Field(max_length=MAX_IMAGE_B64_CHARS)] | None = None
+    # Caller-supplied text units (e.g. DOM textRuns), scanned alongside OCR output.
+    texts: Annotated[list[Annotated[str, Field(max_length=MAX_SCENE_TEXT_LEN)]],
+                     Field(max_length=MAX_SCENE_TEXTS)] = []
+    devicePixelRatio: Annotated[float, Field(ge=0.1, le=8.0)] = 1.0
+    minScore: Annotated[float, Field(ge=0.0, le=1.0)] = 0.4
+
+    @field_validator('imageBase64')
+    @classmethod
+    def _valid_png(cls, value):
+        if value is not None:
+            _decode_png(value)
+        return value
+
+
+class SceneLine(BaseModel):
+    """One OCR line. NO recognised text is returned -- only a presence flag, geometry, and the
+    entity *types* found in it."""
+    model_config = ConfigDict(extra='forbid', strict=True)
+    box: tuple[float, float, float, float]
+    pii: list[str]
+    secrets: list[str]
+    redact: bool
+
+
+class SceneTextFinding(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    index: int
+    pii: list[str]
+    secrets: list[str]
+
+
+class SceneResult(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    protocol: Literal[1]
+    ocrEngine: str | None
+    lines: list[SceneLine]
+    textFindings: list[SceneTextFinding]
+    # Boxes (source pixels) the caller should mask before anything is shown/sent.
+    redactions: list[tuple[float, float, float, float]]
+
+
 def create_analyzer_router() -> APIRouter:
     router = APIRouter(prefix='/analyze')
 
@@ -135,6 +184,57 @@ def create_analyzer_router() -> APIRouter:
             return JSONResponse(status_code=503, content={'error': 'pii engine unavailable'})
         return PiiResult(protocol=1, engine='presidio-spacy-lg',
                          entities=[PiiEntity(type=t, start=s, end=e, score=sc) for t, s, e, sc in spans])
+
+    @router.post('/scene', response_model=SceneResult)
+    def scene(body: SceneRequest, request: Request):
+        blocked = _loopback_only(request)
+        if blocked is not None:
+            return blocked
+        if body.imageBase64 is None and not body.texts:
+            return JSONResponse(status_code=422, content={'error': 'invalid analyzer request'})
+
+        from server.pii import analyze_pii, PiiUnavailable
+        from server.secrets import find_secrets
+
+        def scan(text: str) -> tuple[list[str], list[str]]:
+            if not text.strip():
+                return [], []
+            try:
+                pii = sorted({t for t, *_ in analyze_pii(text, min_score=body.minScore)})
+            except PiiUnavailable:
+                raise
+            secrets = sorted({k for k, *_ in find_secrets(text)})
+            return pii, secrets
+
+        lines: list[SceneLine] = []
+        redactions: list[tuple[float, float, float, float]] = []
+        ocr_engine: str | None = None
+
+        try:
+            if body.imageBase64 is not None:
+                from server.ocr import run_ocr, OcrUnavailable
+                try:
+                    ocr_lines = run_ocr(_decode_png(body.imageBase64), body.devicePixelRatio)
+                    ocr_engine = 'rapidocr-ppocrv4'
+                except OcrUnavailable:
+                    return JSONResponse(status_code=503, content={'error': 'ocr engine unavailable'})
+                for text, box, _score in ocr_lines:
+                    pii, secrets = scan(text)
+                    redact = bool(pii or secrets)
+                    lines.append(SceneLine(box=box, pii=pii, secrets=secrets, redact=redact))
+                    if redact:
+                        redactions.append(box)
+
+            text_findings: list[SceneTextFinding] = []
+            for i, text in enumerate(body.texts):
+                pii, secrets = scan(text)
+                if pii or secrets:
+                    text_findings.append(SceneTextFinding(index=i, pii=pii, secrets=secrets))
+        except PiiUnavailable:
+            return JSONResponse(status_code=503, content={'error': 'pii engine unavailable'})
+
+        return SceneResult(protocol=1, ocrEngine=ocr_engine, lines=lines,
+                           textFindings=text_findings, redactions=redactions)
 
     return router
 
