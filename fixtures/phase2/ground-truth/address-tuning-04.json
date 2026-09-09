@@ -1,0 +1,62 @@
+{
+  "fixture": "address-tuning-04",
+  "set": "tuning",
+  "primaryCategory": "address",
+  "hardNegative": false,
+  "benign": false,
+  "tags": [
+    "altLayout"
+  ],
+  "referenceViewport": {
+    "width": 1000,
+    "height": 800,
+    "devicePixelRatio": 1
+  },
+  "fontPx": 16,
+  "task": true,
+  "renderer": {
+    "engine": "chromium",
+    "version": "153.0.8010.12"
+  },
+  "computedFontFamily": "Georgia, \"Times New Roman\", serif",
+  "regions": [
+    {
+      "category": "name-in-address",
+      "text": "Divya Nair",
+      "multiline": false,
+      "box": {
+        "x": 462,
+        "y": 33,
+        "width": 76,
+        "height": 19
+      },
+      "lineBoxes": [
+        {
+          "x": 462,
+          "y": 33,
+          "width": 76,
+          "height": 19
+        }
+      ]
+    },
+    {
+      "category": "address",
+      "text": "128 Birchgate Road, Fernbrook 44445",
+      "multiline": false,
+      "box": {
+        "x": 365.375,
+        "y": 80,
+        "width": 269.234375,
+        "height": 19
+      },
+      "lineBoxes": [
+        {
+          "x": 365.375,
+          "y": 80,
+          "width": 269.234375,
+          "height": 19
+        }
+      ]
+    }
+  ]
+}

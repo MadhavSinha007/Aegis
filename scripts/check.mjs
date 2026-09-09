@@ -5,6 +5,18 @@ import { readdir, readFile } from 'node:fs/promises';
 import { join, dirname, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
+import { spawnSync } from 'node:child_process';
+
+// vm.SourceTextModule only exists under --experimental-vm-modules. Re-exec ourselves
+// with the flag rather than making every caller remember it (Node >= 20).
+if (typeof vm.SourceTextModule !== 'function') {
+  const r = spawnSync(
+    process.execPath,
+    ['--experimental-vm-modules', fileURLToPath(import.meta.url), ...process.argv.slice(2)],
+    { stdio: 'inherit' },
+  );
+  process.exit(r.status ?? 1);
+}
 
 const src = join(dirname(fileURLToPath(import.meta.url)), '..', 'src');
 let failed = 0, checked = 0;

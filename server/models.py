@@ -1,0 +1,89 @@
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+Id = Annotated[str, Field(pattern=r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$')]
+
+# --- Sanitized scene (protocol 2) -----------------------------------------------------------
+# A bounded, enum-only description of the browser task. Carries NO private value, page text,
+# label, URL/origin, OCR string, or pixels -- see docs/superpowers/specs/2026-09-09-sanitized-
+# qwen-scene-design.md. Every model is extra='forbid' + strict so an unknown key or off-enum
+# value is a hard reject before Qwen.
+
+
+class SceneControl(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    target: Id
+    fieldKind: Literal['shipping-address']
+    state: Literal['empty', 'filled']
+
+
+class SceneCapability(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    valueRef: Literal['ADDRESS_1']
+    kind: Literal['address']
+    available: bool
+
+
+class SceneLocalVision(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    status: Literal['passed']
+    textPresence: Literal['detected', 'not-detected']
+    preview: Literal['local-only-best-effort']
+    # Fixed protocol assertions, not client feature flags: they make the privacy property
+    # visible to Qwen and checkable at both boundaries.
+    pixelsShared: Literal[False]
+    ocrTextShared: Literal[False]
+
+    @field_validator('pixelsShared', 'ocrTextShared', mode='before')
+    @classmethod
+    def false_boolean_only(cls, value):
+        if value is not False:
+            raise ValueError('sharing assertions must be false booleans')
+        return value
+
+
+class Scene(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    pageKind: Literal['checkout', 'form', 'unknown']
+    goal: Literal['fill-shipping-address']
+    controls: Annotated[list[SceneControl], Field(min_length=1, max_length=1)]
+    privateCapabilities: Annotated[list[SceneCapability], Field(min_length=1, max_length=1)]
+    localVision: SceneLocalVision
+    allowedActions: Annotated[list[Literal['fill']], Field(min_length=1, max_length=1)]
+
+
+class PlannerRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    protocol: Literal[2]
+    taskId: Id
+    observationId: Id
+    target: Id
+    fieldKind: Literal['shipping-address']
+    valueRef: Literal['ADDRESS_1']
+    scene: Scene
+
+    @model_validator(mode='after')
+    def scene_matches_protocol(self):
+        if self.scene is not None:
+            # Cross-checks: the scene may only describe the ONE authorised binding, never a
+            # different target/value than the request already commits to.
+            c = self.scene.controls[0]
+            cap = self.scene.privateCapabilities[0]
+            if c.target != self.target or c.fieldKind != self.fieldKind:
+                raise ValueError('scene control does not match the request binding')
+            if cap.valueRef != self.valueRef:
+                raise ValueError('scene capability does not match the request valueRef')
+            if c.state != 'empty' or cap.available is not True:
+                raise ValueError('fill requires an empty field and available capability')
+        return self
+
+
+class FillAction(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    action: Literal['fill']
+    actionId: Id
+    taskId: Id
+    observationId: Id
+    target: Id
+    valueRef: Literal['ADDRESS_1']

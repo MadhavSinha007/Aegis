@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en"><head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacy Agent</title><link rel="stylesheet" href="popup.css">
+</head><body><main>
+  <p class="eyebrow">ON-DEVICE · SYNTHETIC DEMO</p>
+  <h1>Keep the address here.</h1>
+  <p class="intro">Vision runs locally. The planner receives a field reference, plus fixed scene facts, never the address or page pixels.</p>
+  <div class="withheld" role="img" aria-label="All screenshot pixels withheld from planner">
+    <span>PAGE PIXELS WITHHELD</span><small>No page pixels sent to the planner</small>
+  </div>
+  <p id="status" role="status" aria-live="polite">Open a page with one shipping street-address field, enter your street address, then run.</p>
+  <label for="local-address">Your street address (one line)</label>
+  <input id="local-address" type="text" maxlength="200" autocomplete="off" spellcheck="false">
+  <p class="note">Held in this popup until you close it. Run fills this address into the website, which can then read it. Leave blank only for the synthetic localhost fixture.</p>
+  <div class="actions"><button id="run" type="button">Run private fill</button><button id="cancel" type="button" disabled>Cancel</button></div>
+  <details><summary>What leaves this device?</summary><pre id="payload">No request sent.</pre></details>
+  <p id="planner-mode" class="note"></p>
+  <p id="decision" class="note" aria-live="polite"></p>
+  <p id="metrics" class="note"></p>
+  <details><summary>Local sanitized preview (prototype -- never sent)</summary>
+    <p id="preview-status" class="note" role="status" aria-live="polite">Not sent. Local-only preview.</p>
+    <img id="preview-image" class="hidden" alt="Local sanitized preview, never uploaded">
+  </details>
+  <p class="note">Keep this popup open while running. Closing it cancels the task. Fills one empty shipping street-address field. Does not submit forms. This is not a general PII detector.</p>
+</main><script type="module" src="popup.js"></script></body></html>

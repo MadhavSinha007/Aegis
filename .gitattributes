@@ -1,0 +1,16 @@
+# Deterministic line endings across platforms. The Phase 2 fixture set is frozen
+# by SHA256 (tests/phase2-fixtures.test.ts) and the packaged model dictionary is
+# integrity-checked at build time, so a CRLF checkout on Windows must not alter
+# byte content. Normalize all text to LF in the repo and on checkout everywhere.
+* text=auto eol=lf
+
+# Explicitly binary — never touch these.
+*.png binary
+*.onnx binary
+*.ico binary
+*.gif binary
+*.jpg binary
+*.jpeg binary
+*.pdf binary
+*.woff binary
+*.woff2 binary

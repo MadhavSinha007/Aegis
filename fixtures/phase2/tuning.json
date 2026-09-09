@@ -1,0 +1,207 @@
+{
+  "set": "tuning",
+  "frozenAt": "commit that introduces this file",
+  "count": 25,
+  "fixtures": [
+    {
+      "id": "address-tuning-00",
+      "primaryCategory": "address",
+      "hardNegative": false,
+      "benign": false,
+      "htmlSha256": "ed7398c3d0578f63c4192929ac2ed2156d39c10af9c32d3685a9d7c501b8694b",
+      "groundTruthSha256": "bbc701bc79461f9797819add9261103614fe1b791239010c953aeabf7fd5dcf8"
+    },
+    {
+      "id": "address-tuning-01",
+      "primaryCategory": "address",
+      "hardNegative": false,
+      "benign": false,
+      "htmlSha256": "11fa90003d2a59849a583f7d957d607a3990ed12028c94f9e4995fa3b2444885",
+      "groundTruthSha256": "6ad056c365ae8569e98fe47d71087c1189d843e27dec08265d111ab7b4668d6b"
+    },
+    {
+      "id": "address-tuning-02",
+      "primaryCategory": "address",
+      "hardNegative": false,
+      "benign": false,
+      "htmlSha256": "5e1d00a613f56c710f29095167c7b8f87665c7a6bd5a68bb56497a1a889a0e3c",
+      "groundTruthSha256": "11ee1db7f9cf8deef9d01f58757c33ef6e61db6c9582781464f8772e8684296e"
+    },
+    {
+      "id": "address-tuning-03",
+      "primaryCategory": "address",
+      "hardNegative": false,
+      "benign": false,
+      "htmlSha256": "cdc7b973f921036241ea8e20f76e2fce7b6b1543d349a6a441b5f9c1a0d6ab6d",
+      "groundTruthSha256": "384173d27db5645c3356a3fcf611919f206197a298001891845a77bf4b9ca0e8"
+    },
+    {
+      "id": "address-tuning-04",
+      "primaryCategory": "address",
+      "hardNegative": false,
+      "benign": false,
+      "htmlSha256": "6c422b581b5f0b7cde24bc517e1ba115565ebb96ed47cbc3c2867e5b25dd6862",
+      "groundTruthSha256": "a186d09683c2247db824517ddd9669c766840534d8dd81c6ccc542df83f75a44"
+    },
+    {
+      "id": "address-tuning-05",
+      "primaryCategory": "address",
+      "hardNegative": false,
+      "benign": false,
+      "htmlSha256": "518b04c0e73e3a32fbd5d0387cb72a66dc4feebbd5a75f764e6c21e075843138",
+      "groundTruthSha256": "8e27dc708a15322ce6d60ffc3b30b16af2a2b0420447df2c06d15d18fb83842f"
+    },
+    {
+      "id": "phone-tuning-00",
+      "primaryCategory": "phone",
+      "hardNegative": false,
+      "benign": false,
+      "htmlSha256": "2327a3d7ac18ce246b65a77abd80b9dd62d548bd0571e2768f2cf7bbd4352aa8",
+      "groundTruthSha256": "a8d0184ccdc69cf156d207cd0553c7a8266a17299c965a64cdd74745faad747a"
+    },
+    {
+      "id": "phone-tuning-01",
+      "primaryCategory": "phone",
+      "hardNegative": false,
+      "benign": false,
+      "htmlSha256": "bcd460ea2f6bc9796a23783d8671cc37e0ac5b9de53df0a2c49766b2fe130f6e",
+      "groundTruthSha256": "aff124d519c1eeaa03b51d29573c1980b64b0026f711f4d08dc7e038f7b3aa64"
+    },
+    {
+      "id": "phone-tuning-02",
+      "primaryCategory": "phone",
+      "hardNegative": false,
+      "benign": false,
+      "htmlSha256": "38150b912da0f03c8b38b2cf59fa6997c143f1d61c440dbe9d946792feafefbe",
+      "groundTruthSha256": "d98fe215b9b1f5e401b2afb53385c4d82dbde7c6820fb0703e09a8d6c84fb9e9"
+    },
+    {
+      "id": "phone-tuning-03",
+      "primaryCategory": "phone",
+      "hardNegative": false,
+      "benign": false,
+      "htmlSha256": "973242e8673cbba21b00df80a75c7590717fe00c756159bdaa850cdf97fd7172",
+      "groundTruthSha256": "cc2c7c14d98957859ed68dbc3c53dc002407b3ee3ae8a07d2c1a0de0d4524d9f"
+    },
+    {
+      "id": "phone-tuning-04",
+      "primaryCategory": "phone",
+      "hardNegative": false,
+      "benign": false,
+      "htmlSha256": "4dd1b99f813bccf75c725a2e0f6bb11a2ae399028f692d2c470193e8aec71148",
+      "groundTruthSha256": "c5e86e94a730f983422886946225d0f4ec1cfe55a9311bdbb13c0ada5733ae17"
+    },
+    {
+      "id": "phone-tuning-05",
+      "primaryCategory": "phone",
+      "hardNegative": false,
+      "benign": false,
+      "htmlSha256": "bf07d13db4a3db27b23441eb1745d49a8ccfc8d82ea72ba1b9c9081e31a225d5",
+      "groundTruthSha256": "d096637bda6cb2587adec780a8272341ff1f405543226dc683ea21dc56b2e8e2"
+    },
+    {
+      "id": "email-tuning-00",
+      "primaryCategory": "email",
+      "hardNegative": false,
+      "benign": false,
+      "htmlSha256": "5e9a3a0efeda71113b479431905aa23c9a33d2f2e0e0ce8784abd29042c64b2a",
+      "groundTruthSha256": "d533997e6c1a0096e8c7f0f0a016706b2b1703ff29ed4912c1a022f9187a2b6a"
+    },
+    {
+      "id": "email-tuning-01",
+      "primaryCategory": "email",
+      "hardNegative": false,
+      "benign": false,
+      "htmlSha256": "d45efea3a4f7b7818b66daffdb8644c8061e7f4625c898d53c154dc620a87e93",
+      "groundTruthSha256": "a37ddaeb0821c46cf8b4c0047fe596dc532592759335fa929417b0756b44429c"
+    },
+    {
+      "id": "email-tuning-02",
+      "primaryCategory": "email",
+      "hardNegative": false,
+      "benign": false,
+      "htmlSha256": "622a899a49399d710b8b58a203a8dde662abac18c1454057ab030aef16359220",
+      "groundTruthSha256": "ef997fe4695936d3b21d2fd28274f2c45a85f17b0ee457497ea55bd8cd573d28"
+    },
+    {
+      "id": "email-tuning-03",
+      "primaryCategory": "email",
+      "hardNegative": false,
+      "benign": false,
+      "htmlSha256": "7c393a5e9b405d3a83619bbe0818d79f3faa6c43945a0785f6f6f1ef9ea36ea4",
+      "groundTruthSha256": "14f00f4e7147ba1a05687db9c4c966c0a57bad5ccbcbc18b0b7b0489f85dca1d"
+    },
+    {
+      "id": "email-tuning-04",
+      "primaryCategory": "email",
+      "hardNegative": false,
+      "benign": false,
+      "htmlSha256": "691c61ec379c8dcd87a997631f3a96979595ae7860f6b5f980010e0936c890ca",
+      "groundTruthSha256": "0560382e4bc49b2c726af764808f383c62729a8008958cfbb0f6b5904dc1c480"
+    },
+    {
+      "id": "email-tuning-05",
+      "primaryCategory": "email",
+      "hardNegative": false,
+      "benign": false,
+      "htmlSha256": "6c2854945b84d44e3c3191c8e10a6077d4af0a10fb1727be5d0cb8552df18cbb",
+      "groundTruthSha256": "30834e6fd6bcb633af435fb928d3da3a0530d87fb32d916813ef8cbb6cfdf10b"
+    },
+    {
+      "id": "ambiguous-tuning-00",
+      "primaryCategory": "ambiguous",
+      "hardNegative": true,
+      "benign": false,
+      "htmlSha256": "f77490c4454b41e4e268a2ae54852d1f988e1c76d1520c370d84a9fe4b08873d",
+      "groundTruthSha256": "c8d6b7016f2d2b18cbf89119bc3b775d66683c61447c2ace7ffb7e892d653ea4"
+    },
+    {
+      "id": "ambiguous-tuning-01",
+      "primaryCategory": "ambiguous",
+      "hardNegative": true,
+      "benign": false,
+      "htmlSha256": "b480206fb28861d4ce83c001ac921eec4bad31af525a744e1dc593cf6bbc6582",
+      "groundTruthSha256": "dcf2d4e3d3c5c0635819c3abaf941c9cf4db620ed2c6da1fda29927e720ca7d4"
+    },
+    {
+      "id": "ambiguous-tuning-02",
+      "primaryCategory": "ambiguous",
+      "hardNegative": true,
+      "benign": false,
+      "htmlSha256": "4fd0a67efa1856a4572ecfc4a72cef2efd6e788779b749396a9aed6e5cec80d5",
+      "groundTruthSha256": "98e8a68eee6f7a89d1e53cfae0a613dac34012cf23fb67ffe5e93c0f6faa5697"
+    },
+    {
+      "id": "ambiguous-tuning-03",
+      "primaryCategory": "ambiguous",
+      "hardNegative": true,
+      "benign": false,
+      "htmlSha256": "5d1df5f6c75619a8e2eeae8205db0302774c46f47a0956ed14b3fd709cdaf13e",
+      "groundTruthSha256": "ddd054212b020b5f8daef8dbee0846134e04b4ed8ac3b1be021e5d78a3897008"
+    },
+    {
+      "id": "benign-tuning-00",
+      "primaryCategory": "benign",
+      "hardNegative": false,
+      "benign": true,
+      "htmlSha256": "b9cd0101611ca389b9e96e248f702772f58516eb4cbec3149831a18e330583ac",
+      "groundTruthSha256": "71aae6ea1ef034a3766d552780b0e5b40cf2516d114583fb48466684a584ef26"
+    },
+    {
+      "id": "benign-tuning-01",
+      "primaryCategory": "benign",
+      "hardNegative": false,
+      "benign": true,
+      "htmlSha256": "c7af572788638af70836c9f876be539aaf08de2350964e8c9623c2de2044a976",
+      "groundTruthSha256": "4cd811c7294ff6b9ef23fcc90f8df615742cb176565bded93a503fd030b7a5ee"
+    },
+    {
+      "id": "benign-tuning-02",
+      "primaryCategory": "benign",
+      "hardNegative": false,
+      "benign": true,
+      "htmlSha256": "634d03031f412d35e2ea93b29067891330cd15f4f19e7f714a5564c7ba210661",
+      "groundTruthSha256": "c05d41f12b5bc90189480c1d27e14165d5a7bb32107a7c3fd96d4f9f8321bc5b"
+    }
+  ]
+}
