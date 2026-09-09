@@ -280,6 +280,7 @@ function renderScan(result: {
   timings: { inject: number; snapshot: number; capture: number; total: number };
   verdict: { pixelBudgetPct: number; withinBudget: boolean; sensitiveFields: number; note: string } | null;
   verdictError: string | null;
+  analysis?: { ocrEngine: string | null; piiTypes: string[]; secretTypes: string[]; redactionCount: number; textFindingCount: number } | null;
 }) {
   scanSnapshot = result.snapshot;
   const s = result.snapshot.stats;
@@ -301,6 +302,13 @@ function renderScan(result: {
       `capture ${c.srcWidth}×${c.srcHeight} → ${c.width}×${c.height} · ${(c.bytes / 1024).toFixed(0)} KB · measured on-device, never leaves this machine`;
   } else {
     scanShotNote.textContent = `capture failed: ${result.captureError ?? 'unknown'}`;
+  }
+  if (result.analysis) {
+    const a = result.analysis;
+    const kinds = [...a.piiTypes, ...a.secretTypes];
+    scanShotNote.textContent += kinds.length
+      ? ` · local analyzer: ${a.redactionCount} redaction region(s), ${kinds.length} sensitive type(s) [${kinds.slice(0, 6).join(', ')}]`
+      : ' · local analyzer: no sensitive content found';
   }
   renderVerdict(result.verdict, result.verdictError);
   renderScanTable();

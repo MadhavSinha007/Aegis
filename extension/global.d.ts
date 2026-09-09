@@ -11,3 +11,7 @@ declare const PRIVACY_AGENT_PORT: number;
 // it, so lifecycle-race tests (Cancel / supersede while a build is genuinely still running) are
 // deterministic on fast machines. Never read at runtime.
 declare const PREVIEW_PACE_MS: number;
+
+// Device-local analyzer service port (OCR/PII/secrets), same build-time `define` discipline
+// as PRIVACY_AGENT_PORT. Default 8271. Never read from any runtime source.
+declare const ANALYZER_PORT: number;

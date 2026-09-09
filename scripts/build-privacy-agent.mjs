@@ -13,6 +13,9 @@ const outDir = process.env.BUILD_OUT_DIR || 'dist';
 // the port fixed exactly as before; only an isolated e2e run opts into a different one, and
 // even then the value is baked into that specific build's files, never read at runtime.
 const port = Number(process.env.BUILD_PORT || 8171);
+// Device-local analyzer service (OCR/PII/secrets). Separate loopback port, same build-time
+// substitution discipline. Default 8271; overridable for an isolated e2e run.
+const analyzerPort = Number(process.env.BUILD_ANALYZER_PORT || 8271);
 // Test-only pacing: an artificial per-region delay in the local preview build so lifecycle
 // races are deterministic in e2e. 0 everywhere except the isolated e2e build (dead-code
 // eliminated when 0). See extension/global.d.ts.
@@ -37,7 +40,7 @@ await mkdir(`${outDir}/vendor`, { recursive: true });
 await mkdir(`${outDir}/models`, { recursive: true });
 for (const file of ['popup.html', 'popup.css']) await copyFile(`extension/${file}`, `${outDir}/${file}`);
 const manifestTemplate = await readFile('extension/manifest.json', 'utf8');
-await writeFile(`${outDir}/manifest.json`, manifestTemplate.replaceAll('__PRIVACY_AGENT_PORT__', String(port)));
+await writeFile(`${outDir}/manifest.json`, manifestTemplate.replaceAll('__PRIVACY_AGENT_PORT__', String(port)).replaceAll('__ANALYZER_PORT__', String(analyzerPort)));
 for (const file of ['text-detector.onnx', 'text-recognizer.onnx', 'text-recognizer-dictionary.txt', 'LICENSE.apache-2.0', 'README.md']) {
   await copyFile(`models/${file}`, `${outDir}/models/${file}`);
 }
@@ -45,7 +48,7 @@ for (const file of ['ort.wasm.min.mjs', 'ort-wasm-simd-threaded.mjs', 'ort-wasm-
   await copyFile(`node_modules/onnxruntime-web/dist/${file}`, `${outDir}/vendor/${file}`);
 }
 const common = { bundle: true, target: 'chrome120', sourcemap: false, logLevel: 'info',
-  define: { PRIVACY_AGENT_PORT: String(port), PREVIEW_PACE_MS: String(previewPaceMs) } };
+  define: { PRIVACY_AGENT_PORT: String(port), ANALYZER_PORT: String(analyzerPort), PREVIEW_PACE_MS: String(previewPaceMs) } };
 const configs = [
   { ...common, entryPoints: ['extension/background.ts'], outfile: `${outDir}/background.js`, format: 'esm' },
   { ...common, entryPoints: ['extension/content.ts'], outfile: `${outDir}/content.js`, format: 'iife' },

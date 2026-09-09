@@ -9,6 +9,7 @@
 import { OP, ERR, envelope, type ScanResult, type CaptureStats, type PageSnapshot, type ServerVerdict } from './agent-protocol';
 import { toScanSummary } from './pagescan-core';
 import { ORIGIN } from './config';
+import { analyzeScene } from './analyzer-io';
 import { showPageScanEffect } from './page-scan-effect';
 
 const TARGET_LONG_EDGE = 1024;
@@ -55,14 +56,15 @@ function dataUrlToBlob(dataUrl: string): Blob {
 }
 
 /**
- * Raw, unredacted bitmap of the visible viewport. It stays in this service worker.
- * Nothing here is permitted to transmit it — only its dimensions and byte size are
- * returned, for the popup's "never leaves this machine" readout.
+ * Raw, unredacted bitmap of the visible viewport. It stays in this service worker except for
+ * one optional hop to the device-local analyzer (a loopback process, not the planner). Only
+ * its dimensions and byte size go into the ScanResult; the PNG data URL is returned separately
+ * so the caller can hand it to the analyzer and then drop it.
  */
-async function captureAndDownscale(windowId: number | undefined): Promise<CaptureStats> {
+async function captureAndDownscale(windowId: number | undefined): Promise<{ stats: CaptureStats; pngDataUrl: string }> {
   const t0 = performance.now();
-  const dataUrl = await chrome.tabs.captureVisibleTab(windowId as number, { format: 'png' });
-  const bmp = await createImageBitmap(dataUrlToBlob(dataUrl));
+  const pngDataUrl = await chrome.tabs.captureVisibleTab(windowId as number, { format: 'png' });
+  const bmp = await createImageBitmap(dataUrlToBlob(pngDataUrl));
   const scale = Math.min(1, TARGET_LONG_EDGE / Math.max(bmp.width, bmp.height));
   const w = Math.max(1, Math.round(bmp.width * scale));
   const h = Math.max(1, Math.round(bmp.height * scale));
@@ -73,8 +75,8 @@ async function captureAndDownscale(windowId: number | undefined): Promise<Captur
   const srcHeight = bmp.height;
   bmp.close();
   const outBlob = await canvas.convertToBlob({ type: 'image/jpeg', quality: JPEG_QUALITY });
-  const bytes = outBlob.size; // measured, then dropped -- the frame never leaves this worker
-  return { width: w, height: h, srcWidth, srcHeight, bytes, ms: Math.round(performance.now() - t0) };
+  const bytes = outBlob.size;
+  return { stats: { width: w, height: h, srcWidth, srcHeight, bytes, ms: Math.round(performance.now() - t0) }, pngDataUrl };
 }
 
 export async function runScan(opts: { overlay: boolean }): Promise<ScanResult> {
@@ -107,8 +109,11 @@ export async function runScan(opts: { overlay: boolean }): Promise<ScanResult> {
 
   let capture: CaptureStats | null = null;
   let captureError: string | null = null;
+  let pngDataUrl: string | undefined;
   try {
-    capture = await captureAndDownscale(tab.windowId);
+    const c = await captureAndDownscale(tab.windowId);
+    capture = c.stats;
+    pngDataUrl = c.pngDataUrl;
   } catch (e) {
     captureError = String((e as Error)?.message || e);
   }
@@ -133,6 +138,36 @@ export async function runScan(opts: { overlay: boolean }): Promise<ScanResult> {
     verdictError = 'server unavailable';
   }
 
+  // Best-effort device-local analysis: OCR + PII + secrets over the screenshot and the DOM
+  // text runs, returning redaction rects. Feeds redaction, NOT the planner. If the analyzer
+  // service (loopback :ANALYZER_PORT) isn't running this is simply null.
+  let analysis: ScanResult['analysis'] = null;
+  {
+    // Hard timeout: a hung/absent analyzer must never stall the scan.
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(), 8000);
+    const scene = await analyzeScene(
+      pngDataUrl,
+      snapshot.textRuns.map(r => r.text),
+      snapshot.viewport.dpr,
+      ac.signal,
+    ).finally(() => clearTimeout(timer));
+    if (scene) {
+      const pii = new Set<string>();
+      const secrets = new Set<string>();
+      for (const ln of scene.lines) { ln.pii.forEach(p => pii.add(p)); ln.secrets.forEach(s => secrets.add(s)); }
+      for (const f of scene.textFindings) { f.pii.forEach(p => pii.add(p)); f.secrets.forEach(s => secrets.add(s)); }
+      analysis = {
+        ocrEngine: scene.ocrEngine,
+        piiTypes: [...pii].sort(),
+        secretTypes: [...secrets].sort(),
+        redactionCount: scene.redactions.length,
+        textFindingCount: scene.textFindings.length,
+      };
+    }
+  }
+  pngDataUrl = undefined; // drop the frame
+
   return {
     snapshot,
     capture,
@@ -140,6 +175,7 @@ export async function runScan(opts: { overlay: boolean }): Promise<ScanResult> {
     summary,
     verdict,
     verdictError,
+    analysis,
     timings: {
       inject: Math.round(tInject - t0),
       snapshot: Math.round(tSnap - tInject),

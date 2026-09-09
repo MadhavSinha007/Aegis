@@ -80,6 +80,24 @@ boundary table, and verification steps: [docs/PRIVACY-AGENT-SLICE.md](docs/PRIVA
 `scripts/dev.mjs` (`npm run demo:up` / `demo:status` / `demo:down`) owns the FastAPI backend
 on port 8171 for the demo.
 
+### Device-local analyzer (OCR / PII / secrets)
+
+The perception pipeline (OCR, PII, secret detection) runs as a **separate loopback process**
+on port 8271 — it is not the planner boundary; its output feeds redaction only. It needs its
+own CPython 3.12 venv because onnxruntime / RapidOCR / Presidio have no 3.14 wheels:
+
+```powershell
+uv venv .venv-analyzer --python 3.12
+uv pip install --python .venv-analyzer/Scripts/python.exe -r server/requirements-analyzer.txt
+.venv-analyzer/Scripts/python.exe -m spacy download en_core_web_lg   # or install the wheel
+npm run analyzer:up        # start on :8271   (analyzer:status / analyzer:down)
+```
+
+Endpoints: `POST /analyze/ocr` (RapidOCR / PP-OCRv4), `POST /analyze/pii` (Presidio + spaCy +
+India recognisers), `POST /analyze/scene` (image → OCR → PII + secrets → redaction rects).
+The **Page perception** scan folds the scene result in automatically when the analyzer is up;
+it's silently skipped when it isn't. See [docs/PIPELINE-STATUS.md](docs/PIPELINE-STATUS.md).
+
 ## What Phase 1 establishes (load-bearing for every later phase)
 
 **The message contract** (`src/lib/protocol.js`). Four actors — popup, background, content,

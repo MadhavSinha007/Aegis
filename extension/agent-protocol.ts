@@ -172,4 +172,13 @@ export interface ScanResult {
   };
   verdict: ServerVerdict | null;
   verdictError: string | null;
+  /** Best-effort output of the device-local analyzer (OCR + PII + secrets -> redaction
+   *  rects). null when the analyzer service is not running. Feeds redaction, not the planner. */
+  analysis: {
+    ocrEngine: string | null;
+    piiTypes: string[];
+    secretTypes: string[];
+    redactionCount: number;
+    textFindingCount: number;
+  } | null;
 }

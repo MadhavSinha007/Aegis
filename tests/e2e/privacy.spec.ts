@@ -688,3 +688,26 @@ test('page perception scans the fixture, decodes the capture, and gets a server 
   expect(typeof body.elements).toBe('number');
   expect(Object.values(body).every(v => typeof v === 'number')).toBe(true); // counts only
 });
+
+test('page perception folds in the device-local analyzer result when it is running', async ({ demo }) => {
+  const { page, popup } = demo;
+  let sceneBody: unknown;
+  await demo.context.route('http://localhost:8271/analyze/scene', async route => {
+    sceneBody = JSON.parse(route.request().postData() || '{}');
+    await route.fulfill({ contentType: 'application/json', body: JSON.stringify({
+      protocol: 1, ocrEngine: 'rapidocr-ppocrv4',
+      lines: [{ box: [10, 20, 120, 14], pii: ['EMAIL_ADDRESS'], secrets: [], redact: true }],
+      textFindings: [{ index: 3, pii: ['PERSON'], secrets: [] }],
+      redactions: [[10, 20, 120, 14]],
+    }) });
+  });
+  await page.bringToFront();
+  await popup.getByRole('tab', { name: 'Page perception' }).click();
+  await popup.getByRole('button', { name: 'Scan page' }).click();
+
+  await expect(popup.locator('#scan-shot-note')).toContainText('local analyzer:', { timeout: 30_000 });
+  await expect(popup.locator('#scan-shot-note')).toContainText('EMAIL_ADDRESS');
+  // the analyzer got the screenshot + the DOM text runs
+  expect((sceneBody as { imageBase64?: string }).imageBase64).toMatch(/^data:image\/png;base64,/);
+  expect(Array.isArray((sceneBody as { texts?: unknown[] }).texts)).toBe(true);
+});
