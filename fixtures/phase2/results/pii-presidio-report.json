@@ -1,0 +1,95 @@
+{
+  "threshold": 0.4,
+  "byCategory": {
+    "address": {
+      "caught": 12,
+      "total": 12,
+      "recall": 1.0,
+      "anyEntityRate": 1.0
+    },
+    "email": {
+      "caught": 8,
+      "total": 12,
+      "recall": 0.667,
+      "anyEntityRate": 0.833
+    },
+    "name-in-address": {
+      "caught": 4,
+      "total": 5,
+      "recall": 0.8,
+      "anyEntityRate": 0.8
+    },
+    "phone": {
+      "caught": 10,
+      "total": 14,
+      "recall": 0.714,
+      "anyEntityRate": 0.714
+    }
+  },
+  "falsePositives": {
+    "ambiguous": {
+      "flagged": 2,
+      "total": 8,
+      "rate": 0.25
+    },
+    "benign": {
+      "flagged": 0,
+      "total": 6,
+      "rate": 0.0
+    }
+  },
+  "misses": [
+    {
+      "fixture": "address-holdout-08",
+      "category": "name-in-address",
+      "text": "Ishita Bose"
+    },
+    {
+      "fixture": "phone-tuning-05",
+      "category": "phone",
+      "text": "95382"
+    },
+    {
+      "fixture": "phone-tuning-05",
+      "category": "phone",
+      "text": "71605"
+    },
+    {
+      "fixture": "phone-holdout-09",
+      "category": "phone",
+      "text": "98888"
+    },
+    {
+      "fixture": "phone-holdout-09",
+      "category": "phone",
+      "text": "-88889"
+    },
+    {
+      "fixture": "email-tuning-03",
+      "category": "email",
+      "text": "karan.mehta3@"
+    },
+    {
+      "fixture": "email-tuning-03",
+      "category": "email",
+      "text": "testcorp-3.test"
+    },
+    {
+      "fixture": "email-holdout-07",
+      "category": "email",
+      "text": "vikram.shah7@"
+    },
+    {
+      "fixture": "email-holdout-07",
+      "category": "email",
+      "text": "testcorp-7.test"
+    }
+  ],
+  "emailTuning04": {
+    "text": "divya.nair4@example-mail-4.test",
+    "entities": [
+      "EMAIL_ADDRESS",
+      "URL"
+    ]
+  }
+}

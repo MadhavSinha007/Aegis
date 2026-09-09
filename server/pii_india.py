@@ -1,5 +1,12 @@
-"""Custom Presidio recognizers for Indian PII (Aadhaar, PAN, GSTIN, IFSC, mobile, voter id,
-passport). Regex + checksum + context, matching Presidio's own pattern-recognizer style.
+"""Custom Presidio recognizers.
+
+  * India: Aadhaar (Verhoeff), PAN, GSTIN, IFSC, mobile, voter id, passport.
+  * Generic gap-fillers for cases Presidio's defaults miss on synthetic / real form data:
+    a permissive EMAIL pattern (Presidio's default rejects reserved TLDs like .test/.example,
+    which caused the historical email-tuning-04 leak) and a STREET_ADDRESS pattern (spaCy
+    LOCATION doesn't reliably span a full street address).
+
+Regex + checksum + context, matching Presidio's own pattern-recognizer style.
 """
 from __future__ import annotations
 
@@ -41,6 +48,42 @@ class _AadhaarRecognizer(PatternRecognizer):
 
     def validate_result(self, pattern_text: str):  # noqa: D401
         return verhoeff_ok(pattern_text) or None  # True -> keep+boost, None -> undecided
+
+
+def generic_recognizers() -> list[PatternRecognizer]:
+    return [
+        # Presidio's EmailRecognizer validates the TLD and drops reserved ones (.test,
+        # .example, .invalid, .localhost). Synthetic fixtures and some intranet forms use
+        # exactly those. This permissive shape backs it up at a modest score.
+        PatternRecognizer(
+            supported_entity='EMAIL_ADDRESS',
+            patterns=[Pattern('email (permissive)',
+                              r"\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b", 0.5)],
+            context=['email', 'e-mail', 'mail', 'contact'],
+        ),
+        # A street address: number + words + a street-type word, optionally a second line
+        # with a city and a 4-6 digit postcode. spaCy LOCATION rarely spans the whole thing.
+        PatternRecognizer(
+            supported_entity='STREET_ADDRESS',
+            patterns=[Pattern(
+                'street address',
+                r'\b\d{1,5}[,]?\s+[A-Za-z][A-Za-z.\'\-]*(?:\s+[A-Za-z][A-Za-z.\'\-]*){0,4}\s+'
+                r'(?:Road|Rd|Street|St|Avenue|Ave|Lane|Ln|Drive|Dr|Court|Ct|Walk|Terrace|Ter|'
+                r'Place|Pl|Way|Boulevard|Blvd|Close|Crescent|Cres|Gardens|Marg|Nagar|Colony|Sector)\b'
+                r"(?:[\s,]+[A-Za-z0-9 .,'\-\n]{0,60}?\b\d{4,6}\b)?",
+                0.55)],
+            context=['address', 'street', 'shipping', 'billing', 'delivery', 'residence'],
+        ),
+        # "Flat 12, Andheri, Mumbai - 400058" style.
+        PatternRecognizer(
+            supported_entity='STREET_ADDRESS',
+            patterns=[Pattern(
+                'flat address',
+                r'\b(?:Flat|Plot|House|Door|Room|Apartment|Apt)\s*(?:No\.?\s*)?\d+[A-Za-z0-9 .,/\'\-\n]{3,70}?\b\d{4,6}\b',
+                0.6)],
+            context=['address', 'flat', 'plot', 'house'],
+        ),
+    ]
 
 
 def indian_recognizers() -> list[PatternRecognizer]:

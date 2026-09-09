@@ -200,7 +200,8 @@ def create_analyzer_router() -> APIRouter:
             if not text.strip():
                 return [], []
             try:
-                pii = sorted({t for t, *_ in analyze_pii(text, min_score=body.minScore)})
+                pii = sorted({t for t, *_ in analyze_pii(
+                    text, min_score=body.minScore, redactable_only=True)})
             except PiiUnavailable:
                 raise
             secrets = sorted({k for k, *_ in find_secrets(text)})

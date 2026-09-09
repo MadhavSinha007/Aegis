@@ -9,13 +9,21 @@ from __future__ import annotations
 
 import threading
 
-# Contextual entities we keep from the spaCy/Presidio default set, plus our India regexes.
+# Contextual entities we keep from the spaCy/Presidio default set, plus our custom regexes.
 DEFAULT_ENTITIES = (
     'PERSON', 'EMAIL_ADDRESS', 'PHONE_NUMBER', 'CREDIT_CARD', 'IBAN_CODE',
     'IP_ADDRESS', 'LOCATION', 'DATE_TIME', 'US_SSN', 'CRYPTO', 'URL',
-    'MEDICAL_LICENSE', 'NRP',
+    'MEDICAL_LICENSE', 'NRP', 'STREET_ADDRESS',
 )
 INDIA_ENTITIES = ('IN_AADHAAR', 'IN_PAN', 'IN_GST', 'IN_IFSC', 'IN_MOBILE', 'IN_VOTER', 'IN_PASSPORT')
+
+# Types that should trigger redaction (hide before anything is shown/sent). DATE_TIME, URL and
+# NRP are recognised and returned by /analyze/pii but do NOT drive the redaction decision for a
+# form-filling tool -- flagging every date/link over-masks benign text.
+REDACTABLE_TYPES = frozenset({
+    'PERSON', 'EMAIL_ADDRESS', 'PHONE_NUMBER', 'CREDIT_CARD', 'IBAN_CODE', 'IP_ADDRESS',
+    'LOCATION', 'STREET_ADDRESS', 'US_SSN', 'CRYPTO', 'MEDICAL_LICENSE', *INDIA_ENTITIES,
+})
 
 MAX_TEXT_CHARS = 200_000
 
@@ -36,7 +44,7 @@ def _get_engine():
             try:
                 from presidio_analyzer import AnalyzerEngine
                 from presidio_analyzer.nlp_engine import NlpEngineProvider
-                from server.pii_india import indian_recognizers
+                from server.pii_india import indian_recognizers, generic_recognizers
 
                 provider = NlpEngineProvider(nlp_configuration={
                     'nlp_engine_name': 'spacy',
@@ -44,7 +52,7 @@ def _get_engine():
                 })
                 engine = AnalyzerEngine(nlp_engine=provider.create_engine(),
                                         supported_languages=['en'])
-                for rec in indian_recognizers():
+                for rec in [*indian_recognizers(), *generic_recognizers()]:
                     engine.registry.add_recognizer(rec)
                 _engine = engine
             except Exception as exc:  # noqa: BLE001
@@ -52,10 +60,14 @@ def _get_engine():
     return _engine
 
 
-def analyze_pii(text: str, min_score: float = 0.35) -> list[tuple[str, int, int, float]]:
+def analyze_pii(text: str, min_score: float = 0.35,
+                redactable_only: bool = False) -> list[tuple[str, int, int, float]]:
     """Returns [(entity_type, start, end, score)] sorted by start. Overlapping spans are
     resolved by Presidio (highest score wins). Text is capped; a longer input is truncated
-    rather than allowed to throw -- a bypass-by-length would be a real vulnerability."""
+    rather than allowed to throw -- a bypass-by-length would be a real vulnerability.
+
+    redactable_only: drop DATE_TIME / URL / NRP -- recognised, but not reasons to mask a
+    field for a form-filling tool (they over-mask benign copy)."""
     engine = _get_engine()
     clipped = text[:MAX_TEXT_CHARS]
     results = engine.analyze(
@@ -65,7 +77,8 @@ def analyze_pii(text: str, min_score: float = 0.35) -> list[tuple[str, int, int,
         return_decision_process=False,
     )
     spans = sorted(
-        ((r.entity_type, int(r.start), int(r.end), round(float(r.score), 3)) for r in results),
+        ((r.entity_type, int(r.start), int(r.end), round(float(r.score), 3)) for r in results
+         if not redactable_only or r.entity_type in REDACTABLE_TYPES),
         key=lambda s: (s[1], -s[3]),
     )
     return spans
