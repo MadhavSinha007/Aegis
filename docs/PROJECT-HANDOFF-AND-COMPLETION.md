@@ -193,3 +193,53 @@ results, remaining limitations, and the next completion gate. Finish with workin
 artifacts and evidence, not just a proposal. If blocked by an unavailable model or an
 external prerequisite, identify the concrete blocker and continue independent work.
 ```
+
+---
+
+## 7. Progress log
+
+### 2026-09-10 — Milestone A proven + multi-field autofill (protocol 3)
+
+**Milestone A verification (all freshly run):** typecheck PASS · vitest 102/102 ·
+`test:launcher` 7/7 · `pytest server/` 106/106 · build (both extensions) · `check` 6/6 ·
+e2e non-VLM 29/29 · **e2e @vlm 1/1** (real browser → FastAPI → local Qwen on :8973 →
+schema/binding-validated fill, planner mode shown, no raw secret or image on the wire).
+Confirms current reality is protocol 2 + Qwen integrated + real-site discovery — the
+protocol-1 / "Qwen not integrated" / fixture-only text in older checklists is stale.
+
+**Address-lifetime fix (§5):** `popup.ts` now clears `#local-address` on the `CAPTURE`
+message (value already held in the background one-use `Task` by then); disclosure copy
+corrected to "Held in this popup only until the task is captured, then cleared".
+
+**Planner-mode honesty (§5):** no change needed — label comes from a fresh `/health`
+probe at capture time, `PLANNER_MODE` is process-start-only, and the success line is
+gated on a validated `success`. Covered by `privacy.spec.ts:311` and `:419`.
+
+**Multi-field private autofill — additive protocol 3 (`/autofill`), toward "works on
+normal sites":** the single tested shipping-address path (protocol 2, `/plan`) is
+untouched.
+- Contract: 12 HTML-`autocomplete` field kinds, one opaque `valueRef` per kind, an
+  `autofillScene` (1..40 controls, 1..12 capabilities), an `autofillPlan` of 0..40
+  closed fill actions (`shared/protocol.schema.json`, generated validators).
+- Server: `POST /autofill` deterministically pairs each empty control with the
+  same-kind available capability; Pydantic `extra='forbid'` + strict, `valueRef`↔kind
+  cross-checked, no body logging, 422 with no echo on anything malformed.
+- Extension: `autofill-discover.ts` (pure field classifier), `autofill-content.ts`
+  (discover / freshness / fill, never overwrites a non-empty field), `autofill-vault.ts`
+  (one-use, TTL, wiped on finish/cancel/disconnect/navigation), `autofill-run.ts`
+  (orchestrator: observe → capture → popup local vision → build payload → `/autofill`
+  → `parseAutofillPlan` trust boundary → resolve refs → fill). New popup **Autofill**
+  tab with a 12-field form; values go popup→background only, cleared on capture.
+- Boundary held: the server sees enums + opaque refs + a text-presence count. No page
+  text, label, URL, value, or pixels. Screenshot is measured for the vision gate and
+  dropped.
+- Tests: `server/test_autofill.py` (13), `tests/autofill-protocol.test.ts` (21),
+  `tests/autofill-discover.test.ts` (17), `tests/autofill-vault.test.ts` (6), e2e (3:
+  real multi-field form fills 4/4 with a password field correctly ignored and the wire
+  carrying only opaque refs; no-matching-fields path; needs-a-value path).
+  Full suite after: typecheck PASS · vitest 127/127 · pytest 119/119 · build PASS.
+
+**Not done / next:** a Qwen-backed `/autofill` path (currently deterministic-only, which
+is honest — no silent model claim); folding **Private fill** into **Autofill** once the
+multi-field path is battle-tested and migrating its 25 e2e; `<select>` (country) support;
+Milestone B detection/redaction reproduction; frozen multi-field evaluation evidence.

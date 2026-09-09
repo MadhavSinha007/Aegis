@@ -529,3 +529,88 @@ test('real-site navigation while planner responds invalidates the fill', async (
   await expect(demo.popup.locator('#status')).toContainText('Blocked', {timeout:30000});
   await expect(demo.page.locator('input')).toHaveValue('');
 });
+
+// --- Protocol 3: multi-field private autofill ------------------------------------------------
+
+async function openAutofillSite(demo: Demo, markup: string) {
+  await demo.context.route('https://shop.example.test/**', route => route.fulfill({
+    contentType: 'text/html', body: `<!doctype html><html><body><h1>Checkout</h1>${markup}</body></html>`,
+  }));
+  await demo.page.goto('https://shop.example.test/checkout');
+  const worker = demo.context.serviceWorkers()[0];
+  const id = new URL(worker.url()).host;
+  const cdp = await demo.context.browser()!.newBrowserCDPSession();
+  const { targetInfos } = await cdp.send('Target.getTargets', { filter: [{ type: 'tab', exclude: false }] });
+  const target = targetInfos.find(t => t.url === demo.page.url());
+  await cdp.send('Extensions.triggerAction', { id, targetId: target!.targetId });
+  await demo.page.bringToFront();
+  await demo.popup.getByRole('tab', { name: 'Autofill' }).click();
+  demo.requests.length = 0;
+}
+
+test('autofill fills a real multi-field form and sends only opaque refs', async ({ demo }) => {
+  await openAutofillSite(demo, `
+    <form onsubmit="window.submitted=true;return false">
+      <label for="fn">First name</label><input id="fn" autocomplete="given-name">
+      <label for="ln">Last name</label><input id="ln" autocomplete="family-name">
+      <label for="em">Email</label><input id="em" type="email" autocomplete="email">
+      <label for="pc">Postcode</label><input id="pc" name="postal_code">
+      <label for="pw">Password</label><input id="pw" type="password" autocomplete="new-password">
+      <button>Submit</button>
+    </form>`);
+
+  const { page, popup, requests } = demo;
+  await popup.locator('[data-ref="GIVEN_NAME_1"]').fill('Ada');
+  await popup.locator('[data-ref="FAMILY_NAME_1"]').fill('Lovelace');
+  await popup.locator('[data-ref="EMAIL_1"]').fill('ada@analytical.example');
+  await popup.locator('[data-ref="POSTAL_CODE_1"]').fill('SW1A 1AA');
+  await popup.getByRole('button', { name: 'Fill this page' }).click();
+
+  await expect(popup.locator('#af-status')).toHaveAttribute('data-reason', 'success', { timeout: 30_000 });
+  await expect(popup.locator('#af-metrics')).toContainText('Filled 4 of 4');
+
+  await expect(page.locator('#fn')).toHaveValue('Ada');
+  await expect(page.locator('#ln')).toHaveValue('Lovelace');
+  await expect(page.locator('#em')).toHaveValue('ada@analytical.example');
+  await expect(page.locator('#pc')).toHaveValue('SW1A 1AA');
+  await expect(page.locator('#pw')).toHaveValue('');                 // password never discovered
+  expect(await page.evaluate(() => (window as typeof window & { submitted?: boolean }).submitted)).toBeUndefined();
+
+  // popup inputs cleared after capture
+  await expect(popup.locator('[data-ref="EMAIL_1"]')).toHaveValue('');
+
+  const wire = requests.join('');
+  expect(wire).not.toContain('Ada');
+  expect(wire).not.toContain('Lovelace');
+  expect(wire).not.toContain('ada@analytical.example');
+  expect(wire).not.toContain('SW1A 1AA');
+  expect(wire).not.toContain('shop.example.test');
+  expect(wire).not.toContain('data:image');
+
+  const calls = requests.map(x => JSON.parse(x)).filter(x => x.url.endsWith('/autofill'));
+  expect(calls).toHaveLength(1);
+  const payload = JSON.parse(calls[0].body);
+  expect(payload.protocol).toBe(3);
+  expect(payload.scene.goal).toBe('fill-personal-fields');
+  expect(payload.scene.controls.map((c: { fieldKind: string }) => c.fieldKind).sort())
+    .toEqual(['email', 'family-name', 'given-name', 'postal-code']);
+  expect(payload.scene.privateCapabilities.map((c: { valueRef: string }) => c.valueRef).sort())
+    .toEqual(['EMAIL_1', 'FAMILY_NAME_1', 'GIVEN_NAME_1', 'POSTAL_CODE_1']);
+  expect(payload.scene.localVision.pixelsShared).toBe(false);
+  expect(payload.scene.localVision.ocrTextShared).toBe(false);
+});
+
+test('autofill reports when the page has no matching fields', async ({ demo }) => {
+  await openAutofillSite(demo, '<label for="q">Search</label><input id="q" name="query">');
+  await demo.popup.locator('[data-ref="EMAIL_1"]').fill('ada@analytical.example');
+  await demo.popup.getByRole('button', { name: 'Fill this page' }).click();
+  await expect(demo.popup.locator('#af-status')).toHaveAttribute('data-reason', /no-fields|nothing-to-fill/, { timeout: 30_000 });
+  expect(demo.requests.filter(r => r.includes('/autofill'))).toHaveLength(0);
+});
+
+test('autofill needs at least one value before it will run', async ({ demo }) => {
+  await openAutofillSite(demo, '<input autocomplete="email">');
+  await demo.popup.getByRole('button', { name: 'Fill this page' }).click();
+  await expect(demo.popup.locator('#af-status')).toContainText('at least one value');
+  expect(demo.requests).toHaveLength(0);
+});

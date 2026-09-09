@@ -15,13 +15,21 @@ against the same problem statement. Both are kept intact:
 `npm run build` builds **both**. The two share the SIH 26171 architecture — local
 perception, a strict network boundary, a server that only ever sees placeholders.
 
-**The Phase 1 "Scan page" capability is now merged into the TypeScript extension.**
-`dist/` is a single extension with two flows in one popup: **Scan this page** (Aegis
-Phase 1 — DOM inventory, Set-of-Marks overlay, opaque-region budget, `PageSnapshot`,
-the `Envelope`/`OP` contract, ported to `extension/agent-protocol.ts` +
-`extension/pagescan.ts` + `extension/scan.ts`) and **Run private fill** (the vision +
-planner slice). `src/` is kept unchanged as the original Phase 1 reference. See
-**Convergence** below.
+`dist/` is a single extension with three tabs in one popup:
+
+- **Private fill** — the original single shipping-address slice: local vision → sanitized
+  protocol-2 scene → local Qwen selects an authorized reference → validated local fill.
+- **Autofill** — protocol 3, multi-field. Discovers real personal-data fields on any
+  `http(s)` form by HTML `autocomplete` token (name / email / phone / address lines /
+  city / state / postcode / country / organisation), sends the server only opaque field
+  references + a text-presence count via `POST /autofill`, and fills each field locally
+  from a one-use in-extension vault. `extension/autofill-*.ts`, `server` models + route.
+- **Page perception** — Aegis Phase 1, ported: DOM inventory, Set-of-Marks overlay,
+  opaque-region budget, `PageSnapshot`, the `Envelope`/`OP` contract
+  (`extension/agent-protocol.ts` + `pagescan.ts` + `scan.ts`), plus a counts-only
+  `POST /scan` verdict.
+
+`src/` is kept unchanged as the original Phase 1 reference. See **Convergence** below.
 
 ## Phase status
 
@@ -29,6 +37,7 @@ planner slice). `src/` is kept unchanged as the original Phase 1 reference. See
 |---|---|---|
 | 1 | Extension shell, capture, DOM inventory, Set-of-Marks overlay, message contract | **done** (`src/`) |
 | 2 | PII cascade (regex + checksum + NER), placeholder vault, canvas redaction; packaged text-region model + local sanitized preview | **slice done** (`extension/`, `fixtures/phase2/`) |
+| — | Multi-field private autofill on real `autocomplete` forms (protocol 3, `/autofill`) | **working** (`extension/autofill-*`, `server/test_autofill.py`, e2e) |
 | 3 | Offscreen inference host, WebGPU, face detector, OCR, ViT classifier | partial — WASM OCR runs in the popup today |
 | 4 | Server VLM, constrained JSON actions, rehydration, action execution | **slice done** (`server/`, `PLANNER_MODE=vlm`) |
 | 5 | Eval harness, leakage test, resource and latency dashboard | partial (`fixtures/phase2/results/`, `scripts/vlm-eval/`) |
