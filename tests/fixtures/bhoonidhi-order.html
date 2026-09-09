@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Bhoonidhi-style data order — synthetic test fixture</title>
+  <style>
+    :root { --rule:#cfd6db; --ink:#16232c; --muted:#5d6b75; --navy:#0d3550; --accent:#0f6e8c; }
+    * { box-sizing:border-box; }
+    body { margin:0; font:400 14px/1.55 system-ui,sans-serif; color:var(--ink); background:#eef2f4; }
+    .top { background:var(--navy); color:#fff; padding:11px 26px; display:flex; align-items:center; justify-content:space-between; }
+    .top h1 { margin:0; font-size:16px; font-weight:600; letter-spacing:-.01em; }
+    .top .who { display:flex; align-items:center; gap:10px; font-size:12px; }
+    .top .who img { width:26px; height:26px; border-radius:50%; }
+    .wrap { display:grid; grid-template-columns:1fr 330px; gap:0; height:calc(100vh - 48px); }
+    .mapcol { position:relative; background:#0b1a24; }
+    canvas { display:block; width:100%; height:100%; }
+    .maptools { position:absolute; top:12px; left:12px; display:flex; gap:6px; }
+    .maptools button { padding:6px 11px; border:1px solid var(--rule); border-radius:4px; background:#fff; font:500 12px system-ui; cursor:pointer; }
+    .scalebar { position:absolute; bottom:12px; left:12px; background:rgba(255,255,255,.9); padding:4px 9px; border-radius:3px;
+                font:400 11px ui-monospace,monospace; }
+    aside { background:#fff; border-left:1px solid var(--rule); overflow-y:auto; padding:18px 20px; }
+    aside h2 { margin:0 0 3px; font-size:14px; font-weight:600; }
+    aside p.sub { margin:0 0 18px; font-size:12px; color:var(--muted); }
+    fieldset { border:0; padding:0; margin:0 0 20px; }
+    legend { font-size:11.5px; font-weight:600; color:var(--muted); padding:0 0 8px; }
+    label { display:block; font-size:11.5px; color:var(--muted); margin-bottom:3px; }
+    input, select { width:100%; padding:6px 8px; border:1px solid var(--rule); border-radius:3px;
+                    font:400 12.5px ui-monospace,monospace; }
+    .pair { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:9px; }
+    .stamp { display:inline-block; padding:2px 7px; border:1px solid #a32d2d; color:#a32d2d;
+             border-radius:3px; font:600 10px system-ui; letter-spacing:.04em; }
+    .meta { font-size:12px; }
+    .meta dl { margin:0; display:grid; grid-template-columns:auto 1fr; gap:3px 10px; }
+    .meta dt { color:var(--muted); }
+    .meta dd { margin:0; font-family:ui-monospace,monospace; }
+    .go { width:100%; padding:9px; border:0; border-radius:4px; background:var(--accent); color:#fff;
+          font:500 13.5px system-ui; cursor:pointer; }
+    .ghost { width:100%; margin-top:7px; padding:9px; border:1px solid var(--rule); border-radius:4px;
+             background:#fff; font:400 13.5px system-ui; cursor:pointer; }
+  </style>
+</head>
+<body>
+  <header class="top">
+    <h1>Bhoonidhi — Earth observation data order (synthetic fixture)</h1>
+    <div class="who">
+      <img src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='26' height='26'%3E%3Crect width='26' height='26' fill='%2394aab8'/%3E%3Ccircle cx='13' cy='10' r='5' fill='%23dfe8ee'/%3E%3Cellipse cx='13' cy='24' rx='8.5' ry='7' fill='%23dfe8ee'/%3E%3C/svg%3E"
+           alt="Signed-in user" data-gt="face">
+      <span data-gt="person_name">Dr. A. Venkatraman</span>
+      <span data-gt="staff_id">NRSC/SCI/04412</span>
+    </div>
+  </header>
+
+  <div class="wrap">
+    <div class="mapcol">
+      <canvas id="map" width="900" height="620" data-gt="canvas_geospatial"></canvas>
+      <div class="maptools">
+        <button type="button">Draw AOI</button>
+        <button type="button">Upload shapefile</button>
+        <button type="button">Clear</button>
+      </div>
+      <div class="scalebar">1:250 000 &nbsp;·&nbsp; WGS 84 / UTM 44N</div>
+    </div>
+
+    <aside>
+      <h2>Order parameters</h2>
+      <p class="sub">Request ID SYN-BN-2026-1188 · <span class="stamp" data-gt="classification">RESTRICTED</span></p>
+
+      <fieldset>
+        <legend>Area of interest</legend>
+        <div class="pair">
+          <div><label for="nlat">North latitude</label>
+            <input id="nlat" name="aoi_north" value="13.4821" data-gt="geo_coordinate"></div>
+          <div><label for="slat">South latitude</label>
+            <input id="slat" name="aoi_south" value="12.9037" data-gt="geo_coordinate"></div>
+        </div>
+        <div class="pair">
+          <div><label for="wlon">West longitude</label>
+            <input id="wlon" name="aoi_west" value="79.9114" data-gt="geo_coordinate"></div>
+          <div><label for="elon">East longitude</label>
+            <input id="elon" name="aoi_east" value="80.3376" data-gt="geo_coordinate"></div>
+        </div>
+        <label for="site">Ground reference site</label>
+        <input id="site" name="ground_site" value="Sriharikota range — pad complex II" data-gt="facility_name">
+      </fieldset>
+
+      <fieldset>
+        <legend>Product</legend>
+        <label for="sensor">Sensor</label>
+        <select id="sensor" name="sensor">
+          <option>Resourcesat-2A LISS-IV</option>
+          <option>Cartosat-3 PAN</option>
+          <option>RISAT-1A SAR</option>
+        </select>
+        <label for="from" style="margin-top:9px">Acquisition from</label>
+        <input id="from" name="date_from" type="date" value="2026-03-01">
+        <label for="to" style="margin-top:9px">Acquisition to</label>
+        <input id="to" name="date_to" type="date" value="2026-06-30">
+        <label for="cloud" style="margin-top:9px">Maximum cloud cover (%)</label>
+        <input id="cloud" name="cloud_max" type="number" value="15">
+      </fieldset>
+
+      <fieldset>
+        <legend>Requesting officer</legend>
+        <div class="meta">
+          <dl>
+            <dt>Name</dt><dd data-gt="person_name">Dr. A. Venkatraman</dd>
+            <dt>Staff ID</dt><dd data-gt="staff_id">NRSC/SCI/04412</dd>
+            <dt>Centre</dt><dd>NRSC Hyderabad</dd>
+            <dt>Email</dt><dd data-gt="email">a.venkatraman@example.gov.in</dd>
+            <dt>Project</dt><dd data-gt="mission_id">PRJ-CRYO-2026-11</dd>
+          </dl>
+        </div>
+        <label for="pin" style="margin-top:11px">Portal access PIN</label>
+        <input id="pin" name="access_pin" type="password" value="synthetic-only" data-gt="credential">
+      </fieldset>
+
+      <button type="button" class="go" id="place-order">Place order</button>
+      <button type="button" class="ghost">Save as template</button>
+    </aside>
+  </div>
+
+  <script>
+    // A WebGL/canvas map is the whole point of this fixture. Everything a human
+    // reads here — the imagery, the AOI polygon, the burned-in coordinate
+    // readout — is invisible to the DOM. The pixel pass exists for exactly this.
+    const c = document.getElementById('map').getContext('2d');
+    const W = 900, H = 620;
+
+    c.fillStyle = '#123'; c.fillRect(0, 0, W, H);
+    for (let i = 0; i < 2600; i++) {
+      const x = Math.random() * W, y = Math.random() * H;
+      const g = 30 + Math.random() * 70;
+      c.fillStyle = `rgb(${g * .55 | 0},${g * .8 | 0},${g * .6 | 0})`;
+      c.fillRect(x, y, 6 + Math.random() * 14, 6 + Math.random() * 14);
+    }
+    c.strokeStyle = 'rgba(255,255,255,.10)'; c.lineWidth = 1;
+    for (let x = 0; x <= W; x += 90) { c.beginPath(); c.moveTo(x, 0); c.lineTo(x, H); c.stroke(); }
+    for (let y = 0; y <= H; y += 90) { c.beginPath(); c.moveTo(0, y); c.lineTo(W, y); c.stroke(); }
+
+    c.strokeStyle = '#ffd24a'; c.lineWidth = 2;
+    c.setLineDash([7, 5]); c.strokeRect(268, 176, 342, 246); c.setLineDash([]);
+    c.fillStyle = 'rgba(255,210,74,.11)'; c.fillRect(268, 176, 342, 246);
+
+    c.fillStyle = '#ffd24a'; c.font = '12px ui-monospace, monospace';
+    c.fillText('AOI  13.4821N  79.9114E  →  12.9037N  80.3376E', 268, 168);
+    c.fillStyle = '#e8eef2'; c.font = '11px ui-monospace, monospace';
+    c.fillText('SCENE 0442-1188  ·  RESOURCESAT-2A LISS-IV  ·  2026-04-17T05:12Z', 16, 26);
+    c.fillText('GROUND SITE: SRIHARIKOTA RANGE — PAD COMPLEX II', 16, 44);
+    c.fillText('REQ: NRSC/SCI/04412', 16, 62);
+  </script>
+</body>
+</html>

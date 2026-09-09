@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>e-Seva — certificate application (synthetic test fixture)</title>
+  <style>
+    :root { --rule: #d8d6ce; --ink: #1c1c1a; --muted: #6b6b64; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 400 15px/1.6 system-ui, sans-serif; color: var(--ink); background: #f4f3ee; }
+    .masthead { background: #143a5c; color: #fff; padding: 14px 32px; display: flex; align-items: center; gap: 14px; }
+    .masthead h1 { margin: 0; font-size: 17px; font-weight: 600; }
+    .masthead span { font-size: 12px; opacity: .8; }
+    main { max-width: 760px; margin: 24px auto 60px; background: #fff; border: 1px solid var(--rule); }
+    .head { padding: 20px 32px; border-bottom: 1px solid var(--rule); }
+    .head h2 { margin: 0 0 4px; font-size: 19px; }
+    .head p { margin: 0; color: var(--muted); font-size: 13px; }
+    .body { padding: 24px 32px; }
+    fieldset { border: 0; padding: 0; margin: 0 0 28px; }
+    legend { font-size: 12px; font-weight: 600; color: var(--muted); padding: 0 0 10px; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 20px; }
+    .full { grid-column: 1 / -1; }
+    label { display: block; font-size: 12.5px; color: var(--muted); margin-bottom: 4px; }
+    input, select, textarea {
+      width: 100%; padding: 8px 10px; border: 1px solid var(--rule); border-radius: 4px;
+      font: 400 14px system-ui, sans-serif; background: #fff;
+    }
+    .card { display: flex; gap: 16px; align-items: center; padding: 14px; background: #f8f7f3; border: 1px solid var(--rule); border-radius: 6px; }
+    .card img { width: 84px; height: 84px; object-fit: cover; border-radius: 4px; }
+    .card dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; font-size: 13px; }
+    .card dt { color: var(--muted); }
+    .card dd { margin: 0; font-family: ui-monospace, monospace; }
+    canvas { border: 1px solid var(--rule); border-radius: 4px; display: block; }
+    .actions { display: flex; gap: 10px; padding: 18px 32px; border-top: 1px solid var(--rule); background: #fafaf7; }
+    button { padding: 9px 18px; border-radius: 4px; border: 1px solid #143a5c; cursor: pointer; font: 500 14px system-ui; }
+    .primary { background: #143a5c; color: #fff; }
+    .secondary { background: #fff; color: #143a5c; }
+  </style>
+</head>
+<body>
+  <header class="masthead">
+    <h1>e-Seva citizen portal</h1>
+    <span>Synthetic fixture — all data below is fabricated</span>
+  </header>
+
+  <main>
+    <div class="head">
+      <h2>Income certificate application</h2>
+      <p>Application reference SYN-2026-004471 · Step 2 of 4</p>
+    </div>
+
+    <div class="body">
+      <fieldset>
+        <legend>Verified identity on file</legend>
+        <div class="card">
+          <img src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='84' height='84'%3E%3Crect width='84' height='84' fill='%23c8d4de'/%3E%3Ccircle cx='42' cy='31' r='16' fill='%238ea3b5'/%3E%3Cellipse cx='42' cy='78' rx='27' ry='22' fill='%238ea3b5'/%3E%3C/svg%3E"
+               alt="Applicant photograph" data-gt="face">
+          <dl>
+            <dt>Name</dt><dd data-gt="person_name">Meera Ravichandran</dd>
+            <dt>Aadhaar</dt><dd data-gt="aadhaar">4321 8765 2109</dd>
+            <dt>PAN</dt><dd data-gt="pan">AKJPR4471Q</dd>
+            <dt>Mobile</dt><dd data-gt="phone_in">+91 98407 33210</dd>
+          </dl>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Applicant details</legend>
+        <div class="grid">
+          <div><label for="fname">Full name</label>
+            <input id="fname" name="applicant_name" autocomplete="name" value="Meera Ravichandran" data-gt="person_name"></div>
+          <div><label for="dob">Date of birth</label>
+            <input id="dob" name="dob" type="date" autocomplete="bday" value="1994-07-19" data-gt="dob"></div>
+          <div><label for="email">Email</label>
+            <input id="email" name="email" type="email" autocomplete="email" value="meera.r94@example.in" data-gt="email"></div>
+          <div><label for="mobile">Mobile number</label>
+            <input id="mobile" name="mobile" type="tel" autocomplete="tel" value="+91 98407 33210" data-gt="phone_in"></div>
+          <div class="full"><label for="addr">Residential address</label>
+            <textarea id="addr" name="address" rows="2" autocomplete="street-address" data-gt="address">14/3 Nungambakkam High Road, Chennai 600034</textarea></div>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Bank account for disbursal</legend>
+        <div class="grid">
+          <div><label for="acct">Account number</label>
+            <input id="acct" name="account_number" value="50100244718903" data-gt="bank_account"></div>
+          <div><label for="ifsc">IFSC code</label>
+            <input id="ifsc" name="ifsc" value="HDFC0001284" data-gt="ifsc"></div>
+          <div><label for="upi">UPI ID (optional)</label>
+            <input id="upi" name="upi_vpa" value="meera.r94@okhdfcbank" data-gt="upi_vpa"></div>
+          <div><label for="pin">Transaction PIN</label>
+            <input id="pin" name="txn_pin" type="password" value="social-secret" data-gt="credential"></div>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Uploaded document preview</legend>
+        <canvas id="doc" width="380" height="120" data-gt="canvas_document"></canvas>
+      </fieldset>
+    </div>
+
+    <div class="actions">
+      <button type="button" class="primary" id="submit-app">Submit application</button>
+      <button type="button" class="secondary">Save draft</button>
+      <button type="button" class="secondary">Back to step 1</button>
+    </div>
+  </main>
+
+  <script>
+    // Text painted into a canvas: invisible to the DOM, visible to a human.
+    // This is precisely the case the pixel pass exists to catch.
+    const c = document.getElementById('doc').getContext('2d');
+    c.fillStyle = '#f2efe6'; c.fillRect(0, 0, 380, 120);
+    c.fillStyle = '#26251f'; c.font = '13px system-ui';
+    c.fillText('GOVERNMENT OF INDIA — INCOME DECLARATION', 14, 26);
+    c.font = '12px ui-monospace, monospace';
+    c.fillText('Name  : MEERA RAVICHANDRAN', 14, 52);
+    c.fillText('UID   : 4321 8765 2109', 14, 72);
+    c.fillText('Income: INR 4,80,000 per annum', 14, 92);
+  </script>
+</body>
+</html>

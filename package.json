@@ -1,0 +1,11 @@
+{
+  "name": "aegis-sih26171",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Privacy-preserving on-device visual perception for browser agents (SIH PS 26171)",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "check": "node scripts/check.mjs"
+  }
+}

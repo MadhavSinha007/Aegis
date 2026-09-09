@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header class="bar">
+    <div class="who">
+      <h1>Page perception</h1>
+      <p id="site">No page scanned yet</p>
+    </div>
+    <button id="scan" class="go">Scan page</button>
+  </header>
+
+  <p id="msg" class="msg" hidden></p>
+
+  <section id="readout" class="readout" hidden>
+    <div class="fig">
+      <span class="n" id="n-elements">0</span>
+      <span class="l">interactive elements</span>
+    </div>
+    <div class="fig">
+      <span class="n mark-amber" id="n-opaque">0</span>
+      <span class="l">regions needing pixels</span>
+    </div>
+    <div class="fig">
+      <span class="n mark-red" id="n-sensitive">0</span>
+      <span class="l">sensitive fields</span>
+    </div>
+    <div class="fig">
+      <span class="n" id="n-text">0</span>
+      <span class="l">text line boxes</span>
+    </div>
+  </section>
+
+  <section id="budget" class="budget" hidden>
+    <div class="bar-track"><div class="bar-fill" id="pixel-fill"></div></div>
+    <p class="budget-note">
+      <span id="pixel-pct">0%</span> of the viewport needs a vision model.
+      The rest is described by the DOM for free.
+    </p>
+  </section>
+
+  <section id="timing" class="timing" hidden>
+    <span>inject <b id="t-inject">–</b></span>
+    <span>snapshot <b id="t-snapshot">–</b></span>
+    <span>capture <b id="t-capture">–</b></span>
+    <span class="tot">total <b id="t-total">–</b></span>
+  </section>
+
+  <section id="shot-wrap" class="shot-wrap" hidden>
+    <img id="shot" alt="Downscaled capture of the current viewport">
+    <p class="shot-note" id="shot-note"></p>
+  </section>
+
+  <section id="table-wrap" class="table-wrap" hidden>
+    <div class="table-head">
+      <h2>Element inventory</h2>
+      <div class="filters">
+        <button class="chip is-on" data-filter="all">All</button>
+        <button class="chip" data-filter="sensitive">Sensitive</button>
+        <button class="chip" data-filter="unnamed">Unnamed</button>
+      </div>
+    </div>
+    <table id="tbl">
+      <thead><tr><th>#</th><th>Role</th><th>Name</th><th>Box</th></tr></thead>
+      <tbody id="tbody"></tbody>
+    </table>
+  </section>
+
+  <footer class="foot">
+    <label class="toggle">
+      <input type="checkbox" id="overlay" checked>
+      Draw marks on the page
+    </label>
+    <button id="copy" class="ghost" disabled>Copy snapshot JSON</button>
+  </footer>
+
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

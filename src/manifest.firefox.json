@@ -1,0 +1,39 @@
+{
+  "manifest_version": 3,
+  "name": "Aegis — on-device page perception",
+  "version": "0.1.0",
+  "description": "Reads the current page locally, marks interactive elements, and lists the regions a vision model still needs to look at.",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "aegis@sih26171.local",
+      "strict_min_version": "115.0"
+    }
+  },
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "storage"
+  ],
+  "background": {
+    "scripts": [
+      "background.js"
+    ],
+    "type": "module"
+  },
+  "action": {
+    "default_title": "Scan this page",
+    "default_popup": "popup/popup.html",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  }
+}
