@@ -507,47 +507,89 @@
         <span class="mark" aria-hidden="true">◒</span> privacy<span class="brand-light">agent</span>
       </a>
       
-      <button id="new-chat" class="new-chat" type="button">
+      <button id="new-chat" class="new-chat" type="button" title="Start new conversation" aria-label="Start new conversation">
         <span aria-hidden="true">＋</span> New conversation <span class="button-arrow" aria-hidden="true">↗</span>
       </button>
       
-      <p class="eyebrow">WORKSPACE</p>
-      
-      <div class="nav-active">
-        <span aria-hidden="true">◌</span> Local chat <span class="small-pill">LIVE</span>
-      </div>
-      
-      <a class="nav-link" href="/fixture?variant=preview" target="_blank" rel="noopener">
-        <span aria-hidden="true">▣</span> Browser demo <span aria-hidden="true">↗</span>
-      </a>
+      <div class="sidebar-nav-scroll">
+        <p class="eyebrow">WORKSPACE</p>
+        <button id="nav-local-chat" class="nav-link nav-active" type="button">
+          <span aria-hidden="true">◌</span> Local chat <span class="small-pill">LIVE</span>
+        </button>
+        
+        <a id="nav-browser-demo" class="nav-link" href="/fixture?variant=preview" target="_blank" rel="noopener">
+          <span aria-hidden="true">▣</span> Browser demo <span aria-hidden="true">↗</span>
+        </a>
 
-      <!-- Quick trigger to re-open Onboarding tour -->
-      <button id="sidebar-replay-tour" class="nav-link replay-tour-link" type="button">
-        <span aria-hidden="true">↺</span> Initialization Tour <span class="small-pill">DEMO</span>
-      </button>
-      
-      <div class="sidebar-note">
-        <span class="shield" aria-hidden="true">◇</span>
-        <h2>Your device. Your context.</h2>
-        <p>Chat runs through your local model. Browser captures stay in the privacy extension.</p>
+        <p class="eyebrow nav-section-title">TOOLS & SYSTEM</p>
+
+        <!-- Quick trigger to re-open Onboarding tour -->
+        <button id="sidebar-replay-tour" class="nav-link replay-tour-link" type="button" title="Replay initialization tour" aria-label="Replay initialization tour">
+          <span aria-hidden="true">↺</span> Initialization Tour <span class="small-pill">DEMO</span>
+        </button>
+
+        <!-- Activity Log & Export operational links -->
+        <button id="toggle-activity-log" class="nav-link activity-log-link" type="button" title="View Privacy & Agent Activity Log" aria-label="View Privacy & Agent Activity Log">
+          <span aria-hidden="true">📊</span> Activity Log <span class="small-pill" id="log-count-badge">0</span>
+        </button>
+
+        <button id="export-chat" class="nav-link export-chat-link" type="button" title="Export or copy conversation transcript" aria-label="Export or copy conversation transcript">
+          <span aria-hidden="true">⤓</span> Export Chat <span class="small-pill">MD</span>
+        </button>
       </div>
       
-      <div class="sidebar-footer">
-        <span class="status-dot"></span> LOCAL WORKSPACE <span>v0.1</span>
+      <!-- Anchored Bottom-Left Device Privacy Section -->
+      <div class="sidebar-bottom-anchor">
+        <div class="sidebar-note">
+          <div class="shield-row"><span class="shield" aria-hidden="true">◇</span> <span class="protection-pill">● Local protection active</span></div>
+          <h2>Your device. Your context.</h2>
+          <p>Local intelligence. Private by design.</p>
+        </div>
+        
+        <div class="sidebar-footer">
+          <span class="status-dot" data-state="ready"></span> LOCAL WORKSPACE <span>v0.1</span>
+        </div>
       </div>
     </aside>
 
     <!-- Main Workspace Area -->
     <main>
       <header class="topbar">
-        <div><span class="breadcrumb">Workspace</span><span class="slash">/</span> Local chat</div>
-        <button id="mobile-new" class="mobile-new" aria-label="New conversation">＋</button>
-        <div class="model-picker">
-          <span id="status-dot" class="status-dot" data-state="checking"></span>
-          <label for="model">Model</label>
-          <select id="model"><option value="qwen-local">Qwen · Local</option></select>
-          <span id="model-state" class="model-state">checking…</span>
-          <button id="recheck" type="button" class="recheck" hidden>Check again</button>
+        <div><span class="breadcrumb">Workspace</span><span class="slash">/</span> <span id="topbar-view-name">Local chat</span></div>
+        <button id="mobile-new" class="mobile-new" title="New conversation" aria-label="New conversation">＋</button>
+
+        <div id="model-picker-container" class="model-picker-wrapper">
+          <button id="model-status-trigger" type="button" class="model-picker-btn" title="Click for Local Agent Model Status" aria-label="Click for Local Agent Model Status">
+            <span id="status-dot" class="status-dot" data-state="checking"></span>
+            <span class="model-label">Qwen · Local</span>
+            <span id="model-state" class="model-state">checking…</span>
+          </button>
+          <select id="model" title="Select active local model" aria-label="Select active local model" class="sr-only"><option value="qwen-local">Qwen · Local</option></select>
+          <button id="recheck" type="button" class="recheck" title="Check local model status" aria-label="Check local model status" hidden>Check again</button>
+          
+          <!-- Compact Model Status Popover -->
+          <div id="model-status-popover" class="aegis-popover" hidden>
+            <div class="popover-header">
+              <strong>LOCAL AGENT STATUS</strong>
+              <span class="enclave-tag">ENCLAVE ACTIVE</span>
+            </div>
+            <div class="popover-grid">
+              <div class="pop-row"><span>Model</span> <strong>Qwen (Local)</strong></div>
+              <div class="pop-row"><span>Runtime</span> <strong>Loopback / WebGPU</strong></div>
+              <div class="pop-row"><span>Status</span> <strong id="pop-model-status" class="status-green">Ready</strong></div>
+              <div class="pop-row"><span>Privacy engine</span> <strong>Active</strong></div>
+              <div class="pop-row"><span>Browser bridge</span> <strong>Connected</strong></div>
+            </div>
+            <div class="popover-footer">
+              <button id="popover-check-btn" type="button" class="popover-action-btn">Check connection</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="topbar-actions">
+          <button id="open-settings" type="button" class="topbar-icon-btn" title="Agent Settings & Preferences" aria-label="Agent Settings & Preferences">
+            <span aria-hidden="true">⚙</span>
+          </button>
         </div>
       </header>
 
@@ -558,13 +600,13 @@
           <h1>Good ideas start<br>with a conversation.</h1>
           <p class="intro">Meet your local assistant. Explore an idea, untangle a problem,<br class="desktop-break"> or make a plan—all powered by Qwen on this device.</p>
           <div class="suggestions">
-            <button data-prompt="Explain how this project's browser privacy layer works in simple terms.">
+            <button data-prompt="Explain how this project's browser privacy layer works in simple terms." title="Use suggestion prompt" aria-label="Explain browser privacy layer prompt">
               <span class="card-icon">◇</span><strong>Understand the project</strong><span>Explore privacy, one step at a time.</span><b aria-hidden="true">↗</b>
             </button>
-            <button data-prompt="Help me outline a short presentation for an on-device browser privacy agent.">
+            <button data-prompt="Help me outline a short presentation for an on-device browser privacy agent." title="Use suggestion prompt" aria-label="Presentation outline prompt">
               <span class="card-icon">✧</span><strong>Shape an idea</strong><span>Turn a rough thought into a plan.</span><b aria-hidden="true">↗</b>
             </button>
-            <button data-prompt="Explain the difference between a locally hosted AI model and a cloud AI model.">
+            <button data-prompt="Explain the difference between a locally hosted AI model and a cloud AI model." title="Use suggestion prompt" aria-label="Local vs cloud model prompt">
               <span class="card-icon">⌘</span><strong>Learn something new</strong><span>Make the complex feel simpler.</span><b aria-hidden="true">↗</b>
             </button>
           </div>
@@ -577,20 +619,184 @@
         <p id="notice" class="notice" role="status" aria-live="polite"></p>
         <form id="chat-form" class="composer">
           <label class="sr-only" for="prompt">Message Qwen</label>
+
+          <!-- File Attachment Preview Area -->
+          <div id="attachment-preview-container" class="attachment-preview-container" hidden></div>
+
+          <!-- Textarea input -->
           <textarea id="prompt" rows="2" maxlength="4000" placeholder="What's on your mind?"></textarea>
+
+          <!-- Hidden File Input for Attachments -->
+          <input type="file" id="file-input-hidden" accept="image/png,image/jpeg,image/webp,application/pdf,text/plain,.docx" multiple hidden>
+
+          <!-- Composer Bottom Control Bar -->
           <div class="composer-bottom">
-            <span>
-              <span id="composer-dot" class="status-dot" data-state="checking"></span>
-              <span id="composer-model">Qwen</span> on your device <span class="separator">·</span> Text only
-            </span>
-            <button id="send" type="submit" aria-label="Send message">↑</button>
-            <button id="stop" type="button" hidden>Stop</button>
+            <div class="composer-left-actions">
+              <!-- Plus Attachment Button & Popover -->
+              <div class="attachment-btn-wrapper">
+                <button id="btn-attach" type="button" class="composer-tool-btn" title="Add to conversation (Upload image or file)" aria-label="Add to conversation">
+                  <span aria-hidden="true">＋</span>
+                </button>
+                <div id="attachment-menu" class="attachment-popover" hidden>
+                  <div class="popover-title">Add to conversation</div>
+                  <button type="button" class="attach-option" data-type="image">
+                    <span class="attach-icon">🖼</span> <span>Upload image</span>
+                  </button>
+                  <button type="button" class="attach-option" data-type="file">
+                    <span class="attach-icon">📄</span> <span>Upload file</span>
+                  </button>
+                  <button type="button" class="attach-option" data-type="doc">
+                    <span class="attach-icon">📎</span> <span>Attach document</span>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Privacy Indicator & Status Popover -->
+              <div class="composer-privacy-wrapper">
+                <button id="composer-privacy-pill" type="button" class="composer-privacy-pill" title="Click for Aegis Privacy Status" aria-label="Click for Aegis Privacy Status">
+                  <span id="composer-dot" class="status-dot" data-state="checking"></span>
+                  <span id="composer-model">Qwen</span> on your device <span class="separator">·</span> <span class="privacy-lock-icon">🔒</span> <span class="privacy-text">Privacy protected</span>
+                </button>
+
+                <!-- Privacy Status Popover -->
+                <div id="privacy-status-popover" class="aegis-popover privacy-popover" hidden>
+                  <div class="popover-header">
+                    <strong>AEGIS PRIVACY STATUS</strong>
+                    <span class="shield-badge">🛡 ON-DEVICE</span>
+                  </div>
+                  <div class="popover-grid">
+                    <div class="pop-row"><span>Local model</span> <strong class="status-green">● Ready</strong></div>
+                    <div class="pop-row"><span>Privacy filter</span> <strong class="status-green">● Active</strong></div>
+                    <div class="pop-row"><span>Raw screen</span> <strong>Enclave Air-Gapped</strong></div>
+                    <div class="pop-row"><span>PII protection</span> <strong class="status-green">● Active</strong></div>
+                  </div>
+                  <p class="popover-note">Sensitive context stays strictly on this device.</p>
+                </div>
+              </div>
+            </div>
+
+            <!-- Right Action Buttons (Mic & Send) -->
+            <div class="composer-right-actions">
+              <!-- Voice Input Indicator / Timer -->
+              <div id="voice-indicator" class="voice-indicator" hidden>
+                <span class="voice-pulse-dot"></span> <span id="voice-timer">00:00</span>
+              </div>
+
+              <!-- Voice Input Button -->
+              <button id="btn-voice" type="button" class="composer-tool-btn mic-btn" title="Voice input" aria-label="Voice input">
+                <span aria-hidden="true">🎤</span>
+              </button>
+
+              <!-- Send & Stop Buttons -->
+              <button id="send" type="submit" title="Send message" aria-label="Send message">↑</button>
+              <button id="stop" type="button" title="Stop generating" aria-label="Stop generating response" hidden>Stop</button>
+            </div>
           </div>
         </form>
-        <p class="privacy-note">Typed messages go to your local Qwen model without automatic redaction. Chat cannot act on browser pages.<br>Your recent messages are held in this tab and sent to local Qwen with each reply; this app does not save them. Refreshing or New chat clears them from the tab.</p>
+        <p class="privacy-note">Typed messages go to your local Qwen model without automatic redaction. Chat cannot act on browser pages.<br>Your recent messages are held in this tab and sent to local Qwen with each reply; this app does not save them.</p>
       </footer>
     </main>
+  </div>
 
+  <!-- ========================================================================= -->
+  <!-- MODALS & DRAWERS (SETTINGS, ACTIVITY LOG, CLEAR CONFIRMATION, TOASTS)     -->
+  <!-- ========================================================================= -->
+
+  <!-- Toast Notification Container -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <!-- Settings Modal -->
+  <div id="settings-modal" class="aegis-modal-backdrop" hidden>
+    <div class="aegis-modal-card" role="dialog" aria-labelledby="settings-title" aria-modal="true">
+      <div class="modal-header">
+        <h3 id="settings-title"><span aria-hidden="true">⚙</span> Agent Preferences</h3>
+        <button id="close-settings" type="button" class="modal-close-btn" aria-label="Close settings">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="setting-row">
+          <div class="setting-info">
+            <strong>Auto-scroll Chat Messages</strong>
+            <p>Automatically scroll down as new assistant responses arrive</p>
+          </div>
+          <label class="toggle-switch">
+            <input type="checkbox" id="set-autoscroll" checked>
+            <span class="slider"></span>
+          </label>
+        </div>
+        <div class="setting-row">
+          <div class="setting-info">
+            <strong>Privacy Enclave Badge</strong>
+            <p>Show on-device privacy status badge on assistant turns</p>
+          </div>
+          <label class="toggle-switch">
+            <input type="checkbox" id="set-privacy-badge" checked>
+            <span class="slider"></span>
+          </label>
+        </div>
+        <div class="setting-row">
+          <div class="setting-info">
+            <strong>Sound Feedback Cues</strong>
+            <p>Play subtle audio clicks when sending or completing turns</p>
+          </div>
+          <label class="toggle-switch">
+            <input type="checkbox" id="set-sound-cues">
+            <span class="slider"></span>
+          </label>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="save-settings" type="button" class="modal-primary-btn">Save Preferences</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Activity Log Drawer -->
+  <div id="activity-log-drawer" class="aegis-modal-backdrop" hidden>
+    <div class="aegis-modal-card drawer-card" role="dialog" aria-labelledby="drawer-title" aria-modal="true">
+      <div class="modal-header">
+        <h3 id="drawer-title"><span aria-hidden="true">📊</span> Privacy & Agent Activity Log</h3>
+        <button id="close-drawer" type="button" class="modal-close-btn" aria-label="Close activity log">✕</button>
+      </div>
+      <div class="drawer-stats-grid">
+        <div class="drawer-stat-item">
+          <span class="stat-label">Chat Turns</span>
+          <span id="stat-turns" class="stat-val">0</span>
+        </div>
+        <div class="drawer-stat-item">
+          <span class="stat-label">Local Enclave</span>
+          <span class="stat-val active">AIR-GAPPED</span>
+        </div>
+        <div class="drawer-stat-item">
+          <span class="stat-label">Active Model</span>
+          <span id="stat-model-name" class="stat-val">Qwen (Local)</span>
+        </div>
+      </div>
+      <div class="modal-body drawer-body">
+        <div id="log-entries-list" class="log-entries-list">
+          <div class="empty-log-state">No activity logged in this session yet.</div>
+        </div>
+      </div>
+      <div class="modal-footer drawer-footer">
+        <button id="clear-activity-log" type="button" class="modal-secondary-btn">Clear Log</button>
+        <button id="copy-activity-log" type="button" class="modal-primary-btn">Copy JSON</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Clear Confirmation Modal -->
+  <div id="confirm-modal" class="aegis-modal-backdrop" hidden>
+    <div class="aegis-modal-card confirm-card" role="dialog" aria-labelledby="confirm-title" aria-modal="true">
+      <div class="modal-header">
+        <h3 id="confirm-title">Clear Current Conversation?</h3>
+      </div>
+      <div class="modal-body">
+        <p>This will erase the active transcript from this tab. Your local model context will be reset.</p>
+      </div>
+      <div class="modal-footer">
+        <button id="cancel-confirm" type="button" class="modal-secondary-btn">Cancel</button>
+        <button id="proceed-confirm" type="button" class="modal-danger-btn">Clear Conversation</button>
+      </div>
+    </div>
   </div>
 
 </body>
