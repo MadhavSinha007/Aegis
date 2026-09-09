@@ -113,6 +113,17 @@ const server = createServer(async (req, res) => {
       return;
     }
 
+    if (pathname === '/autofill-demo') {
+      const data = await readFile(join(FIXTURES, 'autofill-demo.html'));
+      res.writeHead(200, {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Cache-Control': 'no-store',
+        'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; frame-ancestors 'none'",
+      });
+      res.end(data);
+      return;
+    }
+
     if (pathname === '/scan' && req.method === 'POST') {
       let body = '';
       req.on('data', chunk => { body += chunk; });
