@@ -82,6 +82,29 @@ class OcrResult(BaseModel):
     lines: list[OcrLine]
 
 
+class PiiRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    protocol: Literal[1]
+    text: Annotated[str, Field(min_length=1, max_length=MAX_TEXT_CHARS)]
+    minScore: Annotated[float, Field(ge=0.0, le=1.0)] = 0.35
+
+
+class PiiEntity(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    type: str
+    start: Annotated[int, Field(ge=0)]
+    end: Annotated[int, Field(ge=0)]
+    # Heuristic weight, NOT a probability (Presidio: regex+checksum vs spaCy NER confidence).
+    score: Annotated[float, Field(ge=0.0, le=1.0)]
+
+
+class PiiResult(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    protocol: Literal[1]
+    engine: str
+    entities: list[PiiEntity]
+
+
 def create_analyzer_router() -> APIRouter:
     router = APIRouter(prefix='/analyze')
 
@@ -99,6 +122,19 @@ def create_analyzer_router() -> APIRouter:
             return JSONResponse(status_code=503, content={'error': 'ocr engine unavailable'})
         return OcrResult(protocol=1, engine='rapidocr-ppocrv4',
                          lines=[OcrLine(text=t, box=b, score=s) for t, b, s in lines])
+
+    @router.post('/pii', response_model=PiiResult)
+    def pii(body: PiiRequest, request: Request):
+        blocked = _loopback_only(request)
+        if blocked is not None:
+            return blocked
+        from server.pii import analyze_pii, PiiUnavailable
+        try:
+            spans = analyze_pii(body.text, min_score=body.minScore)
+        except PiiUnavailable:
+            return JSONResponse(status_code=503, content={'error': 'pii engine unavailable'})
+        return PiiResult(protocol=1, engine='presidio-spacy-lg',
+                         entities=[PiiEntity(type=t, start=s, end=e, score=sc) for t, s, e, sc in spans])
 
     return router
 
