@@ -22,6 +22,9 @@
     "demo:up": "node scripts/dev.mjs up",
     "demo:status": "node scripts/dev.mjs status",
     "demo:down": "node scripts/dev.mjs down",
+    "analyzer:up": "node scripts/analyzer.mjs up",
+    "analyzer:status": "node scripts/analyzer.mjs status",
+    "analyzer:down": "node scripts/analyzer.mjs down",
     "model:download": "node scripts/download-model.mjs",
     "phase2:fixtures": "node scripts/build-phase2-manifest.mjs && node scripts/generate-phase2-fixtures.mjs && node scripts/measure-phase2-fixtures.mjs && node scripts/freeze-phase2-split.mjs"
   },

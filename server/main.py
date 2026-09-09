@@ -13,7 +13,6 @@ from server.models import (
 )
 from server.vlm_planner import VlmPlanRejected, plan_action
 from server.chat import create_chat_router
-from server.analyzer import create_analyzer_router
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -60,9 +59,9 @@ def validate_local_vlm_url(url: str) -> str:
 PLANNER_MODE = validate_planner_mode(os.environ.get('PLANNER_MODE', 'deterministic'))
 VLM_BASE_URL = validate_local_vlm_url(os.environ.get('VLM_BASE_URL', 'http://127.0.0.1:8973'))
 app.include_router(create_chat_router(VLM_BASE_URL))
-# Device-local perception (OCR / PII / secrets / faces). NOT the planner boundary -- see
-# server/analyzer.py. Loopback-only, no content logging, fail-closed.
-app.include_router(create_analyzer_router())
+# Device-local perception (OCR / PII / secrets / faces) lives in a SEPARATE process --
+# server/analyzer.py, run on .venv-analyzer (CPython 3.12). It is not the planner boundary
+# and is never mounted here.
 
 
 @app.exception_handler(RequestValidationError)

@@ -1,4 +1,13 @@
+import importlib.util
+
 import pytest
+
+# The analyzer service (OCR/PII/secrets) runs on a separate CPython 3.12 venv
+# (.venv-analyzer) because its native deps have no 3.14 wheels. When collected by the
+# 3.14 backend venv, skip its tests rather than fail on the missing engine.
+collect_ignore = []
+if importlib.util.find_spec('rapidocr_onnxruntime') is None:
+    collect_ignore.append('test_analyzer.py')
 
 
 @pytest.fixture
