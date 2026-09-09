@@ -64,13 +64,11 @@ export async function startAutofill(port: chrome.runtime.Port, windowId: number 
   run.availableKinds = vault.availableKinds(r => REF_FOR_KIND_INVERSE(r as ValueRef)) as FieldKind[];
   try {
     if (!run.availableKinds.length) fail('nothing-to-fill');
-    const [tab] = windowId !== undefined
-      ? await chrome.tabs.query({ active: true, windowId })
-      : await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    const tab = await activeWebTab(windowId);
     live(run);
     const tabId = tab?.id;
     const tabUrl = tab?.url;
-    if (tabId === undefined || !tabUrl || !/^https?:\/\//.test(tabUrl) || RESTRICTED.test(tabUrl)) fail('wrong-tab');
+    if (tabId === undefined || !tabUrl) fail('wrong-tab');
     run.tabId = tabId; run.href = tabUrl;
     const injected = await chrome.scripting
       .executeScript({ target: { tabId }, files: ['autofill-content.js'] })
@@ -158,12 +156,22 @@ export const getActiveAutofill = () => active;
 /** Lightweight discovery only: inject the content script, read which personal-data fields the
  *  active tab's form has, and report them so the popup can show just those rows. No screenshot,
  *  no vault, no planner call, no run state. */
+async function activeWebTab(windowId: number | undefined): Promise<chrome.tabs.Tab | undefined> {
+  const usable = (t?: chrome.tabs.Tab) => !!t?.id && !!t.url && /^https?:\/\//.test(t.url) && !RESTRICTED.test(t.url);
+  const queries: chrome.tabs.QueryInfo[] = [];
+  if (windowId !== undefined) queries.push({ active: true, windowId });
+  queries.push({ active: true, lastFocusedWindow: true }, { active: true, currentWindow: true });
+  for (const q of queries) {
+    const [tab] = await chrome.tabs.query(q).catch(() => []);
+    if (usable(tab)) return tab;
+  }
+  return undefined;
+}
+
 export async function discoverAutofillFields(port: chrome.runtime.Port, windowId: number | undefined) {
   const send = (m: unknown) => { try { port.postMessage(m); } catch { /* closed */ } };
-  const [tab] = windowId !== undefined
-    ? await chrome.tabs.query({ active: true, windowId })
-    : await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-  if (!tab?.id || !tab.url || !/^https?:\/\//.test(tab.url) || RESTRICTED.test(tab.url)) {
+  const tab = await activeWebTab(windowId);
+  if (!tab?.id) {
     send({ type: 'AUTOFILL_FIELDS', error: 'wrong-tab' });
     return;
   }

@@ -21,21 +21,30 @@ const PLANNER_LABEL: Record<string, string> = {
 };
 const previewStatus = document.querySelector<HTMLElement>('#preview-status')!;
 const previewImage = document.querySelector<HTMLImageElement>('#preview-image')!;
-// The MV3 service worker is torn down after ~30s idle, which disconnects this port. That is
-// normal, not an error -- so the port is reconnect-capable: `send()` re-opens it on demand,
-// and listeners are re-attached to each new port. A hard "reopen the popup" message is only
-// shown when the extension context itself is gone (e.g. the extension was reloaded).
+// Reconnect only for a fresh user action. Never replay a task callback into a new worker.
 let port!: chrome.runtime.Port;
+let portConnected = false;
 const portListeners: Array<(m: any) => void> = [];
 function onBackgroundMessage(fn: (m: any) => void) { portListeners.push(fn); }
 function connectPort() {
-  port = chrome.runtime.connect({ name: 'privacy-popup' });
-  for (const fn of portListeners) port.onMessage.addListener(fn);
-  port.onDisconnect.addListener(handlePortDisconnect);
+  const connected = chrome.runtime.connect({ name: 'privacy-popup' });
+  port = connected; portConnected = true;
+  for (const fn of portListeners) connected.onMessage.addListener(message => { if (port === connected && portConnected) fn(message); });
+  connected.onDisconnect.addListener(() => { if (port === connected) handlePortDisconnect(); });
 }
 function send(message: unknown) {
-  try { port.postMessage(message); }
-  catch { try { connectPort(); port.postMessage(message); } catch { /* extension context gone */ } }
+  const type = (message as { type?: string }).type;
+  const fresh = ['START', 'SCAN', 'AUTOFILL_DISCOVER', 'AUTOFILL_START', 'OVERLAY_TOGGLE'].includes(type ?? '');
+  if (!portConnected && !fresh) return;
+  try {
+    if (!portConnected) connectPort();
+    port.postMessage(message);
+  } catch {
+    // The port can close before onDisconnect arrives. Stop this run; do not resend it.
+    handlePortDisconnect();
+    status.textContent = afStatus.textContent = 'Connection interrupted. Retry, or reopen the extension.';
+    scanMsg.hidden = false; scanMsg.textContent = 'Connection interrupted. Retry, or reopen the extension.';
+  }
 }
 let generation = 0;
 // Aborts the in-flight local preview build when the run is superseded (new run, Cancel, or
@@ -67,7 +76,9 @@ run.addEventListener('click', () => {
   // A toolbar-action popup reports the browser window it's anchored to here (it has no
   // separate window of its own), which is the one activeTab was actually granted for --
   // more reliable than the background service worker guessing "current window" itself.
-  void chrome.windows.getCurrent().then(w => send({ type: 'START', windowId: w.id, address: localAddress }));
+  const token = generation;
+  void chrome.windows.getCurrent().then(w => { if (token === generation) send({ type: 'START', windowId: w.id, address: localAddress }); })
+    .catch(() => { if (token === generation) { busy(false); status.textContent = 'Could not access the window. Reopen the extension.'; } });
 });
 cancel.addEventListener('click', () => {
   generation++;
@@ -148,6 +159,7 @@ onBackgroundMessage(message => {
   }
 });
 function handlePortDisconnect() {
+  portConnected = false;
   const contextGone = !chrome.runtime?.id;
   // Any in-flight run is dead once the worker went away -- tidy the transient UI.
   pageScanFeedback.stop(); formScanFeedback.stop();
@@ -156,12 +168,13 @@ function handlePortDisconnect() {
   afGeneration++;
   try { afScan.disabled = false; afCancel.disabled = true; afRun.disabled = afShownKinds.size === 0; } catch { /* autofill wiring not ready */ }
   if (contextGone) {
+    scanBtn.disabled = true; afScan.disabled = true; afRun.disabled = true; scanOverlay.disabled = true;
     scanMsg.hidden = false; scanMsg.textContent = 'Extension reloaded. Reopen this popup.';
     run.disabled = true; status.textContent = 'Extension reloaded. Reopen this popup.';
     return;
   }
-  // Normal MV3 service-worker idle teardown: reconnect quietly, no scary message.
-  connectPort();
+  status.textContent = 'Connection interrupted. Start again to reconnect.';
+  afStatus.textContent = 'Connection interrupted. Scan again to reconnect.';
 }
 
 // ---------------------------------------------------------------- Page perception
@@ -346,8 +359,8 @@ const AF_RESULT_TEXT: Record<string, string> = {
   success: 'Done. Fields filled locally.',
   'no-fields': 'No fillable personal-data fields found on this page.',
   'nothing-to-fill': 'None of this page\'s fields match a value you entered.',
-  'wrong-tab': 'Open an http(s) page in this window, then reopen the extension.',
-  'permission-needed': 'Could not access the tab. Make the site tab active and click the toolbar icon again.',
+  'wrong-tab': 'No website open. Switch to a tab with a real web form (not chrome:// or the Extensions page), then click Scan this form.',
+  'permission-needed': "Couldn't read that tab. Click the toolbar icon while the website tab is focused, then Scan this form again.",
   'observation-failed': 'Blocked: could not read the page fields.',
   'capture-failed': 'Blocked: screen capture failed. Wait a moment and retry.',
   'vision-failed': 'Blocked: local vision check failed.',
@@ -368,7 +381,9 @@ afScan.addEventListener('click', () => {
   formScanFeedback.start();
   afStatus.textContent = 'Reading the form fields locally…';
   afStatus.dataset.reason = '';
-  void chrome.windows.getCurrent().then(w => send({ type: 'AUTOFILL_DISCOVER', windowId: w.id })).catch(() => {
+  const token = afGeneration;
+  void chrome.windows.getCurrent().then(w => { if (token === afGeneration) send({ type: 'AUTOFILL_DISCOVER', windowId: w.id }); }).catch(() => {
+    if (token !== afGeneration) return;
     formScanFeedback.stop(); afScan.disabled = false;
     afStatus.textContent = 'Could not access the window. Reopen the extension and retry.';
   });
@@ -385,7 +400,9 @@ afRun.addEventListener('click', () => {
   afStatus.textContent = 'Reading the form locally…';
   afPayload.textContent = 'No request sent.';
   afMetrics.textContent = '';
-  void chrome.windows.getCurrent().then(w => send({ type: 'AUTOFILL_START', windowId: w.id, entries }));
+  const token = afGeneration;
+  void chrome.windows.getCurrent().then(w => { if (token === afGeneration) send({ type: 'AUTOFILL_START', windowId: w.id, entries }); })
+    .catch(() => { if (token === afGeneration) { afBusy(false); afStatus.textContent = 'Could not access the window. Reopen the extension.'; } });
 });
 afCancel.addEventListener('click', () => { afGeneration++; send({ type: 'AUTOFILL_CANCEL' }); });
 
@@ -461,4 +478,4 @@ onBackgroundMessage(message => {
   }
 });
 
-connectPort();
+try { connectPort(); } catch { handlePortDisconnect(); }
