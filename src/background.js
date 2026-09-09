@@ -65,12 +65,23 @@ async function ensureContent(tabId) {
  * lib/egress.js as the only path to the network, and it refuses any payload
  * that is not stamped sanitized:true by the redaction module.
  */
+// Decode a base64 data: URL to a Blob without fetch(). A stricter MV3
+// `connect-src` (as in the merged TypeScript extension) blocks fetch() of a
+// data: URL in the service worker; this avoids depending on the policy at all.
+function dataUrlToBlob(dataUrl) {
+  const comma = dataUrl.indexOf(',');
+  const mime = dataUrl.slice(5, comma).split(';')[0] || 'application/octet-stream';
+  const bin = atob(dataUrl.slice(comma + 1));
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Blob([bytes], { type: mime });
+}
+
 async function captureAndDownscale(windowId) {
   const t0 = performance.now();
   const dataUrl = await api.tabs.captureVisibleTab(windowId, { format: 'png' });
 
-  const blob = await (await fetch(dataUrl)).blob();
-  const bmp = await createImageBitmap(blob);
+  const bmp = await createImageBitmap(dataUrlToBlob(dataUrl));
 
   const scale = Math.min(1, TARGET_LONG_EDGE / Math.max(bmp.width, bmp.height));
   const w = Math.max(1, Math.round(bmp.width * scale));
