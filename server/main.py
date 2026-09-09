@@ -7,7 +7,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 
-from server.models import FillAction, PlannerRequest
+from server.models import FillAction, PageScanSummary, PlannerRequest, ScanVerdict
 from server.vlm_planner import VlmPlanRejected, plan_action
 from server.chat import create_chat_router
 
@@ -84,6 +84,28 @@ async def plan(request: PlannerRequest):
     return FillAction(action='fill', actionId=str(uuid4()), taskId=request.taskId,
                       observationId=request.observationId, target=request.target,
                       valueRef=request.valueRef)
+
+
+_PIXEL_BUDGET_PCT = 20.0
+
+
+@app.post('/scan', response_model=ScanVerdict)
+def scan(summary: PageScanSummary):
+    """Phase 1 perception check. Receives counts only (see PageScanSummary), never page
+    text or pixels. Returns whether the vision-pass pixel budget is within the architecture's
+    expectation -- README: 'if it climbs above ~20% the opaque region filter is too loose'.
+    No request-body logging."""
+    pct = round(min(100.0, summary.opaquePixels / summary.viewportPixels * 100.0), 2)
+    within = pct <= _PIXEL_BUDGET_PCT
+    return ScanVerdict(
+        protocol=1,
+        pixelBudgetPct=pct,
+        withinBudget=within,
+        pixelPassRegions=summary.opaqueRegions,
+        sensitiveFields=summary.sensitiveHigh + summary.sensitiveLow,
+        note='within pixel budget' if within
+        else 'pixel budget exceeded: opaque-region filter likely too loose',
+    )
 
 
 @app.get('/fixture')

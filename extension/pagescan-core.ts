@@ -3,7 +3,7 @@
  * imports so they are unit-testable in plain Node (tests/pagescan.test.ts).
  * Ported from the Phase 1 logic in src/content/content.js.
  */
-import type { Rect, SensitivityLevel } from './agent-protocol';
+import type { PageSnapshot, Rect, SensitivityLevel } from './agent-protocol';
 
 export const NAME_CAP = 120;
 export const TEXT_CAP = 240;
@@ -67,4 +67,48 @@ export function sensitivityOf(s: SensitivitySignals): { level: SensitivityLevel;
 export function cap(text: string, max = NAME_CAP): string {
   const t = text.replace(/\s+/g, ' ').trim();
   return t.length > max ? t.slice(0, max) + '…' : t;
+}
+
+/**
+ * The ONLY thing the "Scan page" flow sends to the server: bounded, non-negative
+ * counts and two pixel totals. Every field here is a number derived from
+ * `snapshot.stats` — no page text, element name, URL/origin or pixels. Mirrors the
+ * server's PageScanSummary (server/models.py); the server rejects anything else.
+ */
+export interface ScanSummary {
+  protocol: 1;
+  elements: number;
+  opaqueRegions: number;
+  sensitiveHigh: number;
+  sensitiveLow: number;
+  textRuns: number;
+  crossOriginFrames: number;
+  opaquePixels: number;
+  viewportPixels: number;
+}
+
+export interface ScanVerdict {
+  protocol: 1;
+  pixelBudgetPct: number;
+  withinBudget: boolean;
+  pixelPassRegions: number;
+  sensitiveFields: number;
+  note: string;
+}
+
+const nn = (n: number) => (Number.isFinite(n) && n >= 0 ? Math.floor(n) : 0);
+
+export function toScanSummary(snapshot: PageSnapshot): ScanSummary {
+  const s = snapshot.stats;
+  return {
+    protocol: 1,
+    elements: nn(s.elements),
+    opaqueRegions: nn(s.opaqueRegions),
+    sensitiveHigh: nn(s.sensitiveHigh),
+    sensitiveLow: nn(s.sensitiveLow),
+    textRuns: nn(s.textRuns),
+    crossOriginFrames: nn(s.crossOriginFrames),
+    opaquePixels: nn(s.opaquePixels),
+    viewportPixels: Math.max(1, nn(s.viewportPixels)),
+  };
 }

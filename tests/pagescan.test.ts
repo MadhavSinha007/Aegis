@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { clampRect, pixelBudgetPct, r2, sensitivityOf, cap } from '../extension/pagescan-core';
-import { envelope, ok, fail, OP, PROTOCOL_VERSION } from '../extension/agent-protocol';
+import { clampRect, pixelBudgetPct, r2, sensitivityOf, cap, toScanSummary } from '../extension/pagescan-core';
+import { envelope, ok, fail, OP, PROTOCOL_VERSION, type PageSnapshot } from '../extension/agent-protocol';
 
 describe('pagescan-core', () => {
   it('r2 rounds to two decimals', () => {
@@ -53,6 +53,40 @@ describe('pagescan-core', () => {
     it('leaves a plain text input unflagged', () => {
       expect(sensitivityOf(base)).toEqual({ level: 'none', reasons: [] });
     });
+  });
+});
+
+describe('toScanSummary', () => {
+  const snapshot = {
+    url: 'https://example.test/checkout?token=secret',
+    origin: 'https://example.test',
+    title: 'Checkout — secret order',
+    elements: [{ name: 'Card number' }],
+    textRuns: [{ text: 'Ada Lovelace, 12 Real Street' }],
+    stats: {
+      elements: 14, opaqueRegions: 3, opaquePixels: 4200, viewportPixels: 800000,
+      textRuns: 22, textChars: 900, sensitiveHigh: 2, sensitiveLow: 1, crossOriginFrames: 1,
+    },
+  } as unknown as PageSnapshot;
+
+  it('carries counts only — no url, title, names, or text', () => {
+    const summary = toScanSummary(snapshot);
+    expect(summary).toEqual({
+      protocol: 1, elements: 14, opaqueRegions: 3, sensitiveHigh: 2, sensitiveLow: 1,
+      textRuns: 22, crossOriginFrames: 1, opaquePixels: 4200, viewportPixels: 800000,
+    });
+    const serialized = JSON.stringify(summary);
+    expect(serialized).not.toMatch(/secret|Ada Lovelace|Real Street|example\.test|Card number/);
+  });
+
+  it('floors non-finite / negative counts and never lets viewportPixels reach 0', () => {
+    const bad = { stats: { elements: -3, opaqueRegions: NaN, opaquePixels: 1.9, viewportPixels: 0,
+      sensitiveHigh: 0, sensitiveLow: 0, textRuns: 0, crossOriginFrames: 0 } } as unknown as PageSnapshot;
+    const s = toScanSummary(bad);
+    expect(s.elements).toBe(0);
+    expect(s.opaqueRegions).toBe(0);
+    expect(s.opaquePixels).toBe(1);
+    expect(s.viewportPixels).toBe(1);
   });
 });
 

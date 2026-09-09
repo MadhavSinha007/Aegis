@@ -150,9 +150,26 @@ export interface CaptureStats {
   ms: number;
 }
 
+export interface ServerVerdict {
+  protocol: 1;
+  pixelBudgetPct: number;
+  withinBudget: boolean;
+  pixelPassRegions: number;
+  sensitiveFields: number;
+  note: string;
+}
+
 export interface ScanResult {
   snapshot: PageSnapshot;
   capture: CaptureStats | null;
   captureError: string | null;
   timings: { inject: number; snapshot: number; capture: number; total: number };
+  /** The counts-only summary posted to the server (shown in the popup for transparency). */
+  summary: {
+    protocol: 1; elements: number; opaqueRegions: number; sensitiveHigh: number;
+    sensitiveLow: number; textRuns: number; crossOriginFrames: number;
+    opaquePixels: number; viewportPixels: number;
+  };
+  verdict: ServerVerdict | null;
+  verdictError: string | null;
 }

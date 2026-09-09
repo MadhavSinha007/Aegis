@@ -97,15 +97,28 @@ under MV3 CSP). No raw strings, images, DOM dump, URL, cookies or telemetry cros
 
 ## Convergence
 
-**Merged into the one extension (`dist/`):** the whole Phase 1 "Scan page" flow.
+**Merged into the one extension (`dist/`):** the whole Phase 1 "Scan page" flow,
+now wired to the server.
 `src/lib/protocol.js` → `extension/agent-protocol.ts` (typed `Envelope`/`OP`/`ERR`/
 `SENSITIVITY` + `PageSnapshot`/`ElementRecord`/`OpaqueRegion`/`TextRun`);
 `src/content/content.js` → `extension/pagescan.ts` (DOM inventory, occlusion test,
 line-box text runs, Set-of-Marks overlay) with the pure helpers in
 `extension/pagescan-core.ts` (unit-tested, `tests/pagescan.test.ts`);
-`src/background.js` scan/capture → `extension/scan.ts`. The popup gained a **Scan
-this page** panel beside **Run private fill**. The downscaled screenshot is measured
-on-device and dropped — never posted to the popup or the planner.
+`src/background.js` scan/capture → `extension/scan.ts`. The popup is a two-tab
+layout — **Private fill** and the full **Page perception** view (site line, 4-figure
+readout, `<meter>` pixel budget, timing strip, element-inventory table with
+All/Sensitive/Unnamed filters, Copy snapshot JSON) — ported from Aegis's
+`src/popup/`.
+
+**Scan → server.** After a scan the background (the only actor allowed to `fetch`)
+POSTs a **counts-only summary** to `POST /scan`: `elements`, `opaqueRegions`,
+`sensitiveHigh/Low`, `textRuns`, `crossOriginFrames`, `opaquePixels`,
+`viewportPixels` — numbers only. The Pydantic `PageScanSummary`
+(`extra='forbid'`, strict) rejects any unknown key or smuggled string with a 422
+that echoes nothing. The server returns a `ScanVerdict`: pixel-budget percentage and
+whether it is within the architecture's ~20% expectation. No page text, name, URL or
+pixel crosses this channel; the downscaled screenshot is measured on-device and
+dropped.
 
 **Still separate on purpose:** `extension/agent-protocol.ts` (in-process scan
 envelope) vs `extension/protocol.ts` + `shared/protocol.schema.json` (the sanitized
@@ -133,7 +146,8 @@ extension/               The merged extension — TypeScript, built to dist/
   task.ts                 one-use, expiring local value authorization
   vision.ts               real PP-OCRv4 ONNX inference
   protocol.ts             outbound allowlist and closed action contract
-server/                  FastAPI planner: strict models, deterministic + VLM planner, fixture route, tests
+server/                  FastAPI: strict models, deterministic + VLM planner (/plan),
+                         Phase 1 perception check (/scan, counts-only), fixture route, tests
 shared/protocol.schema.json   the outbound/action contract (validators generated from this)
 scripts/
   build.mjs               builds both tracks

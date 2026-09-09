@@ -129,9 +129,10 @@ port.onDisconnect.addListener(() => {
   run.disabled = true; status.textContent = 'Connection closed. Reopen the extension.';
 });
 
-// ---------------------------------------------------------------- Phase 1 "Scan page"
-// Ported from src/popup/popup.js. Independent of the fill flow above; rides the same
-// authenticated port. The snapshot stays in the popup; nothing here is uploaded.
+// ---------------------------------------------------------------- Page perception
+// Phase 1 "Scan page", ported from src/popup/popup.js into the merged popup. Rides the
+// same authenticated port. The full snapshot stays in the popup; the server receives
+// only the counts-only summary (scan.ts) and returns a pixel-budget verdict.
 const scanBtn = document.querySelector<HTMLButtonElement>('#scan')!;
 const scanOverlay = document.querySelector<HTMLInputElement>('#scan-overlay')!;
 const scanMsg = document.querySelector<HTMLElement>('#scan-msg')!;
@@ -139,9 +140,25 @@ const scanSite = document.querySelector<HTMLElement>('#scan-site')!;
 const scanReadout = document.querySelector<HTMLElement>('#scan-readout')!;
 const scanBudget = document.querySelector<HTMLElement>('#scan-budget')!;
 const scanTiming = document.querySelector<HTMLElement>('#scan-timing')!;
+const scanShot = document.querySelector<HTMLElement>('#scan-shot')!;
 const scanShotNote = document.querySelector<HTMLElement>('#scan-shot-note')!;
+const scanTableWrap = document.querySelector<HTMLElement>('#scan-table-wrap')!;
+const scanTbody = document.querySelector<HTMLElement>('#scan-tbody')!;
+const scanCopy = document.querySelector<HTMLButtonElement>('#scan-copy')!;
+const scanVerdict = document.querySelector<HTMLElement>('#scan-verdict')!;
+const scanVerdictHead = document.querySelector<HTMLElement>('#scan-verdict-head')!;
+const scanVerdictNote = document.querySelector<HTMLElement>('#scan-verdict-note')!;
 const scanPixel = document.querySelector<HTMLMeterElement>('#scan-pixel')!;
 const $scan = (id: string) => document.getElementById(id)!;
+
+type Elem = {
+  id: number; role: string; type: string | null; name: string;
+  rect: { x: number; y: number; w: number; h: number };
+  sensitivity: { level: 'none' | 'low' | 'high'; reasons: string[] };
+};
+type Snapshot = { url: string; stats: Record<string, number>; elements: Elem[] };
+let scanSnapshot: Snapshot | null = null;
+let scanFilter: 'all' | 'sensitive' | 'unnamed' = 'all';
 
 const SCAN_FRIENDLY: Record<string, string> = {
   no_active_tab: 'No active tab found. Focus a browser tab and try again.',
@@ -151,14 +168,73 @@ const SCAN_FRIENDLY: Record<string, string> = {
   capture_failed: 'Screen capture was refused by the browser.',
 };
 
+// --- tab switching ---
+for (const tab of document.querySelectorAll<HTMLButtonElement>('.tab')) {
+  tab.addEventListener('click', () => {
+    for (const t of document.querySelectorAll<HTMLButtonElement>('.tab')) {
+      const on = t === tab;
+      t.classList.toggle('is-on', on);
+      t.setAttribute('aria-selected', String(on));
+    }
+    (document.querySelector<HTMLElement>('#tab-fill')!).hidden = tab.dataset.tab !== 'fill';
+    (document.querySelector<HTMLElement>('#tab-scan')!).hidden = tab.dataset.tab !== 'scan';
+  });
+}
+function showScanTab() {
+  document.querySelector<HTMLButtonElement>('.tab[data-tab="scan"]')!.click();
+}
+
+function renderScanTable() {
+  scanTbody.textContent = '';
+  if (!scanSnapshot) return;
+  const rows = scanSnapshot.elements.filter(e => {
+    if (scanFilter === 'sensitive') return e.sensitivity.level !== 'none';
+    if (scanFilter === 'unnamed') return !e.name;
+    return true;
+  });
+  for (const e of rows) {
+    const tr = document.createElement('tr');
+    tr.className = e.sensitivity.level;
+    const id = document.createElement('td'); id.className = 'idc'; id.textContent = String(e.id);
+    const role = document.createElement('td'); role.className = 'role';
+    role.textContent = e.type ? `${e.role}:${e.type}` : e.role;
+    const name = document.createElement('td'); name.className = e.name ? 'nm' : 'nm none';
+    name.textContent = e.name || 'no accessible name'; name.title = e.name || '';
+    if (e.sensitivity.reasons.length) {
+      const why = document.createElement('span'); why.className = 'why';
+      why.textContent = e.sensitivity.reasons.join(', '); name.append(why);
+    }
+    const box = document.createElement('td'); box.className = 'box';
+    box.textContent = `${Math.round(e.rect.x)},${Math.round(e.rect.y)} ${Math.round(e.rect.w)}×${Math.round(e.rect.h)}`;
+    tr.append(id, role, name, box);
+    scanTbody.append(tr);
+  }
+}
+
+function renderVerdict(v: { pixelBudgetPct: number; withinBudget: boolean; sensitiveFields: number; note: string } | null, err: string | null) {
+  scanVerdict.hidden = false;
+  scanVerdict.classList.toggle('ok', !!v?.withinBudget);
+  scanVerdict.classList.toggle('over', !!v && !v.withinBudget);
+  if (v) {
+    scanVerdictHead.textContent = v.withinBudget ? 'Server: within pixel budget' : 'Server: pixel budget exceeded';
+    scanVerdictNote.textContent = `${v.pixelBudgetPct.toFixed(1)}% viewport · ${v.sensitiveFields} sensitive field(s) withheld · ${v.note}`;
+  } else {
+    scanVerdictHead.textContent = 'Server verdict unavailable';
+    scanVerdictNote.textContent = err ?? 'no response';
+  }
+}
+
 function renderScan(result: {
-  snapshot: { url: string; stats: Record<string, number> };
+  snapshot: Snapshot;
   capture: { width: number; height: number; srcWidth: number; srcHeight: number; bytes: number } | null;
   captureError: string | null;
   timings: { inject: number; snapshot: number; capture: number; total: number };
+  verdict: { pixelBudgetPct: number; withinBudget: boolean; sensitiveFields: number; note: string } | null;
+  verdictError: string | null;
 }) {
+  scanSnapshot = result.snapshot;
   const s = result.snapshot.stats;
-  scanSite.textContent = result.snapshot.url.replace(/^https?:\/\//, '').slice(0, 52);
+  scanSite.textContent = result.snapshot.url.replace(/^https?:\/\//, '').slice(0, 52) || 'SIH 26171 · local perception';
   $scan('scan-n-elements').textContent = String(s.elements);
   $scan('scan-n-opaque').textContent = String(s.opaqueRegions);
   $scan('scan-n-sensitive').textContent = String(s.sensitiveHigh + s.sensitiveLow);
@@ -174,35 +250,56 @@ function renderScan(result: {
     const c = result.capture;
     scanShotNote.textContent =
       `capture ${c.srcWidth}×${c.srcHeight} → ${c.width}×${c.height} · ${(c.bytes / 1024).toFixed(0)} KB · measured on-device, never leaves this machine`;
-    scanShotNote.classList.remove('hidden');
-  } else if (result.captureError) {
-    scanShotNote.textContent = `Elements read; capture failed: ${result.captureError}`;
-    scanShotNote.classList.remove('hidden');
+  } else {
+    scanShotNote.textContent = `capture failed: ${result.captureError ?? 'unknown'}`;
   }
-  scanReadout.classList.remove('hidden');
-  scanBudget.classList.remove('hidden');
-  scanTiming.classList.remove('hidden');
+  renderVerdict(result.verdict, result.verdictError);
+  renderScanTable();
+  scanReadout.hidden = false;
+  scanBudget.hidden = false;
+  scanTiming.hidden = false;
+  scanShot.hidden = false;
+  scanTableWrap.hidden = false;
+  scanCopy.disabled = false;
 }
 
 scanBtn.addEventListener('click', () => {
   scanBtn.disabled = true;
   scanBtn.textContent = 'Scanning…';
-  scanMsg.textContent = '';
+  scanMsg.hidden = true;
+  showScanTab();
   port.postMessage({ type: 'SCAN', overlay: scanOverlay.checked });
 });
 scanOverlay.addEventListener('change', () => port.postMessage({ type: 'OVERLAY_TOGGLE', on: scanOverlay.checked }));
+
+for (const chip of document.querySelectorAll<HTMLButtonElement>('.chip')) {
+  chip.addEventListener('click', () => {
+    for (const c of document.querySelectorAll<HTMLButtonElement>('.chip')) c.classList.toggle('is-on', c === chip);
+    scanFilter = (chip.dataset.filter as typeof scanFilter) ?? 'all';
+    renderScanTable();
+  });
+}
+
+scanCopy.addEventListener('click', async () => {
+  if (!scanSnapshot) return;
+  await navigator.clipboard.writeText(JSON.stringify(scanSnapshot, null, 2));
+  scanCopy.textContent = 'Copied';
+  setTimeout(() => { scanCopy.textContent = 'Copy snapshot JSON'; }, 1200);
+});
 
 port.onMessage.addListener(message => {
   if (message.type === 'SCAN_RESULT') {
     scanBtn.disabled = false;
     scanBtn.textContent = 'Scan page';
     if (message.captureError && message.capture === null) {
+      scanMsg.hidden = false;
       scanMsg.textContent = `Elements read successfully, but capture failed: ${message.captureError}`;
     }
     renderScan(message);
   } else if (message.type === 'SCAN_ERROR') {
     scanBtn.disabled = false;
     scanBtn.textContent = 'Scan page';
+    scanMsg.hidden = false;
     scanMsg.textContent = SCAN_FRIENDLY[message.code] || `${message.code}: ${message.detail}`;
   }
 });

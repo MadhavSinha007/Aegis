@@ -87,3 +87,47 @@ class FillAction(BaseModel):
     observationId: Id
     target: Id
     valueRef: Literal['ADDRESS_1']
+
+
+# --- Phase 1 page-scan summary (protocol 1) ------------------------------------------------
+# The merged extension's "Scan page" flow perceives the page ON DEVICE and sends the server
+# only this: bounded, non-negative COUNTS and two pixel totals. No page text, element name,
+# URL/origin, OCR string, label, or pixels -- same privacy posture as the protocol-2 scene.
+# extra='forbid' + strict so an unknown key or a smuggled string is a hard 422 before any
+# handler runs. The server never logs or echoes the body.
+
+_COUNT = Annotated[int, Field(ge=0, le=1_000_000)]
+
+
+class PageScanSummary(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    protocol: Literal[1]
+    elements: _COUNT
+    opaqueRegions: _COUNT
+    sensitiveHigh: _COUNT
+    sensitiveLow: _COUNT
+    textRuns: _COUNT
+    crossOriginFrames: _COUNT
+    opaquePixels: Annotated[int, Field(ge=0, le=2_000_000_000)]
+    viewportPixels: Annotated[int, Field(ge=1, le=2_000_000_000)]
+
+    @model_validator(mode='after')
+    def pixels_plausible(self):
+        # Opaque regions can overlap and be sub-pixel-scaled, so allow generous headroom;
+        # a value far beyond the viewport means a malformed client, not a real page.
+        if self.opaquePixels > self.viewportPixels * 64:
+            raise ValueError('opaquePixels implausible for viewport')
+        return self
+
+
+class ScanVerdict(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    protocol: Literal[1]
+    pixelBudgetPct: float
+    withinBudget: bool
+    pixelPassRegions: int
+    sensitiveFields: int
+    note: Literal[
+        'within pixel budget',
+        'pixel budget exceeded: opaque-region filter likely too loose',
+    ]

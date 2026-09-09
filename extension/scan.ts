@@ -6,7 +6,9 @@
  * The bitmap itself is created, measured and dropped here; nothing in this module
  * transmits it, and it never reaches the popup or the planner.
  */
-import { OP, ERR, envelope, type ScanResult, type CaptureStats, type PageSnapshot } from './agent-protocol';
+import { OP, ERR, envelope, type ScanResult, type CaptureStats, type PageSnapshot, type ServerVerdict } from './agent-protocol';
+import { toScanSummary } from './pagescan-core';
+import { ORIGIN } from './config';
 
 const TARGET_LONG_EDGE = 1024;
 const JPEG_QUALITY = 0.82;
@@ -109,10 +111,32 @@ export async function runScan(opts: { overlay: boolean }): Promise<ScanResult> {
   }
   const tCap = performance.now();
 
+  // Send the server ONLY the counts-only summary. This is the single network call the scan
+  // flow makes; the content script never fetches (protocol rule 1). No snapshot text, name,
+  // URL or pixel ever crosses here — the server's PageScanSummary rejects anything but numbers.
+  const summary = toScanSummary(snapshot);
+  let verdict: ServerVerdict | null = null;
+  let verdictError: string | null = null;
+  try {
+    const res = await fetch(`${ORIGIN}/scan`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(summary),
+      redirect: 'error', credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
+    });
+    if (res.ok) verdict = (await res.json()) as ServerVerdict;
+    else verdictError = `server responded ${res.status}`;
+  } catch {
+    verdictError = 'server unavailable';
+  }
+
   return {
     snapshot,
     capture,
     captureError,
+    summary,
+    verdict,
+    verdictError,
     timings: {
       inject: Math.round(tInject - t0),
       snapshot: Math.round(tSnap - tInject),
