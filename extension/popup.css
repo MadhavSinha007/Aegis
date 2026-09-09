@@ -25,3 +25,17 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #e8edf5; paddi
 .hidden { display: none; }
 
 #local-address { box-sizing: border-box; width: 100%; padding: 10px; margin-top: 6px; border: 1px solid #8296b2; border-radius: 8px; font: inherit; }
+
+/* ---- Phase 1 "Scan page" panel ---- */
+#scan-panel { border-top: 1px solid #d5deec; padding-top: 12px; }
+#scan-panel .actions { margin: 10px 0 8px; }
+#scan { background: #214d8b; color: white; flex: 1; }
+.toggle { display: flex; gap: 7px; align-items: center; font-size: 11px; color: #526079; cursor: pointer; }
+.scan-readout { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 0; }
+.scan-readout div { background: #e8edf5; border-radius: 7px; padding: 9px 10px; }
+.scan-readout dt { font-size: 20px; font-weight: 700; line-height: 1; margin: 0; }
+.scan-readout dd { margin: 4px 0 0; font-size: 10px; color: #526079; }
+.scan-readout .mark-amber { color: #92600f; }
+.scan-readout .mark-red { color: #A32D2D; }
+#scan-pixel { width: 100%; height: 10px; margin: 4px 0; }
+#scan-timing b { color: #17243b; }

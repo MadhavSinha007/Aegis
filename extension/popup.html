@@ -23,4 +23,28 @@
     <img id="preview-image" class="hidden" alt="Local sanitized preview, never uploaded">
   </details>
   <p class="note">Keep this popup open while running. Closing it cancels the task. Fills one empty shipping street-address field. Does not submit forms. This is not a general PII detector.</p>
+
+  <details id="scan-panel">
+    <summary>Scan this page (Phase 1 perception)</summary>
+    <p class="note">Reads the current tab's DOM locally: an interactive-element inventory, the regions a vision model would still need, and the on-page text as line boxes. The screenshot is measured on-device and never sent anywhere.</p>
+    <div class="actions">
+      <button id="scan" type="button">Scan page</button>
+    </div>
+    <label class="toggle"><input type="checkbox" id="scan-overlay" checked> Draw numbered marks on the page</label>
+    <p id="scan-msg" role="status" aria-live="polite" class="note"></p>
+    <p id="scan-site" class="note"></p>
+    <dl id="scan-readout" class="scan-readout hidden">
+      <div><dt id="scan-n-elements">0</dt><dd>interactive elements</dd></div>
+      <div><dt id="scan-n-opaque" class="mark-amber">0</dt><dd>regions needing pixels</dd></div>
+      <div><dt id="scan-n-sensitive" class="mark-red">0</dt><dd>sensitive fields</dd></div>
+      <div><dt id="scan-n-text">0</dt><dd>text line boxes</dd></div>
+    </dl>
+    <p id="scan-budget" class="note hidden">
+      <label for="scan-pixel">Viewport needing a vision model:</label>
+      <meter id="scan-pixel" min="0" max="100" low="20" high="50" optimum="0" value="0"></meter>
+      <span id="scan-pixel-pct">0%</span>
+    </p>
+    <p id="scan-timing" class="note hidden">inject <b id="scan-t-inject">–</b> · snapshot <b id="scan-t-snapshot">–</b> · capture <b id="scan-t-capture">–</b> · total <b id="scan-t-total">–</b></p>
+    <p id="scan-shot-note" class="note hidden"></p>
+  </details>
 </main><script type="module" src="popup.js"></script></body></html>

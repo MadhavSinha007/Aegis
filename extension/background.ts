@@ -2,6 +2,7 @@ import { buildPayload } from './protocol';
 import { Task, type Binding } from './task';
 import { readCapped } from './planner-io';
 import { ORIGIN, FIXTURE_URL as FIXTURE, PLANNER_URL as PLANNER } from './config';
+import { runScan, toggleOverlay, ScanError } from './scan';
 
 const PLANNER_BODY_LIMIT = 4096;
 // Trims a trailing slash or an accidental ?query/#hash before the exact-match check below --
@@ -213,6 +214,22 @@ chrome.runtime.onConnect.addListener(port => {
       void plan(run, message).catch(e => finish(run, STATUS[reasonOf(e, 'vision-failed')], reasonOf(e, 'vision-failed')));
     } else if (active?.port === port && message.type === 'CANCEL') {
       finish(active, STATUS.cancelled, 'cancelled');
+    } else if (message.type === 'SCAN') {
+      // Phase 1 "Scan page": independent of the fill state machine above. Reads the
+      // active tab's DOM and returns a PageSnapshot + capture stats; sends nothing out.
+      void runScan({ overlay: !!message.overlay })
+        .then(result => { try { port.postMessage({ type: 'SCAN_RESULT', ...result }); } catch { /* closed popup */ } })
+        .catch(e => {
+          try {
+            port.postMessage({
+              type: 'SCAN_ERROR',
+              code: e instanceof ScanError ? e.code : 'scan_failed',
+              detail: String(e?.message || e),
+            });
+          } catch { /* closed popup */ }
+        });
+    } else if (message.type === 'OVERLAY_TOGGLE') {
+      void toggleOverlay(!!message.on);
     }
   });
   port.onDisconnect.addListener(() => {

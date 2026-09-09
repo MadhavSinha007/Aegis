@@ -13,9 +13,15 @@ against the same problem statement. Both are kept intact:
 | **On-device Privacy Agent slice** | `extension/`, `server/`, `shared/` | TypeScript extension + FastAPI planner: packaged ONNX text-region model, reference-only planner payload, local Qwen (`PLANNER_MODE=vlm`), local text chat at `/`. | `dist/` |
 
 `npm run build` builds **both**. The two share the SIH 26171 architecture — local
-perception, a strict network boundary, a server that only ever sees placeholders —
-and are being converged; see **Convergence** below for what is already shared and
-what still lives in each track.
+perception, a strict network boundary, a server that only ever sees placeholders.
+
+**The Phase 1 "Scan page" capability is now merged into the TypeScript extension.**
+`dist/` is a single extension with two flows in one popup: **Scan this page** (Aegis
+Phase 1 — DOM inventory, Set-of-Marks overlay, opaque-region budget, `PageSnapshot`,
+the `Envelope`/`OP` contract, ported to `extension/agent-protocol.ts` +
+`extension/pagescan.ts` + `extension/scan.ts`) and **Run private fill** (the vision +
+planner slice). `src/` is kept unchanged as the original Phase 1 reference. See
+**Convergence** below.
 
 ## Phase status
 
@@ -91,14 +97,23 @@ under MV3 CSP). No raw strings, images, DOM dump, URL, cookies or telemetry cros
 
 ## Convergence
 
-Shared today: the SIH 26171 architecture; the "server sees only placeholders" contract; the
-Set-of-Marks idea (`src/lib/protocol.js` `PageSnapshot.elements` ↔ `shared/protocol.schema.json`
-field references); synthetic labelled fixtures.
+**Merged into the one extension (`dist/`):** the whole Phase 1 "Scan page" flow.
+`src/lib/protocol.js` → `extension/agent-protocol.ts` (typed `Envelope`/`OP`/`ERR`/
+`SENSITIVITY` + `PageSnapshot`/`ElementRecord`/`OpaqueRegion`/`TextRun`);
+`src/content/content.js` → `extension/pagescan.ts` (DOM inventory, occlusion test,
+line-box text runs, Set-of-Marks overlay) with the pure helpers in
+`extension/pagescan-core.ts` (unit-tested, `tests/pagescan.test.ts`);
+`src/background.js` scan/capture → `extension/scan.ts`. The popup gained a **Scan
+this page** panel beside **Run private fill**. The downscaled screenshot is measured
+on-device and dropped — never posted to the popup or the planner.
 
-Still track-specific: `src/lib/protocol.js` (JS `Envelope`/`OP`) vs `extension/protocol.ts` +
-`shared/protocol.schema.json` (typed outbound allowlist); Aegis's build-free `src/` vs the
-esbuild + packaged-ONNX pipeline for `extension/`. Next convergence step is a single protocol
-module both extensions import.
+**Still separate on purpose:** `extension/agent-protocol.ts` (in-process scan
+envelope) vs `extension/protocol.ts` + `shared/protocol.schema.json` (the sanitized
+*outbound* planner allowlist) — different trust boundaries, kept as different modules.
+`src/` stays as the build-free Phase 1 reference; it is not wired into `dist/`.
+
+Shared throughout: the SIH 26171 architecture; the "server sees only placeholders"
+contract; Set-of-Marks numbering; synthetic labelled fixtures.
 
 ## Layout
 
@@ -108,9 +123,13 @@ src/                     Aegis Phase 1 — MV3 shell, DOM inventory, Set-of-Mark
   background.js            orchestrator; owns capture and the network boundary
   content/content.js       DOM reads and overlay
   popup/                   diagnostic readout
-extension/               On-device Privacy Agent — TypeScript
-  background.ts            task orchestration and the single planner fetch
+extension/               The merged extension — TypeScript, built to dist/
+  background.ts            task orchestration, the single planner fetch, scan dispatch
   content.ts              isolated observation and immediate DOM execution checks
+  agent-protocol.ts       Phase 1 Envelope / OP / PageSnapshot (ported from src/lib/protocol.js)
+  pagescan.ts             Phase 1 "Scan page" content script (ported from src/content/content.js)
+  pagescan-core.ts        pure scan helpers — unit-tested
+  scan.ts                 Phase 1 scan + downscaled-capture orchestrator (ported from src/background.js)
   task.ts                 one-use, expiring local value authorization
   vision.ts               real PP-OCRv4 ONNX inference
   protocol.ts             outbound allowlist and closed action contract

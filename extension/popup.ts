@@ -128,3 +128,81 @@ port.onDisconnect.addListener(() => {
   generation++; supersedePreview(); previewBuilding = false; busy(false);
   run.disabled = true; status.textContent = 'Connection closed. Reopen the extension.';
 });
+
+// ---------------------------------------------------------------- Phase 1 "Scan page"
+// Ported from src/popup/popup.js. Independent of the fill flow above; rides the same
+// authenticated port. The snapshot stays in the popup; nothing here is uploaded.
+const scanBtn = document.querySelector<HTMLButtonElement>('#scan')!;
+const scanOverlay = document.querySelector<HTMLInputElement>('#scan-overlay')!;
+const scanMsg = document.querySelector<HTMLElement>('#scan-msg')!;
+const scanSite = document.querySelector<HTMLElement>('#scan-site')!;
+const scanReadout = document.querySelector<HTMLElement>('#scan-readout')!;
+const scanBudget = document.querySelector<HTMLElement>('#scan-budget')!;
+const scanTiming = document.querySelector<HTMLElement>('#scan-timing')!;
+const scanShotNote = document.querySelector<HTMLElement>('#scan-shot-note')!;
+const scanPixel = document.querySelector<HTMLMeterElement>('#scan-pixel')!;
+const $scan = (id: string) => document.getElementById(id)!;
+
+const SCAN_FRIENDLY: Record<string, string> = {
+  no_active_tab: 'No active tab found. Focus a browser tab and try again.',
+  restricted_page: 'Browsers block extensions on this page. Open a normal website and scan again.',
+  inject_failed: 'Could not run in this page. Reload the tab, then scan again.',
+  content_timeout: 'The page did not answer in time. Reload the tab and scan again.',
+  capture_failed: 'Screen capture was refused by the browser.',
+};
+
+function renderScan(result: {
+  snapshot: { url: string; stats: Record<string, number> };
+  capture: { width: number; height: number; srcWidth: number; srcHeight: number; bytes: number } | null;
+  captureError: string | null;
+  timings: { inject: number; snapshot: number; capture: number; total: number };
+}) {
+  const s = result.snapshot.stats;
+  scanSite.textContent = result.snapshot.url.replace(/^https?:\/\//, '').slice(0, 52);
+  $scan('scan-n-elements').textContent = String(s.elements);
+  $scan('scan-n-opaque').textContent = String(s.opaqueRegions);
+  $scan('scan-n-sensitive').textContent = String(s.sensitiveHigh + s.sensitiveLow);
+  $scan('scan-n-text').textContent = String(s.textRuns);
+  const pct = s.viewportPixels ? Math.min(100, (s.opaquePixels / s.viewportPixels) * 100) : 0;
+  scanPixel.value = pct;
+  $scan('scan-pixel-pct').textContent = `${pct.toFixed(1)}%`;
+  $scan('scan-t-inject').textContent = `${result.timings.inject}ms`;
+  $scan('scan-t-snapshot').textContent = `${result.timings.snapshot}ms`;
+  $scan('scan-t-capture').textContent = `${result.timings.capture}ms`;
+  $scan('scan-t-total').textContent = `${result.timings.total}ms`;
+  if (result.capture) {
+    const c = result.capture;
+    scanShotNote.textContent =
+      `capture ${c.srcWidth}×${c.srcHeight} → ${c.width}×${c.height} · ${(c.bytes / 1024).toFixed(0)} KB · measured on-device, never leaves this machine`;
+    scanShotNote.classList.remove('hidden');
+  } else if (result.captureError) {
+    scanShotNote.textContent = `Elements read; capture failed: ${result.captureError}`;
+    scanShotNote.classList.remove('hidden');
+  }
+  scanReadout.classList.remove('hidden');
+  scanBudget.classList.remove('hidden');
+  scanTiming.classList.remove('hidden');
+}
+
+scanBtn.addEventListener('click', () => {
+  scanBtn.disabled = true;
+  scanBtn.textContent = 'Scanning…';
+  scanMsg.textContent = '';
+  port.postMessage({ type: 'SCAN', overlay: scanOverlay.checked });
+});
+scanOverlay.addEventListener('change', () => port.postMessage({ type: 'OVERLAY_TOGGLE', on: scanOverlay.checked }));
+
+port.onMessage.addListener(message => {
+  if (message.type === 'SCAN_RESULT') {
+    scanBtn.disabled = false;
+    scanBtn.textContent = 'Scan page';
+    if (message.captureError && message.capture === null) {
+      scanMsg.textContent = `Elements read successfully, but capture failed: ${message.captureError}`;
+    }
+    renderScan(message);
+  } else if (message.type === 'SCAN_ERROR') {
+    scanBtn.disabled = false;
+    scanBtn.textContent = 'Scan page';
+    scanMsg.textContent = SCAN_FRIENDLY[message.code] || `${message.code}: ${message.detail}`;
+  }
+});

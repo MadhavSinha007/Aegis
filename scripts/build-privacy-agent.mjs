@@ -49,6 +49,9 @@ const common = { bundle: true, target: 'chrome120', sourcemap: false, logLevel: 
 const configs = [
   { ...common, entryPoints: ['extension/background.ts'], outfile: `${outDir}/background.js`, format: 'esm' },
   { ...common, entryPoints: ['extension/content.ts'], outfile: `${outDir}/content.js`, format: 'iife' },
+  // Phase 1 "Scan page" content script (ported from src/content/content.js). Injected
+  // on demand into the active tab; reads the DOM, never calls the network.
+  { ...common, entryPoints: ['extension/pagescan.ts'], outfile: `${outDir}/pagescan.js`, format: 'iife' },
   { ...common, entryPoints: ['extension/popup.ts'], outfile: `${outDir}/popup.js`, format: 'esm', plugins: [{
     name: 'packaged-ort', setup(builder) {
       builder.onResolve({ filter: /^onnxruntime-web\/wasm$/ }, () => ({ path: './vendor/ort.wasm.min.mjs', external: true }));
