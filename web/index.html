@@ -4,50 +4,594 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
-  <title>Privacy Agent · Local workspace</title>
+  <title>Aegis · On-Device Privacy Agent</title>
   <link rel="stylesheet" href="/app.css">
   <script src="/app.js" defer></script>
 </head>
-<body>
-  <aside class="sidebar">
-    <a class="brand" href="/" aria-label="Privacy Agent home"><span class="mark" aria-hidden="true">◒</span> privacy<span class="brand-light">agent</span></a>
-    <button id="new-chat" class="new-chat"><span aria-hidden="true">＋</span> New conversation <span class="button-arrow" aria-hidden="true">↗</span></button>
-    <p class="eyebrow">WORKSPACE</p>
-    <div class="nav-active"><span aria-hidden="true">◌</span> Local chat <span class="small-pill">LIVE</span></div>
-    <a class="nav-link" href="/fixture?variant=preview" target="_blank" rel="noopener"><span aria-hidden="true">▣</span> Browser demo <span aria-hidden="true">↗</span></a>
-    <div class="sidebar-note"><span class="shield" aria-hidden="true">◇</span><h2>Your device. Your context.</h2><p>Chat runs through your local model. Browser captures stay in the privacy extension.</p></div>
-    <div class="sidebar-footer"><span class="status-dot"></span> LOCAL WORKSPACE <span>v0.1</span></div>
-  </aside>
-  <main>
-    <header class="topbar">
-      <div><span class="breadcrumb">Workspace</span><span class="slash">/</span> Local chat</div>
-      <button id="mobile-new" class="mobile-new" aria-label="New conversation">＋</button>
-      <div class="model-picker"><span id="status-dot" class="status-dot" data-state="checking"></span><label for="model">Model</label><select id="model"><option value="qwen-local">Qwen · Local</option></select><span id="model-state" class="model-state">checking…</span><button id="recheck" type="button" class="recheck" hidden>Check again</button></div>
-    </header>
-    <section class="chat-area" aria-label="Conversation workspace">
-      <div id="welcome" class="welcome">
-        <div class="orbit" aria-hidden="true"><span>◒</span></div>
-        <div class="eyebrow">A LITTLE SPACE TO THINK</div>
-        <h1>Good ideas start<br>with a conversation.</h1>
-        <p class="intro">Meet your local assistant. Explore an idea, untangle a problem,<br class="desktop-break"> or make a plan—all powered by Qwen on this device.</p>
-        <div class="suggestions">
-          <button data-prompt="Explain how this project's browser privacy layer works in simple terms."><span class="card-icon">◇</span><strong>Understand the project</strong><span>Explore privacy, one step at a time.</span><b aria-hidden="true">↗</b></button>
-          <button data-prompt="Help me outline a short presentation for an on-device browser privacy agent."><span class="card-icon">✧</span><strong>Shape an idea</strong><span>Turn a rough thought into a plan.</span><b aria-hidden="true">↗</b></button>
-          <button data-prompt="Explain the difference between a locally hosted AI model and a cloud AI model."><span class="card-icon">⌘</span><strong>Learn something new</strong><span>Make the complex feel simpler.</span><b aria-hidden="true">↗</b></button>
-        </div>
+<body class="aegis-app-body">
+
+  <!-- ========================================================================= -->
+  <!-- AEGIS ONBOARDING & INITIALIZATION EXPERIENCE                               -->
+  <!-- ========================================================================= -->
+  <section id="aegis-onboarding" class="onboarding-overlay" aria-label="Aegis Initialization Experience">
+    
+    <!-- Ambient background glow elements -->
+    <div class="ambient-glow glow-top-left" aria-hidden="true"></div>
+    <div class="ambient-glow glow-bottom-right" aria-hidden="true"></div>
+    <div class="ambient-grid-overlay" aria-hidden="true"></div>
+
+    <!-- Onboarding Top Bar -->
+    <header class="onboarding-topbar">
+      <div class="onboarding-brand">
+        <span class="brand-mark" aria-hidden="true">◒</span>
+        <span class="brand-text">AEGIS <span class="brand-badge">LOCAL AGENT</span></span>
       </div>
-      <div id="messages" class="messages" role="log" aria-label="Chat messages" aria-live="polite"></div>
-      <div id="thinking" class="thinking" hidden><span class="pulse"></span> Qwen is thinking…</div>
-    </section>
-    <footer class="composer-area">
-      <p id="notice" class="notice" role="status" aria-live="polite"></p>
-      <form id="chat-form" class="composer">
-        <label class="sr-only" for="prompt">Message Qwen</label>
-        <textarea id="prompt" rows="2" maxlength="4000" placeholder="What's on your mind?"></textarea>
-        <div class="composer-bottom"><span><span id="composer-dot" class="status-dot" data-state="checking"></span> <span id="composer-model">Qwen</span> on your device <span class="separator">·</span> Text only</span><button id="send" type="submit" aria-label="Send message">↑</button><button id="stop" type="button" hidden>Stop</button></div>
-      </form>
-      <p class="privacy-note">Typed messages go to your local Qwen model without automatic redaction. Chat cannot act on browser pages.<br>Your recent messages are held in this tab and sent to local Qwen with each reply; this app does not save them. Refreshing or New chat clears them from the tab.</p>
+      <div class="onboarding-top-actions">
+        <span class="sandbox-badge"><span class="pulse-dot"></span> ENCLAVE ACTIVE</span>
+        <button id="onboarding-skip" class="skip-btn" type="button" aria-label="Skip to workspace">
+          Skip to Workspace <span aria-hidden="true">→</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Stage Slider Container -->
+    <div class="onboarding-stage-viewport">
+
+      <!-- ===================================================================== -->
+      <!-- STAGE 1: SPLASH / INITIALIZATION                                      -->
+      <!-- ===================================================================== -->
+      <article id="stage-splash" class="onboarding-stage active" data-stage="0">
+        <div class="splash-center">
+          
+          <!-- Geometric Animated Logo Emblem -->
+          <div class="aegis-emblem-wrapper" aria-hidden="true">
+            <div class="orbit-ring ring-outer"></div>
+            <div class="orbit-ring ring-mid"></div>
+            <div class="orbit-ring ring-inner"></div>
+            <div class="radial-particles">
+              <span class="particle p-1"></span>
+              <span class="particle p-2"></span>
+              <span class="particle p-3"></span>
+              <span class="particle p-4"></span>
+            </div>
+            <div class="emblem-core">
+              <svg class="emblem-svg" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <path d="M50 8L88 28V62L50 92L12 62V28L50 8Z" stroke="#d8c292" stroke-width="2" stroke-linejoin="round" class="shield-outline" />
+                <path d="M50 20L78 35V57L50 78L22 57V35L50 20Z" stroke="#8a805f" stroke-width="1.5" stroke-dasharray="4 4" class="shield-inner" />
+                <circle cx="50" cy="50" r="14" fill="#d8c292" fill-opacity="0.15" stroke="#d8c292" stroke-width="2" />
+                <path d="M50 36V64M36 50H64" stroke="#d8c292" stroke-width="2" stroke-linecap="round" />
+              </svg>
+            </div>
+          </div>
+
+          <h1 class="splash-title">AEGIS</h1>
+          <p class="splash-tagline">Your device. Your context.</p>
+
+          <div class="splash-init-box">
+            <div class="init-label-row">
+              <span class="init-label">INITIALIZING</span>
+              <span id="splash-status-text" class="init-metric">LOCAL_ENCLAVE // OK</span>
+            </div>
+            <div class="elegant-progress-track">
+              <div id="splash-progress-bar" class="elegant-progress-fill"></div>
+            </div>
+          </div>
+
+          <div class="boot-telemetry-row">
+            <span class="telemetry-pill">ZERO CLOUD TELEMETRY</span>
+            <span class="telemetry-pill">ON-DEVICE PERCEPTION</span>
+            <span class="telemetry-pill">AIR-GAPPED VAULT</span>
+          </div>
+        </div>
+      </article>
+
+      <!-- ===================================================================== -->
+      <!-- STAGE 2: SYSTEM CHECK                                                 -->
+      <!-- ===================================================================== -->
+      <article id="stage-syscheck" class="onboarding-stage" data-stage="1">
+        <div class="stage-content-card">
+          <div class="stage-header text-center">
+            <span class="stage-eyebrow">SYSTEM VERIFICATION</span>
+            <h2 class="stage-title">Setting up your local agent...</h2>
+            <p class="stage-desc">Checking system components and local privacy boundary</p>
+          </div>
+
+          <div class="syscheck-body">
+            <!-- Circular / Radial Progress Dial -->
+            <div class="syscheck-progress-dial">
+              <svg class="dial-svg" viewBox="0 0 120 120">
+                <circle class="dial-bg" cx="60" cy="60" r="52" />
+                <circle id="syscheck-dial-fill" class="dial-fill" cx="60" cy="60" r="52" />
+              </svg>
+              <div class="dial-text">
+                <span id="syscheck-pct" class="dial-number">0%</span>
+                <span class="dial-sub">DIAGNOSTICS</span>
+              </div>
+            </div>
+
+            <!-- Sequential Checklist -->
+            <div class="syscheck-list" role="list">
+              <div class="check-item pending" id="chk-env" role="listitem">
+                <span class="check-icon">◌</span>
+                <div class="check-info">
+                  <div class="check-title">Secure environment</div>
+                  <div class="check-sub">Initializing local sandbox...</div>
+                </div>
+                <span class="check-badge">PENDING</span>
+              </div>
+
+              <div class="check-item pending" id="chk-model" role="listitem">
+                <span class="check-icon">◌</span>
+                <div class="check-info">
+                  <div class="check-title">Local model</div>
+                  <div class="check-sub">Loading local Qwen weights (:8973 loopback)...</div>
+                </div>
+                <span class="check-badge">PENDING</span>
+              </div>
+
+              <div class="check-item pending" id="chk-privacy" role="listitem">
+                <span class="check-icon">◌</span>
+                <div class="check-info">
+                  <div class="check-title">Privacy engine</div>
+                  <div class="check-sub">Activating redaction modules & PP-OCRv4...</div>
+                </div>
+                <span class="check-badge">PENDING</span>
+              </div>
+
+              <div class="check-item pending" id="chk-bridge" role="listitem">
+                <span class="check-icon">◌</span>
+                <div class="check-info">
+                  <div class="check-title">Browser bridge</div>
+                  <div class="check-sub">Connecting to browser extension IPC...</div>
+                </div>
+                <span class="check-badge">PENDING</span>
+              </div>
+
+              <div class="check-item pending" id="chk-ready" role="listitem">
+                <span class="check-icon">◌</span>
+                <div class="check-info">
+                  <div class="check-title">All systems ready</div>
+                  <div class="check-sub">Perception & privacy pipeline synchronized</div>
+                </div>
+                <span class="check-badge">PENDING</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="stage-footer-actions">
+            <button id="syscheck-next-btn" class="stage-primary-btn" type="button" disabled>
+              Continue to Architecture <span aria-hidden="true">→</span>
+            </button>
+          </div>
+        </div>
+      </article>
+
+      <!-- ===================================================================== -->
+      <!-- STAGE 3: HOW AEGIS WORKS                                              -->
+      <!-- ===================================================================== -->
+      <article id="stage-architecture" class="onboarding-stage" data-stage="2">
+        <div class="stage-content-card architecture-card">
+          <div class="stage-header text-center">
+            <span class="stage-eyebrow">PIPELINE ARCHITECTURE</span>
+            <h2 class="stage-title">How Aegis works</h2>
+            <p class="stage-desc">Powerful AI assistance, with your privacy in control.</p>
+          </div>
+
+          <!-- Pipeline Architecture Diagram -->
+          <div class="pipeline-wrapper">
+            <div class="pipeline-boundary-badge">
+              <span class="boundary-lock" aria-hidden="true">🔒</span>
+              <span class="boundary-text">ON-DEVICE AIR-GAP BOUNDARY (Raw pixels & PII never leave machine)</span>
+            </div>
+
+            <div class="pipeline-grid">
+              <!-- Node 1 -->
+              <div class="pipeline-node" id="node-screen">
+                <div class="node-icon-box"><span class="node-icon">🖥</span></div>
+                <h3 class="node-label">YOUR SCREEN</h3>
+                <p class="node-desc">Understand what's on your screen</p>
+                <span class="node-detail">Viewport capture on-demand</span>
+              </div>
+
+              <div class="pipeline-connector">
+                <div class="connector-line"></div>
+                <span class="connector-pulse"></span>
+              </div>
+
+              <!-- Node 2 -->
+              <div class="pipeline-node" id="node-vision">
+                <div class="node-icon-box"><span class="node-icon">◈</span></div>
+                <h3 class="node-label">LOCAL VISION</h3>
+                <p class="node-desc">Detect UI elements and sensitive data locally</p>
+                <span class="node-detail">PP-OCRv4 on-device WASM</span>
+              </div>
+
+              <div class="pipeline-connector">
+                <div class="connector-line"></div>
+                <span class="connector-pulse"></span>
+              </div>
+
+              <!-- Node 3 -->
+              <div class="pipeline-node highlight-vault" id="node-filter">
+                <div class="node-icon-box"><span class="node-icon">◇</span></div>
+                <h3 class="node-label">PRIVACY FILTER</h3>
+                <p class="node-desc">Redact and anonymize locally</p>
+                <span class="node-detail">Synthetic vault placeholders</span>
+              </div>
+
+              <div class="pipeline-connector border-airgap">
+                <div class="connector-line dotted"></div>
+                <span class="connector-pulse server-pulse"></span>
+              </div>
+
+              <!-- Node 4 -->
+              <div class="pipeline-node" id="node-reasoning">
+                <div class="node-icon-box"><span class="node-icon">✧</span></div>
+                <h3 class="node-label">AI REASONING</h3>
+                <p class="node-desc">Send only safe context</p>
+                <span class="node-detail">Planner sees only placeholders</span>
+              </div>
+
+              <div class="pipeline-connector">
+                <div class="connector-line"></div>
+                <span class="connector-pulse"></span>
+              </div>
+
+              <!-- Node 5 -->
+              <div class="pipeline-node" id="node-action">
+                <div class="node-icon-box"><span class="node-icon">↗</span></div>
+                <h3 class="node-label">ACTION</h3>
+                <p class="node-desc">Receive and execute commands</p>
+                <span class="node-detail">DOM rehydration & execution</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Privacy Statement Banner -->
+          <div class="privacy-guarantee-card">
+            <span class="shield-badge" aria-hidden="true">🛡</span>
+            <div class="guarantee-text">
+              <strong>Your sensitive data never leaves your device.</strong>
+              <p>Only anonymized, unidentifiable synthetic information is passed across the planning channel.</p>
+            </div>
+          </div>
+
+          <div class="stage-footer-actions">
+            <button id="arch-next-btn" class="stage-primary-btn" type="button">
+              See Live Privacy Redaction Demo <span aria-hidden="true">→</span>
+            </button>
+          </div>
+        </div>
+      </article>
+
+      <!-- ===================================================================== -->
+      <!-- STAGE 4: LIVE PRIVACY REDACTION DEMO                                  -->
+      <!-- ===================================================================== -->
+      <article id="stage-redaction" class="onboarding-stage" data-stage="3">
+        <div class="stage-content-card demo-card">
+          <div class="stage-header text-center">
+            <span class="stage-eyebrow">LIVE PERCEPTION & REDACTION</span>
+            <h2 class="stage-title">Live Privacy Redaction</h2>
+            <p class="stage-desc">Watch how Aegis intercepts and anonymizes sensitive data before reasoning.</p>
+          </div>
+
+          <!-- Interactive Demo Split Container -->
+          <div class="redaction-demo-split">
+            
+            <!-- Left: Mock Browser & Form -->
+            <div class="demo-pane browser-pane">
+              <div class="pane-header">
+                <div class="browser-dots" aria-hidden="true">
+                  <span></span><span></span><span></span>
+                </div>
+                <div class="browser-url-bar">https://portal.secure-service.org/login</div>
+                <span class="live-scan-pill" id="scan-status-pill">SCANNING...</span>
+              </div>
+
+              <div class="mock-browser-viewport" id="mock-viewport">
+                <!-- Sweeping Laser Scanline -->
+                <div class="laser-scanner" id="laser-scanner"></div>
+
+                <div class="mock-login-form">
+                  <div class="form-title-row">
+                    <h4>Account Verification</h4>
+                    <span class="form-badge">CONFIDENTIAL</span>
+                  </div>
+
+                  <!-- Field 1: Name -->
+                  <div class="mock-field-group" id="field-name-wrap">
+                    <label class="mock-label">Full Name</label>
+                    <div class="mock-input-box">
+                      <span class="raw-value" id="val-name">Abhigna B</span>
+                      <span class="redacted-pill" id="red-name">[PERSON]</span>
+                      <span class="detection-tag" id="tag-name">DETECTED: NAME</span>
+                    </div>
+                  </div>
+
+                  <!-- Field 2: Email -->
+                  <div class="mock-field-group" id="field-email-wrap">
+                    <label class="mock-label">Email Address</label>
+                    <div class="mock-input-box">
+                      <span class="raw-value" id="val-email">abhigna@gmail.com</span>
+                      <span class="redacted-pill" id="red-email">[EMAIL]</span>
+                      <span class="detection-tag" id="tag-email">DETECTED: EMAIL</span>
+                    </div>
+                  </div>
+
+                  <!-- Field 3: Password -->
+                  <div class="mock-field-group" id="field-pass-wrap">
+                    <label class="mock-label">Account Password</label>
+                    <div class="mock-input-box">
+                      <span class="raw-value" id="val-pass">••••••••••••••</span>
+                      <span class="redacted-pill" id="red-pass">[PASSWORD]</span>
+                      <span class="detection-tag" id="tag-pass">DETECTED: SECRET</span>
+                    </div>
+                  </div>
+
+                  <!-- Field 4: Phone -->
+                  <div class="mock-field-group" id="field-phone-wrap">
+                    <label class="mock-label">Phone Number</label>
+                    <div class="mock-input-box">
+                      <span class="raw-value" id="val-phone">+1 (555) 019-2834</span>
+                      <span class="redacted-pill" id="red-phone">[PHONE]</span>
+                      <span class="detection-tag" id="tag-phone">DETECTED: PHONE</span>
+                    </div>
+                  </div>
+
+                  <button type="button" class="mock-submit-btn" disabled>Sign In & Continue</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Right: Outbound Inspector / Vault Mapping -->
+            <div class="demo-pane inspector-pane">
+              <div class="pane-header">
+                <span class="inspector-title">OUTBOUND PAYLOAD TO PLANNER</span>
+                <span class="sanitized-badge">SANITIZED ONLY</span>
+              </div>
+
+              <div class="inspector-code-box">
+                <pre id="inspector-code"><code>{
+  "protocol": 2,
+  "taskId": "7f8b91a2-...",
+  "target": "field-01",
+  "fieldKind": "shipping-address",
+  "valueRef": "PERSON_1",
+  "localVision": {
+    "status": "passed",
+    "pixelsShared": false,
+    "ocrTextShared": false
+  }
+}</code></pre>
+              </div>
+
+              <div class="inspector-metrics">
+                <div class="metric-item">
+                  <span class="metric-label">RAW TEXT SENT</span>
+                  <span class="metric-val zero">0 BYTES</span>
+                </div>
+                <div class="metric-item">
+                  <span class="metric-label">PIXELS SHARED</span>
+                  <span class="metric-val zero">0% (LOCAL ONLY)</span>
+                </div>
+                <div class="metric-item">
+                  <span class="metric-label">VAULT ANONYMIZATION</span>
+                  <span class="metric-val active">100% SECURE</span>
+                </div>
+              </div>
+
+              <div class="demo-replay-wrap">
+                <button id="replay-scan-btn" class="replay-btn" type="button">
+                  <span aria-hidden="true">↺</span> Replay Scan
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <p class="demo-footer-note">
+            Detecting faces, passwords, emails, phone numbers, and more. Keeping your data private, always.
+          </p>
+
+          <div class="stage-footer-actions">
+            <button id="demo-next-btn" class="stage-primary-btn" type="button">
+              Complete Setup <span aria-hidden="true">→</span>
+            </button>
+          </div>
+        </div>
+      </article>
+
+      <!-- ===================================================================== -->
+      <!-- STAGE 5: AEGIS READY                                                  -->
+      <!-- ===================================================================== -->
+      <article id="stage-ready" class="onboarding-stage" data-stage="4">
+        <div class="stage-content-card ready-card text-center">
+          
+          <div class="ready-emblem-wrap">
+            <div class="ready-glow-ring"></div>
+            <div class="ready-shield-icon">✓</div>
+          </div>
+
+          <div class="stage-header">
+            <span class="stage-eyebrow">READY TO ASSIST</span>
+            <h2 class="stage-title">Aegis is ready</h2>
+            <p class="stage-desc">Your local AI agent is all set.</p>
+          </div>
+
+          <!-- Status Card Summary Grid -->
+          <div class="ready-status-grid">
+            <div class="ready-status-row">
+              <span class="status-name">Local model</span>
+              <span class="status-val">Qwen (Ready)</span>
+              <span class="status-chk">✓</span>
+            </div>
+            <div class="ready-status-row">
+              <span class="status-name">Privacy engine</span>
+              <span class="status-val">Active</span>
+              <span class="status-chk">✓</span>
+            </div>
+            <div class="ready-status-row">
+              <span class="status-name">Browser bridge</span>
+              <span class="status-val">Connected</span>
+              <span class="status-chk">✓</span>
+            </div>
+            <div class="ready-status-row">
+              <span class="status-name">Secure environment</span>
+              <span class="status-val">Enabled</span>
+              <span class="status-chk">✓</span>
+            </div>
+          </div>
+
+          <!-- Hero Enter Aegis CTA -->
+          <div class="ready-cta-wrapper">
+            <button id="enter-aegis-btn" class="enter-aegis-btn" type="button">
+              Enter Aegis <span class="btn-arrow" aria-hidden="true">→</span>
+            </button>
+          </div>
+
+          <div class="ready-sublinks">
+            <button id="restart-tour-btn" class="text-link-btn" type="button">Replay initialization tour</button>
+            <span class="dot-sep">·</span>
+            <a href="/fixture?variant=preview" target="_blank" rel="noopener" class="text-link-btn">Open browser demo ↗</a>
+          </div>
+        </div>
+      </article>
+
+    </div>
+
+    <!-- Bottom Stepper Navigation & Stage Dots -->
+    <footer class="onboarding-stepper-footer">
+      <div class="stepper-controls">
+        <button id="stepper-prev" class="step-nav-btn" type="button" aria-label="Previous screen" disabled>
+          ← Back
+        </button>
+
+        <div class="stepper-dots" role="tablist" aria-label="Initialization Stages">
+          <button class="step-dot active" data-step="0" role="tab" aria-selected="true" aria-label="Splash Screen">
+            <span class="dot-num">1</span>
+            <span class="dot-label">Splash</span>
+          </button>
+          <button class="step-dot" data-step="1" role="tab" aria-selected="false" aria-label="System Check">
+            <span class="dot-num">2</span>
+            <span class="dot-label">System Check</span>
+          </button>
+          <button class="step-dot" data-step="2" role="tab" aria-selected="false" aria-label="Architecture">
+            <span class="dot-num">3</span>
+            <span class="dot-label">Architecture</span>
+          </button>
+          <button class="step-dot" data-step="3" role="tab" aria-selected="false" aria-label="Privacy Demo">
+            <span class="dot-num">4</span>
+            <span class="dot-label">Privacy Demo</span>
+          </button>
+          <button class="step-dot" data-step="4" role="tab" aria-selected="false" aria-label="Aegis Ready">
+            <span class="dot-num">5</span>
+            <span class="dot-label">Ready</span>
+          </button>
+        </div>
+
+        <button id="stepper-next" class="step-nav-btn" type="button" aria-label="Next screen">
+          Next →
+        </button>
+      </div>
     </footer>
-  </main>
+
+  </section>
+
+  <!-- ========================================================================= -->
+  <!-- MAIN APPLICATION WORKSPACE (PRESERVED EXISTING WORKSPACE)                  -->
+  <!-- ========================================================================= -->
+  <div id="aegis-main-app" class="main-app-container" hidden>
+    
+    <!-- Left Sidebar -->
+    <aside class="sidebar">
+      <a class="brand" href="/" aria-label="Privacy Agent home">
+        <span class="mark" aria-hidden="true">◒</span> privacy<span class="brand-light">agent</span>
+      </a>
+      
+      <button id="new-chat" class="new-chat" type="button">
+        <span aria-hidden="true">＋</span> New conversation <span class="button-arrow" aria-hidden="true">↗</span>
+      </button>
+      
+      <p class="eyebrow">WORKSPACE</p>
+      
+      <div class="nav-active">
+        <span aria-hidden="true">◌</span> Local chat <span class="small-pill">LIVE</span>
+      </div>
+      
+      <a class="nav-link" href="/fixture?variant=preview" target="_blank" rel="noopener">
+        <span aria-hidden="true">▣</span> Browser demo <span aria-hidden="true">↗</span>
+      </a>
+
+      <!-- Quick trigger to re-open Onboarding tour -->
+      <button id="sidebar-replay-tour" class="nav-link replay-tour-link" type="button">
+        <span aria-hidden="true">↺</span> Initialization Tour <span class="small-pill">DEMO</span>
+      </button>
+      
+      <div class="sidebar-note">
+        <span class="shield" aria-hidden="true">◇</span>
+        <h2>Your device. Your context.</h2>
+        <p>Chat runs through your local model. Browser captures stay in the privacy extension.</p>
+      </div>
+      
+      <div class="sidebar-footer">
+        <span class="status-dot"></span> LOCAL WORKSPACE <span>v0.1</span>
+      </div>
+    </aside>
+
+    <!-- Main Workspace Area -->
+    <main>
+      <header class="topbar">
+        <div><span class="breadcrumb">Workspace</span><span class="slash">/</span> Local chat</div>
+        <button id="mobile-new" class="mobile-new" aria-label="New conversation">＋</button>
+        <div class="model-picker">
+          <span id="status-dot" class="status-dot" data-state="checking"></span>
+          <label for="model">Model</label>
+          <select id="model"><option value="qwen-local">Qwen · Local</option></select>
+          <span id="model-state" class="model-state">checking…</span>
+          <button id="recheck" type="button" class="recheck" hidden>Check again</button>
+        </div>
+      </header>
+
+      <section class="chat-area" aria-label="Conversation workspace">
+        <div id="welcome" class="welcome">
+          <div class="orbit" aria-hidden="true"><span>◒</span></div>
+          <div class="eyebrow">A LITTLE SPACE TO THINK</div>
+          <h1>Good ideas start<br>with a conversation.</h1>
+          <p class="intro">Meet your local assistant. Explore an idea, untangle a problem,<br class="desktop-break"> or make a plan—all powered by Qwen on this device.</p>
+          <div class="suggestions">
+            <button data-prompt="Explain how this project's browser privacy layer works in simple terms.">
+              <span class="card-icon">◇</span><strong>Understand the project</strong><span>Explore privacy, one step at a time.</span><b aria-hidden="true">↗</b>
+            </button>
+            <button data-prompt="Help me outline a short presentation for an on-device browser privacy agent.">
+              <span class="card-icon">✧</span><strong>Shape an idea</strong><span>Turn a rough thought into a plan.</span><b aria-hidden="true">↗</b>
+            </button>
+            <button data-prompt="Explain the difference between a locally hosted AI model and a cloud AI model.">
+              <span class="card-icon">⌘</span><strong>Learn something new</strong><span>Make the complex feel simpler.</span><b aria-hidden="true">↗</b>
+            </button>
+          </div>
+        </div>
+        <div id="messages" class="messages" role="log" aria-label="Chat messages" aria-live="polite"></div>
+        <div id="thinking" class="thinking" hidden><span class="pulse"></span> Qwen is thinking…</div>
+      </section>
+
+      <footer class="composer-area">
+        <p id="notice" class="notice" role="status" aria-live="polite"></p>
+        <form id="chat-form" class="composer">
+          <label class="sr-only" for="prompt">Message Qwen</label>
+          <textarea id="prompt" rows="2" maxlength="4000" placeholder="What's on your mind?"></textarea>
+          <div class="composer-bottom">
+            <span>
+              <span id="composer-dot" class="status-dot" data-state="checking"></span>
+              <span id="composer-model">Qwen</span> on your device <span class="separator">·</span> Text only
+            </span>
+            <button id="send" type="submit" aria-label="Send message">↑</button>
+            <button id="stop" type="button" hidden>Stop</button>
+          </div>
+        </form>
+        <p class="privacy-note">Typed messages go to your local Qwen model without automatic redaction. Chat cannot act on browser pages.<br>Your recent messages are held in this tab and sent to local Qwen with each reply; this app does not save them. Refreshing or New chat clears them from the tab.</p>
+      </footer>
+    </main>
+
+  </div>
+
 </body>
 </html>

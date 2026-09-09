@@ -52,12 +52,11 @@ async function buildTarget(target) {
   const manifest = await loadManifest(target);
   const out = join(root, 'dist', target);
 
-  await rm(out, { recursive: true, force: true });
   await mkdir(out, { recursive: true });
 
   for (const entry of await readdir(src, { withFileTypes: true })) {
     if (skip.has(entry.name)) continue;
-    await cp(join(src, entry.name), join(out, entry.name), { recursive: true });
+    await cp(join(src, entry.name), join(out, entry.name), { recursive: true, force: true });
   }
   await writeFile(join(out, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
 

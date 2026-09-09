@@ -16,7 +16,7 @@
  *
  * Run a single side directly with `npm run build:aegis` or `npm run build:privacy`.
  */
-import { spawn } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
@@ -24,24 +24,20 @@ const here = dirname(fileURLToPath(import.meta.url));
 const passthroughArgs = process.argv.slice(2);
 
 function run(script, { fatal }) {
-  return new Promise((resolve) => {
-    const child = spawn(process.execPath, [join(here, script), ...passthroughArgs], {
-      stdio: 'inherit',
-    });
-    child.on('exit', (code) => {
-      if (code === 0) return resolve(true);
-      if (fatal) {
-        console.error(`\n${script} failed (exit ${code}).\n`);
-        process.exit(code ?? 1);
-      }
-      console.warn(
-        `\n  warning: ${script} did not complete (exit ${code}).\n` +
-          '  The Privacy Agent build needs `npm install` and `npm run model:download`.\n' +
-          '  Aegis dist/chrome and dist/firefox were still built.\n',
-      );
-      resolve(false);
-    });
+  const result = spawnSync(process.execPath, [join(here, script), ...passthroughArgs], {
+    stdio: ['ignore', 'inherit', 'inherit'],
   });
+  if (result.status === 0) return true;
+  if (fatal) {
+    console.error(`\n${script} failed (exit ${result.status}).\n`);
+    process.exit(result.status ?? 1);
+  }
+  console.warn(
+    `\n  warning: ${script} did not complete (exit ${result.status}).\n` +
+      '  The Privacy Agent build needs `npm install` and `npm run model:download`.\n' +
+      '  Aegis dist/chrome and dist/firefox were still built.\n',
+  );
+  return false;
 }
 
 console.log('building Aegis Phase 1 shell -> dist/chrome, dist/firefox');
