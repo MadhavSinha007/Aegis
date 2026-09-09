@@ -607,6 +607,43 @@ test('autofill fills a real multi-field form and sends only opaque refs', async 
   expect(payload.scene.localVision.ocrTextShared).toBe(false);
 });
 
+test('autofill matches label-only fields and a country <select>, ignores payment/search', async ({ demo }) => {
+  await openAutofillSite(demo, `
+    <form onsubmit="window.submitted=true;return false">
+      <div class="question"><label for="q1">Full name</label><input id="q1" name="entry.1"></div>
+      <div class="question"><label for="q2">E-mail address</label><input id="q2" name="entry.2"></div>
+      <div class="question"><label for="q3">Contact number</label><input id="q3" name="entry.3"></div>
+      <label>Country <select id="cty" name="entry.4">
+        <option value="">Select</option><option>India</option><option>United Kingdom</option>
+      </select></label>
+      <label>Card number <input name="cc" autocomplete="cc-number"></label>
+      <label>Search <input type="search" name="q"></label>
+      <button>Go</button>
+    </form>`);
+  const { page, popup } = demo;
+  await popup.getByRole('button', { name: 'Scan this form' }).click();
+  await expect(popup.locator('#af-fields-note')).toContainText('This form asks for', { timeout: 30_000 });
+  await expect(popup.locator('label[data-kind="name"]')).toBeVisible();
+  await expect(popup.locator('label[data-kind="email"]')).toBeVisible();
+  await expect(popup.locator('label[data-kind="tel"]')).toBeVisible();
+  await expect(popup.locator('label[data-kind="country-name"]')).toBeVisible();
+  await expect(popup.locator('label[data-kind="organization"]')).toBeHidden();
+
+  await popup.locator('[data-ref="NAME_1"]').fill('Ada Lovelace');
+  await popup.locator('[data-ref="EMAIL_1"]').fill('ada@x.example');
+  await popup.locator('[data-ref="TEL_1"]').fill('+44 20 7946 0000');
+  await popup.locator('[data-ref="COUNTRY_NAME_1"]').fill('United Kingdom');
+  await popup.getByRole('button', { name: 'Fill this page' }).click();
+
+  await expect(popup.locator('#af-status')).toHaveAttribute('data-reason', 'success', { timeout: 30_000 });
+  await expect(page.locator('#q1')).toHaveValue('Ada Lovelace');
+  await expect(page.locator('#q2')).toHaveValue('ada@x.example');
+  await expect(page.locator('#q3')).toHaveValue('+44 20 7946 0000');
+  await expect(page.locator('#cty')).toHaveValue('United Kingdom');
+  await expect(page.locator('[name="cc"]')).toHaveValue('');
+  await expect(page.locator('[name="q"]')).toHaveValue('');
+});
+
 test('autofill scan reports when the page has no matching fields', async ({ demo }) => {
   await openAutofillSite(demo, '<label for="q">Search</label><input id="q" name="query">');
   await demo.popup.getByRole('button', { name: 'Scan this form' }).click();

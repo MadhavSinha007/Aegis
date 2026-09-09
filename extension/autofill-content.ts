@@ -9,7 +9,8 @@ import type { FieldKind } from './autofill-protocol';
   if (world.__afContentInstalled) return;
   world.__afContentInstalled = true;
 
-  type Field = { target: string; fieldKind: FieldKind; node: HTMLInputElement | HTMLTextAreaElement };
+  type Fillable = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
+  type Field = { target: string; fieldKind: FieldKind; node: Fillable };
   const documentId = crypto.randomUUID();
   let version = 0;
   let observation: { observationId: string; href: string; version: number; fields: Field[] } | undefined;
@@ -18,18 +19,57 @@ import type { FieldKind } from './autofill-protocol';
   new MutationObserver(bump).observe(document, { subtree: true, childList: true, attributes: true });
   for (const ev of ['input', 'change', 'scroll', 'resize', 'pagehide']) addEventListener(ev, bump, true);
 
+  const idRefText = (ids: string | null): string =>
+    (ids || '').split(/\s+/).filter(Boolean)
+      .map(id => document.getElementById(id)?.textContent || '').join(' ');
+
+  /** As much human-readable context for a field as the DOM cheaply offers: <label for>,
+   *  wrapping <label>, aria-label, aria-labelledby, a nearby heading/legend, and the field's
+   *  own preceding text. Covers real forms (and Google Forms view mode) that ship no
+   *  autocomplete tokens. */
   const labelText = (el: Element): string => {
-    const id = (el as HTMLElement).id;
     const parts: string[] = [];
+    const id = (el as HTMLElement).id;
     if (id) {
       const forLabel = document.querySelector(`label[for="${CSS.escape(id)}"]`);
       if (forLabel?.textContent) parts.push(forLabel.textContent);
     }
-    const wrap = el.closest('label');
-    if (wrap?.textContent) parts.push(wrap.textContent);
-    const aria = el.getAttribute('aria-label');
-    if (aria) parts.push(aria);
-    return parts.join(' ').replace(/\s+/g, ' ').trim().toLowerCase();
+    parts.push(el.closest('label')?.textContent || '');
+    parts.push(el.getAttribute('aria-label') || '');
+    parts.push(idRefText(el.getAttribute('aria-labelledby')));
+    parts.push(idRefText(el.getAttribute('aria-describedby')));
+
+    // Very common real-world pattern: the label sits as a sibling element right before the
+    // field (or before the field's wrapper), with no `for=` and not wrapping it. Walk up a
+    // couple of ancestors and take the nearest preceding sibling that looks like a label --
+    // short text, and NOT itself a container for another form control.
+    const looksLikeLabel = (e: Element): boolean => {
+      if (e.querySelector('input, select, textarea, button')) return false; // a sibling field, not our label
+      const t = (e.textContent || '').trim();
+      return t.length > 0 && t.length <= 40;
+    };
+    let node: Element | null = el;
+    let foundSibling = false;
+    for (let hop = 0; node && !foundSibling && hop < 3; hop++, node = node.parentElement) {
+      let prev = node.previousElementSibling;
+      for (let back = 0; prev && back < 3; back++, prev = prev.previousElementSibling) {
+        if (looksLikeLabel(prev)) { parts.push((prev.textContent || '').trim()); foundSibling = true; break; }
+      }
+    }
+
+    // Nearest labelling context: a fieldset legend, or a heading/label inside the closest
+    // group-ish container (list item, form row, question block, table row, generic wrappers).
+    const group = el.closest(
+      'fieldset, li, tr, [role="group"], [role="listitem"], .form-group, .form-field, ' +
+      '.field, .input-group, .form-control, .mb-3, .question, .row',
+    );
+    if (group) {
+      for (const lbl of group.querySelectorAll('legend, h1, h2, h3, h4, h5, h6, [role="heading"], label, .label, .field-label')) {
+        const t = (lbl.textContent || '').trim();
+        if (t && t.length <= 60) { parts.push(t); break; }
+      }
+    }
+    return parts.join(' ').replace(/\s+/g, ' ').trim().toLowerCase().slice(0, 400);
   };
 
   const rendered = (el: HTMLElement): boolean => {
@@ -42,10 +82,11 @@ import type { FieldKind } from './autofill-protocol';
   function discover(): Field[] {
     const out: Field[] = [];
     const seen = new Set<Element>();
-    for (const el of document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea')) {
+    for (const el of document.querySelectorAll<Fillable>('input, textarea, select')) {
       if (seen.has(el)) continue;
       seen.add(el);
-      if (el.disabled || el.readOnly) continue;
+      if (el.disabled || (el as HTMLInputElement).readOnly) continue;
+      if (el instanceof HTMLSelectElement && el.multiple) continue;
       if (!rendered(el)) continue;
       const signals: FieldSignals = {
         tag: el.tagName.toLowerCase() as FieldSignals['tag'],
@@ -53,6 +94,7 @@ import type { FieldKind } from './autofill-protocol';
         autocomplete: (el.getAttribute('autocomplete') || '').toLowerCase(),
         name: `${el.getAttribute('name') || ''} ${el.id || ''}`.toLowerCase(),
         label: labelText(el),
+        placeholder: `${el.getAttribute('placeholder') || ''} ${el.getAttribute('title') || ''}`.toLowerCase(),
       };
       const fieldKind = classifyField(signals);
       if (!fieldKind) continue;
@@ -62,21 +104,37 @@ import type { FieldKind } from './autofill-protocol';
     return out;
   }
 
-  const stateOf = (n: HTMLInputElement | HTMLTextAreaElement) => (n.value === '' ? 'empty' : 'filled') as 'empty' | 'filled';
+  const isEmpty = (n: Fillable): boolean => {
+    if (n instanceof HTMLSelectElement) return n.selectedIndex <= 0 || n.value === '';
+    return n.value === '';
+  };
+  const stateOf = (n: Fillable) => (isEmpty(n) ? 'empty' : 'filled') as 'empty' | 'filled';
 
-  function setValue(node: HTMLInputElement | HTMLTextAreaElement, value: string) {
+  function setValue(node: Fillable, value: string): boolean {
+    if (node instanceof HTMLSelectElement) {
+      const want = value.trim().toLowerCase();
+      const option = [...node.options].find(o =>
+        o.value.toLowerCase() === want || o.text.trim().toLowerCase() === want ||
+        o.text.trim().toLowerCase().startsWith(want) || want.startsWith(o.text.trim().toLowerCase()));
+      if (!option) return false;
+      node.value = option.value;
+      node.dispatchEvent(new Event('input', { bubbles: true }));
+      node.dispatchEvent(new Event('change', { bubbles: true }));
+      return true;
+    }
     const proto = node instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
     const setter = Object.getOwnPropertyDescriptor(proto, 'value')!.set!;
     setter.call(node, value);
     node.dispatchEvent(new Event('input', { bubbles: true }));
     node.dispatchEvent(new Event('change', { bubbles: true }));
+    return true;
   }
 
   chrome.runtime.onMessage.addListener((message, sender, respond) => {
     if (sender.id !== chrome.runtime.id || sender.tab) return;
     try {
       if (message.type === 'AF_OBSERVE') {
-        if (!['http:', 'https:'].includes(location.protocol)) throw new Error('Unsupported page');
+        if (!['http:', 'https:', 'file:'].includes(location.protocol)) throw new Error('Unsupported page');
         const fields = discover();
         if (!fields.length) { respond({ ok: false, reason: 'no-fields' }); return; }
         observation = { observationId: message.observationId, href: location.href, version, fields };
@@ -98,9 +156,8 @@ import type { FieldKind } from './autofill-protocol';
           const field = byTarget.get(item.target);
           if (!field || !field.node.isConnected) continue;
           if (typeof item.value !== 'string' || item.value.length > 400) continue;
-          if (field.node.value !== '') continue;                // never overwrite
-          setValue(field.node, item.value);
-          filled++;
+          if (!isEmpty(field.node)) continue;                   // never overwrite
+          if (setValue(field.node, item.value)) filled++;
         }
         observation = undefined;                                 // one-use observation
         respond({ ok: true, filled });

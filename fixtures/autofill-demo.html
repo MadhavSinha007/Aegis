@@ -32,11 +32,22 @@
     </div>
     <div class="row">
       <label>Postal code <input name="zip" autocomplete="postal-code"></label>
-      <label>Country <input name="country" autocomplete="country-name"></label>
+      <label>Country
+        <select name="country" autocomplete="country-name">
+          <option value="">Select…</option>
+          <option>India</option><option>United Kingdom</option><option>United States</option><option>Germany</option>
+        </select>
+      </label>
     </div>
     <label>Organisation <input name="org" autocomplete="organization"></label>
+
+    <p class="note" style="margin-top:8px">These use no <code>autocomplete</code> — matched by label text alone:</p>
+    <div class="question"><label for="q1">Recipient name</label><input id="q1" name="entry.1"></div>
+    <div class="question"><label for="q2">Contact number</label><input id="q2" name="entry.2"></div>
+
     <label>Card number (should be ignored) <input name="cc" autocomplete="cc-number"></label>
     <label>Password (should be ignored) <input type="password" name="pw" autocomplete="new-password"></label>
+    <label>Coupon code (should be ignored) <input name="coupon"></label>
     <button type="submit">Place order</button>
     <p id="done" hidden style="color:#1f7a4d;font-weight:600">Submitted (locally, nothing sent).</p>
   </form>
