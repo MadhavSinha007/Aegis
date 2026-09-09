@@ -560,6 +560,13 @@ test('autofill fills a real multi-field form and sends only opaque refs', async 
     </form>`);
 
   const { page, popup, requests } = demo;
+  // Scan the form first: only the rows the page actually asks for should appear.
+  await popup.getByRole('button', { name: 'Scan this form' }).click();
+  await expect(popup.locator('#af-fields-note')).toContainText('This form asks for', { timeout: 30_000 });
+  await expect(popup.locator('label[data-kind="given-name"]')).toBeVisible();
+  await expect(popup.locator('label[data-kind="email"]')).toBeVisible();
+  await expect(popup.locator('label[data-kind="organization"]')).toBeHidden();
+  await expect(popup.locator('label[data-kind="tel"]')).toBeHidden();
   await popup.locator('[data-ref="GIVEN_NAME_1"]').fill('Ada');
   await popup.locator('[data-ref="FAMILY_NAME_1"]').fill('Lovelace');
   await popup.locator('[data-ref="EMAIL_1"]').fill('ada@analytical.example');
@@ -600,19 +607,22 @@ test('autofill fills a real multi-field form and sends only opaque refs', async 
   expect(payload.scene.localVision.ocrTextShared).toBe(false);
 });
 
-test('autofill reports when the page has no matching fields', async ({ demo }) => {
+test('autofill scan reports when the page has no matching fields', async ({ demo }) => {
   await openAutofillSite(demo, '<label for="q">Search</label><input id="q" name="query">');
-  await demo.popup.locator('[data-ref="EMAIL_1"]').fill('ada@analytical.example');
-  await demo.popup.getByRole('button', { name: 'Fill this page' }).click();
-  await expect(demo.popup.locator('#af-status')).toHaveAttribute('data-reason', /no-fields|nothing-to-fill/, { timeout: 30_000 });
+  await demo.popup.getByRole('button', { name: 'Scan this form' }).click();
+  await expect(demo.popup.locator('#af-status')).toHaveAttribute('data-reason', 'no-fields', { timeout: 30_000 });
+  await expect(demo.popup.locator('#af-fields-note')).toContainText('No personal-data fields');
+  await expect(demo.popup.getByRole('button', { name: 'Fill this page' })).toBeDisabled();
   expect(demo.requests.filter(r => r.includes('/autofill'))).toHaveLength(0);
 });
 
 test('autofill needs at least one value before it will run', async ({ demo }) => {
-  await openAutofillSite(demo, '<input autocomplete="email">');
+  await openAutofillSite(demo, '<label for="e">Email</label><input id="e" autocomplete="email">');
+  await demo.popup.getByRole('button', { name: 'Scan this form' }).click();
+  await expect(demo.popup.locator('label[data-kind="email"]')).toBeVisible({ timeout: 30_000 });
   await demo.popup.getByRole('button', { name: 'Fill this page' }).click();
   await expect(demo.popup.locator('#af-status')).toContainText('at least one value');
-  expect(demo.requests).toHaveLength(0);
+  expect(demo.requests.filter(r => r.includes('/autofill'))).toHaveLength(0);
 });
 
 // --- Page perception (scan) + counts-only /scan verdict ------------------------------------

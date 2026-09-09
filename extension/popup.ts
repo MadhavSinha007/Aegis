@@ -1,5 +1,9 @@
 import { inspectScreenshot } from './vision';
 import { buildLocalPreview, type TextRegion } from './preview';
+import { KIND_LABEL, type FieldKind } from './autofill-protocol';
+import { scanFeedback, revealScanResult } from './scan-feedback';
+const pageScanFeedback = scanFeedback(document.querySelector<HTMLElement>('#page-scan-feedback')!);
+const formScanFeedback = scanFeedback(document.querySelector<HTMLElement>('#af-scan-feedback')!);
 const run = document.querySelector<HTMLButtonElement>('#run')!;
 const address = document.querySelector<HTMLInputElement>('#local-address')!;
 const cancel = document.querySelector<HTMLButtonElement>('#cancel')!;
@@ -17,7 +21,22 @@ const PLANNER_LABEL: Record<string, string> = {
 };
 const previewStatus = document.querySelector<HTMLElement>('#preview-status')!;
 const previewImage = document.querySelector<HTMLImageElement>('#preview-image')!;
-const port = chrome.runtime.connect({ name: 'privacy-popup' });
+// The MV3 service worker is torn down after ~30s idle, which disconnects this port. That is
+// normal, not an error -- so the port is reconnect-capable: `send()` re-opens it on demand,
+// and listeners are re-attached to each new port. A hard "reopen the popup" message is only
+// shown when the extension context itself is gone (e.g. the extension was reloaded).
+let port!: chrome.runtime.Port;
+const portListeners: Array<(m: any) => void> = [];
+function onBackgroundMessage(fn: (m: any) => void) { portListeners.push(fn); }
+function connectPort() {
+  port = chrome.runtime.connect({ name: 'privacy-popup' });
+  for (const fn of portListeners) port.onMessage.addListener(fn);
+  port.onDisconnect.addListener(handlePortDisconnect);
+}
+function send(message: unknown) {
+  try { port.postMessage(message); }
+  catch { try { connectPort(); port.postMessage(message); } catch { /* extension context gone */ } }
+}
 let generation = 0;
 // Aborts the in-flight local preview build when the run is superseded (new run, Cancel, or
 // popup disconnect). It cannot interrupt a synchronous WASM inference already running, but it
@@ -48,7 +67,7 @@ run.addEventListener('click', () => {
   // A toolbar-action popup reports the browser window it's anchored to here (it has no
   // separate window of its own), which is the one activeTab was actually granted for --
   // more reliable than the background service worker guessing "current window" itself.
-  void chrome.windows.getCurrent().then(w => port.postMessage({ type: 'START', windowId: w.id, address: localAddress }));
+  void chrome.windows.getCurrent().then(w => send({ type: 'START', windowId: w.id, address: localAddress }));
 });
 cancel.addEventListener('click', () => {
   generation++;
@@ -60,9 +79,9 @@ cancel.addEventListener('click', () => {
   // set the terminal preview state here whenever a build was actually in flight -- regardless
   // of whether the fill task was still running too.
   if (wasBuilding) previewStatus.textContent = 'Not sent. Preview cancelled.';
-  port.postMessage({ type: 'CANCEL' });
+  send({ type: 'CANCEL' });
 });
-port.onMessage.addListener(message => {
+onBackgroundMessage(message => {
   if (message.type === 'CAPTURE') {
     // Task captured: the background now holds the value inside its one-use Task binding, so
     // the popup no longer keeps the plaintext in a live DOM input (real-site plan: "clear it
@@ -75,9 +94,9 @@ port.onMessage.addListener(message => {
     void inspectScreenshot(message.screenshot).then(result => {
       if (token !== generation) return;
       metrics.textContent = `PP-OCRv4 · ${Math.round(result.milliseconds)} ms inference · ${result.textPixels} text pixels · ${result.width}×${result.height} map`;
-      port.postMessage({ type: 'VISION', taskId: message.taskId, ok: true, textPixels: result.textPixels });
+      send({ type: 'VISION', taskId: message.taskId, ok: true, textPixels: result.textPixels });
     }).catch(() => {
-      if (token === generation) port.postMessage({ type: 'VISION', taskId: message.taskId, ok: false });
+      if (token === generation) send({ type: 'VISION', taskId: message.taskId, ok: false });
     });
     // Local-only, additive, best-effort: never affects the real gating/fill decision above or
     // what background.ts actually sends. A failure here only means "no local preview shown".
@@ -128,12 +147,22 @@ port.onMessage.addListener(message => {
     status.dataset.reason = message.reason ?? '';
   }
 });
-port.onDisconnect.addListener(() => {
+function handlePortDisconnect() {
+  const contextGone = !chrome.runtime?.id;
+  // Any in-flight run is dead once the worker went away -- tidy the transient UI.
+  pageScanFeedback.stop(); formScanFeedback.stop();
+  scanBtn.disabled = false; scanBtn.textContent = 'Scan page';
   generation++; supersedePreview(); previewBuilding = false; busy(false);
-  run.disabled = true; status.textContent = 'Connection closed. Reopen the extension.';
   afGeneration++;
-  try { afRun.disabled = true; afCancel.disabled = true; } catch { /* autofill wiring not ready */ }
-});
+  try { afScan.disabled = false; afCancel.disabled = true; afRun.disabled = afShownKinds.size === 0; } catch { /* autofill wiring not ready */ }
+  if (contextGone) {
+    scanMsg.hidden = false; scanMsg.textContent = 'Extension reloaded. Reopen this popup.';
+    run.disabled = true; status.textContent = 'Extension reloaded. Reopen this popup.';
+    return;
+  }
+  // Normal MV3 service-worker idle teardown: reconnect quietly, no scary message.
+  connectPort();
+}
 
 // ---------------------------------------------------------------- Page perception
 // Phase 1 "Scan page", ported from src/popup/popup.js into the merged popup. Rides the
@@ -274,10 +303,13 @@ scanBtn.addEventListener('click', () => {
   scanBtn.disabled = true;
   scanBtn.textContent = 'Scanning…';
   scanMsg.hidden = true;
+  for (const section of [scanReadout, scanBudget, scanTiming, scanShot, scanTableWrap, scanVerdict]) section.hidden = true;
+  scanSnapshot = null; scanCopy.disabled = true;
+  pageScanFeedback.start();
   showScanTab();
-  port.postMessage({ type: 'SCAN', overlay: scanOverlay.checked });
+  send({ type: 'SCAN', overlay: scanOverlay.checked });
 });
-scanOverlay.addEventListener('change', () => port.postMessage({ type: 'OVERLAY_TOGGLE', on: scanOverlay.checked }));
+scanOverlay.addEventListener('change', () => send({ type: 'OVERLAY_TOGGLE', on: scanOverlay.checked }));
 
 for (const chip of document.querySelectorAll<HTMLButtonElement>('.chip')) {
   chip.addEventListener('click', () => {
@@ -297,13 +329,18 @@ scanCopy.addEventListener('click', async () => {
 // ---------------------------------------------------------------- Autofill (protocol 3)
 // Multi-field private autofill. Values live only in these inputs (and, once captured, in the
 // background's one-use vault); the planner sees opaque refs only.
+const afScan = document.querySelector<HTMLButtonElement>('#af-scan')!;
 const afRun = document.querySelector<HTMLButtonElement>('#af-run')!;
 const afCancel = document.querySelector<HTMLButtonElement>('#af-cancel')!;
 const afStatus = document.querySelector<HTMLElement>('#af-status')!;
 const afPayload = document.querySelector<HTMLElement>('#af-payload')!;
 const afMetrics = document.querySelector<HTMLElement>('#af-metrics')!;
-const afInputs = [...document.querySelectorAll<HTMLInputElement>('.af-grid input[data-ref]')];
+const afGrid = document.querySelector<HTMLElement>('.af-grid')!;
+const afFieldsNote = document.querySelector<HTMLElement>('#af-fields-note')!;
+const afRows = [...afGrid.querySelectorAll<HTMLElement>('label[data-kind]')];
+const afInputs = [...afGrid.querySelectorAll<HTMLInputElement>('input[data-ref]')];
 let afGeneration = 0;
+let afShownKinds = new Set<FieldKind>();
 
 const AF_RESULT_TEXT: Record<string, string> = {
   success: 'Done. Fields filled locally.',
@@ -321,10 +358,25 @@ const AF_RESULT_TEXT: Record<string, string> = {
   navigated: 'Blocked: the page navigated. Task cleared.',
 };
 
-function afBusy(on: boolean) { afRun.disabled = on; afCancel.disabled = !on; }
+function afBusy(on: boolean) { afRun.disabled = on || afShownKinds.size === 0; afCancel.disabled = !on; afScan.disabled = on; }
+
+afScan.addEventListener('click', () => {
+  afGeneration++;
+  afScan.disabled = true;
+  afRun.disabled = true;
+  afGrid.hidden = true;
+  formScanFeedback.start();
+  afStatus.textContent = 'Reading the form fields locally…';
+  afStatus.dataset.reason = '';
+  void chrome.windows.getCurrent().then(w => send({ type: 'AUTOFILL_DISCOVER', windowId: w.id })).catch(() => {
+    formScanFeedback.stop(); afScan.disabled = false;
+    afStatus.textContent = 'Could not access the window. Reopen the extension and retry.';
+  });
+});
 
 afRun.addEventListener('click', () => {
   const entries = afInputs
+    .filter(i => !i.closest('label')!.hidden)
     .map(i => [i.dataset.ref!, i.value.trim()] as [string, string])
     .filter(([, v]) => v !== '');
   if (!entries.length) { afStatus.textContent = 'Enter at least one value first.'; return; }
@@ -333,21 +385,49 @@ afRun.addEventListener('click', () => {
   afStatus.textContent = 'Reading the form locally…';
   afPayload.textContent = 'No request sent.';
   afMetrics.textContent = '';
-  void chrome.windows.getCurrent().then(w => port.postMessage({ type: 'AUTOFILL_START', windowId: w.id, entries }));
+  void chrome.windows.getCurrent().then(w => send({ type: 'AUTOFILL_START', windowId: w.id, entries }));
 });
-afCancel.addEventListener('click', () => { afGeneration++; port.postMessage({ type: 'AUTOFILL_CANCEL' }); });
+afCancel.addEventListener('click', () => { afGeneration++; send({ type: 'AUTOFILL_CANCEL' }); });
 
-port.onMessage.addListener(message => {
-  if (message.type === 'AUTOFILL_CAPTURE') {
+onBackgroundMessage(message => {
+  if (message.type === 'AUTOFILL_FIELDS') {
+    formScanFeedback.stop();
+    afScan.disabled = false;
+    if (message.error) {
+      afGrid.hidden = true;
+      afShownKinds = new Set();
+      afRun.disabled = true;
+      afStatus.textContent = AF_RESULT_TEXT[message.error] ?? 'Could not read the form.';
+      afStatus.dataset.reason = message.error;
+      afFieldsNote.textContent = message.error === 'no-fields'
+        ? 'No personal-data fields found on this page.'
+        : 'Open the form in the tab, then scan it.';
+      return;
+    }
+    const controls = message.controls as Array<{ fieldKind: FieldKind; state: 'empty' | 'filled' }>;
+    const kinds = [...new Set(controls.map(c => c.fieldKind))];
+    const filled = new Set(controls.filter(c => c.state === 'filled').map(c => c.fieldKind));
+    afShownKinds = new Set(kinds);
+    for (const row of afRows) {
+      row.hidden = !afShownKinds.has(row.dataset.kind as FieldKind);
+    }
+    afGrid.hidden = kinds.length === 0;
+    if (kinds.length) revealScanResult(afGrid);
+    afRun.disabled = kinds.length === 0;
+    afFieldsNote.textContent = `This form asks for: ${kinds
+      .map(k => KIND_LABEL[k] + (filled.has(k) ? ' (already filled)' : ''))
+      .join(', ')}. Fill in the ones you want, then Fill this page.`;
+    afStatus.textContent = 'Enter values for the fields you want filled.';
+  } else if (message.type === 'AUTOFILL_CAPTURE') {
     const token = afGeneration;
     for (const i of afInputs) i.value = '';                 // task captured -> clear plaintext
     afStatus.textContent = `Running local vision on ${message.controls.length} field(s)…`;
     void inspectScreenshot(message.screenshot).then(result => {
       if (token !== afGeneration) return;
       afMetrics.textContent = `PP-OCRv4 · ${Math.round(result.milliseconds)} ms · ${result.textPixels} text pixels`;
-      port.postMessage({ type: 'AUTOFILL_VISION', taskId: message.taskId, ok: true, textPixels: result.textPixels });
+      send({ type: 'AUTOFILL_VISION', taskId: message.taskId, ok: true, textPixels: result.textPixels });
     }).catch(() => {
-      if (token === afGeneration) port.postMessage({ type: 'AUTOFILL_VISION', taskId: message.taskId, ok: false });
+      if (token === afGeneration) send({ type: 'AUTOFILL_VISION', taskId: message.taskId, ok: false });
     });
   } else if (message.type === 'AUTOFILL_PAYLOAD') {
     afPayload.textContent = JSON.stringify(message.payload, null, 2);
@@ -360,8 +440,9 @@ port.onMessage.addListener(message => {
   }
 });
 
-port.onMessage.addListener(message => {
+onBackgroundMessage(message => {
   if (message.type === 'SCAN_RESULT') {
+    pageScanFeedback.stop();
     scanBtn.disabled = false;
     scanBtn.textContent = 'Scan page';
     if (message.captureError && message.capture === null) {
@@ -369,10 +450,15 @@ port.onMessage.addListener(message => {
       scanMsg.textContent = `Elements read successfully, but capture failed: ${message.captureError}`;
     }
     renderScan(message);
+    revealScanResult(scanReadout);
+    revealScanResult(scanTableWrap);
   } else if (message.type === 'SCAN_ERROR') {
+    pageScanFeedback.stop();
     scanBtn.disabled = false;
     scanBtn.textContent = 'Scan page';
     scanMsg.hidden = false;
     scanMsg.textContent = SCAN_FRIENDLY[message.code] || `${message.code}: ${message.detail}`;
   }
 });
+
+connectPort();

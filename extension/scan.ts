@@ -9,6 +9,7 @@
 import { OP, ERR, envelope, type ScanResult, type CaptureStats, type PageSnapshot, type ServerVerdict } from './agent-protocol';
 import { toScanSummary } from './pagescan-core';
 import { ORIGIN } from './config';
+import { showPageScanEffect } from './page-scan-effect';
 
 const TARGET_LONG_EDGE = 1024;
 const JPEG_QUALITY = 0.82;
@@ -83,6 +84,7 @@ export async function runScan(opts: { overlay: boolean }): Promise<ScanResult> {
   if (RESTRICTED.test(url) || RESTRICTED_HOSTS.test(url)) {
     throw new ScanError(ERR.RESTRICTED_PAGE, 'Browsers block extensions on this page. Open a normal site and scan again.');
   }
+  await showPageScanEffect(tab.id);
   const t0 = performance.now();
   let injected = false;
   try {

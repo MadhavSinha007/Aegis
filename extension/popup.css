@@ -92,7 +92,9 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #e8edf5; paddi
 
 /* ---- autofill multi-field form ---- */
 .af-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; margin: 14px 0 6px; }
+.af-grid[hidden] { display: none; }
 .af-grid label { display: flex; flex-direction: column; font-size: 11px; color: #465774; gap: 3px; }
+.af-grid label[hidden] { display: none; }
 .af-grid .af-wide { grid-column: 1 / -1; }
 .af-grid input { width: 100%; padding: 7px 9px; border: 1px solid #8296b2; border-radius: 7px; font: inherit; font-size: 13px; }
 #af-status { min-height: 34px; font-weight: 600; font-size: 13px; }
@@ -159,3 +161,35 @@ tr.low .idc { color: var(--amber); }
 .toggle { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); cursor: pointer; }
 .ghost { padding: 5px 10px; border: 1px solid var(--rule); border-radius: 5px; background: var(--card); color: var(--ink); font: 400 12px var(--sans); cursor: pointer; }
 .ghost:disabled { opacity: 0.4; cursor: default; }
+
+/* Local scan activity. Animation tracks the pending request, never a fake percentage. */
+.scan-feedback { margin: 14px 16px; padding: 22px 16px 20px; overflow: hidden; position: relative;
+  display: flex; flex-direction: column; align-items: center; border-radius: 14px;
+  background: radial-gradient(ellipse at 50% 32%, #203d5b, #101d31 70%); color: #eff7ff;
+  border: 1px solid #2d4560; text-align: center; }
+.scan-feedback[hidden] { display: none; }
+.scan-feedback strong { font-size: 17px; font-weight: 600; letter-spacing: -.02em; }
+.scan-feedback-note { margin-top: 5px; color: #b2c6db; font-size: 11px; }
+.scan-scene { position: relative; width: 184px; height: 144px; margin-bottom: 14px; }
+.scan-orbit { position: absolute; inset: 0 20px; border-radius: 50%; border: 1px solid #7199bb30; }
+.scan-orbit-inner { inset: 15px 35px; border-style: dashed; border-color: #70d6df40; animation: scan-orbit 16s linear infinite; }
+.scan-page { position: absolute; left: 56px; top: 21px; width: 74px; height: 99px; border: 1px solid #8bb0ce;
+  border-radius: 9px; background: #203853; overflow: hidden; transform: rotate(-7deg); box-shadow: 0 8px 22px #07101b60; }
+.scan-page i { display: block; height: 9px; margin: 15px 12px 0; border-radius: 3px; background: #7093b366; }
+.scan-page i:nth-child(2) { width: 29px; }.scan-page i:nth-child(3) { width: 38px; }
+.scan-sweep { position: absolute; inset: -45px 0 auto; height: 43px; border-bottom: 2px solid #8bfff1;
+  background: linear-gradient(transparent, #71f4e04d); animation: scan-sweep 1.65s cubic-bezier(.45,0,.3,1) infinite; }
+.scan-bolt { position: absolute; width: 43px; height: 58px; left: 103px; top: 63px; fill: #c0fff0;
+  stroke: #effffb; stroke-width: 1; filter: drop-shadow(0 0 10px #64eadb80); animation: scan-charge 1.65s ease-in-out infinite; }
+.scan-spark { position: absolute; height: 4px; width: 4px; border-radius: 50%; background: #a2eee8; opacity: .65; }
+.scan-spark-one { left: 27px; top: 55px; }.scan-spark-two { right: 20px; top: 36px; }
+.scan-local { display: inline-flex; align-items: center; gap: 6px; margin-top: 17px; font: 10px var(--mono);
+  letter-spacing: .09em; color: #b4eadd; padding: 5px 9px; border: 1px solid #79dcc32b; border-radius: 20px; }
+.scan-local span { width: 5px; height: 5px; border-radius: 50%; background: #90e9d1; }
+@keyframes scan-sweep { to { transform: translateY(146px); } }
+@keyframes scan-charge { 0%,100% { transform: translateY(0); opacity: .8; } 50% { transform: translateY(-4px); opacity: 1; } }
+@keyframes scan-orbit { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .scan-orbit-inner, .scan-sweep, .scan-bolt { animation: none; }
+  .scan-sweep { transform: translateY(85px); }
+}

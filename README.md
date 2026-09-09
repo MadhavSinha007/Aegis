@@ -19,11 +19,13 @@ perception, a strict network boundary, a server that only ever sees placeholders
 
 - **Private fill** — the original single shipping-address slice: local vision → sanitized
   protocol-2 scene → local Qwen selects an authorized reference → validated local fill.
-- **Autofill** — protocol 3, multi-field. Discovers real personal-data fields on any
-  `http(s)` form by HTML `autocomplete` token (name / email / phone / address lines /
-  city / state / postcode / country / organisation), sends the server only opaque field
-  references + a text-presence count via `POST /autofill`, and fills each field locally
-  from a one-use in-extension vault. `extension/autofill-*.ts`, `server` models + route.
+- **Autofill** — protocol 3, multi-field. **Scan this form** discovers the real
+  personal-data fields on the active `http(s)` form by HTML `autocomplete` token (name /
+  email / phone / address lines / city / state / postcode / country / organisation) and
+  the popup shows input rows only for what the page actually asks for. **Fill this page**
+  then sends the server only opaque field references + a text-presence count via
+  `POST /autofill`, and fills each field locally from a one-use in-extension vault.
+  `extension/autofill-*.ts`, `server` models + route.
 - **Page perception** — Aegis Phase 1, ported: DOM inventory, Set-of-Marks overlay,
   opaque-region budget, `PageSnapshot`, the `Envelope`/`OP` contract
   (`extension/agent-protocol.ts` + `pagescan.ts` + `scan.ts`), plus a counts-only

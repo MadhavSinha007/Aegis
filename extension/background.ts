@@ -3,7 +3,7 @@ import { Task, type Binding } from './task';
 import { readCapped } from './planner-io';
 import { ORIGIN, FIXTURE_URL as FIXTURE, PLANNER_URL as PLANNER } from './config';
 import { runScan, toggleOverlay, ScanError } from './scan';
-import { startAutofill, autofillVision, finishAutofill, getActiveAutofill } from './autofill-run';
+import { startAutofill, autofillVision, finishAutofill, getActiveAutofill, discoverAutofillFields } from './autofill-run';
 
 const PLANNER_BODY_LIMIT = 4096;
 // Trims a trailing slash or an accidental ?query/#hash before the exact-match check below --
@@ -231,6 +231,8 @@ chrome.runtime.onConnect.addListener(port => {
         });
     } else if (message.type === 'OVERLAY_TOGGLE') {
       void toggleOverlay(!!message.on);
+    } else if (message.type === 'AUTOFILL_DISCOVER') {
+      void discoverAutofillFields(port, message.windowId);
     } else if (message.type === 'AUTOFILL_START') {
       void startAutofill(port, message.windowId, message.entries ?? []);
     } else if (message.type === 'AUTOFILL_VISION') {

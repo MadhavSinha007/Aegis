@@ -6,6 +6,7 @@ import { buildAutofillPayload, parseAutofillPlan, REF_FOR_KIND, type AutofillCon
 import { AutofillVault } from './autofill-vault';
 import { readCapped } from './planner-io';
 import { ORIGIN } from './config';
+import { showPageScanEffect } from './page-scan-effect';
 
 const PLAN_BODY_LIMIT = 16_384;
 const RESTRICTED = /^(chrome|edge|about|moz-extension|chrome-extension|devtools|view-source):/i;
@@ -153,6 +154,41 @@ export async function autofillVision(run: Run | undefined, msg: { taskId: string
 }
 
 export const getActiveAutofill = () => active;
+
+/** Lightweight discovery only: inject the content script, read which personal-data fields the
+ *  active tab's form has, and report them so the popup can show just those rows. No screenshot,
+ *  no vault, no planner call, no run state. */
+export async function discoverAutofillFields(port: chrome.runtime.Port, windowId: number | undefined) {
+  const send = (m: unknown) => { try { port.postMessage(m); } catch { /* closed */ } };
+  const [tab] = windowId !== undefined
+    ? await chrome.tabs.query({ active: true, windowId })
+    : await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  if (!tab?.id || !tab.url || !/^https?:\/\//.test(tab.url) || RESTRICTED.test(tab.url)) {
+    send({ type: 'AUTOFILL_FIELDS', error: 'wrong-tab' });
+    return;
+  }
+  await showPageScanEffect(tab.id);
+  let documentId: string | undefined;
+  try {
+    const injected = await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['autofill-content.js'] });
+    documentId = injected[0]?.documentId;
+  } catch {
+    send({ type: 'AUTOFILL_FIELDS', error: 'permission-needed' });
+    return;
+  }
+  try {
+    const observed = await chrome.tabs.sendMessage(
+      tab.id, { type: 'AF_OBSERVE', observationId: crypto.randomUUID() }, { documentId },
+    ) as { ok: boolean; reason?: string; controls?: AutofillControl[] };
+    if (!observed?.ok || !observed.controls?.length) {
+      send({ type: 'AUTOFILL_FIELDS', error: observed?.reason === 'no-fields' ? 'no-fields' : 'observation-failed' });
+      return;
+    }
+    send({ type: 'AUTOFILL_FIELDS', controls: observed.controls });
+  } catch {
+    send({ type: 'AUTOFILL_FIELDS', error: 'observation-failed' });
+  }
+}
 
 // autofill-protocol exports REF_FOR_KIND (kind -> ref); the vault needs ref -> kind.
 const _INVERSE = Object.fromEntries(Object.entries(REF_FOR_KIND).map(([k, v]) => [v, k])) as Record<ValueRef, FieldKind>;
