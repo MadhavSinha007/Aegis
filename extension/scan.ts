@@ -40,13 +40,17 @@ async function ensureContent(tabId: number): Promise<boolean> {
   return !!pong?.payload?.alive;
 }
 
-function bytesToBase64(bytes: Uint8Array): string {
-  let bin = '';
-  const chunk = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunk) {
-    bin += String.fromCharCode.apply(null, [...bytes.subarray(i, i + chunk)]);
-  }
-  return btoa(bin);
+/** Decode a base64 data: URL to a Blob WITHOUT fetch(): the MV3 extension CSP
+ *  `connect-src 'self' http://localhost:PORT` blocks fetch() of a data: URL in the
+ *  service worker. */
+function dataUrlToBlob(dataUrl: string): Blob {
+  const comma = dataUrl.indexOf(',');
+  const header = dataUrl.slice(5, comma); // after "data:"
+  const mime = header.split(';')[0] || 'application/octet-stream';
+  const bin = atob(dataUrl.slice(comma + 1));
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Blob([bytes], { type: mime });
 }
 
 /**
@@ -57,8 +61,7 @@ function bytesToBase64(bytes: Uint8Array): string {
 async function captureAndDownscale(windowId: number | undefined): Promise<CaptureStats> {
   const t0 = performance.now();
   const dataUrl = await chrome.tabs.captureVisibleTab(windowId as number, { format: 'png' });
-  const blob = await (await fetch(dataUrl)).blob();
-  const bmp = await createImageBitmap(blob);
+  const bmp = await createImageBitmap(dataUrlToBlob(dataUrl));
   const scale = Math.min(1, TARGET_LONG_EDGE / Math.max(bmp.width, bmp.height));
   const w = Math.max(1, Math.round(bmp.width * scale));
   const h = Math.max(1, Math.round(bmp.height * scale));
@@ -69,10 +72,8 @@ async function captureAndDownscale(windowId: number | undefined): Promise<Captur
   const srcHeight = bmp.height;
   bmp.close();
   const outBlob = await canvas.convertToBlob({ type: 'image/jpeg', quality: JPEG_QUALITY });
-  const buf = new Uint8Array(await outBlob.arrayBuffer());
-  // Measured, then dropped: bytesToBase64 is only exercised to prove the frame decoded.
-  void bytesToBase64(buf);
-  return { width: w, height: h, srcWidth, srcHeight, bytes: buf.length, ms: Math.round(performance.now() - t0) };
+  const bytes = outBlob.size; // measured, then dropped -- the frame never leaves this worker
+  return { width: w, height: h, srcWidth, srcHeight, bytes, ms: Math.round(performance.now() - t0) };
 }
 
 export async function runScan(opts: { overlay: boolean }): Promise<ScanResult> {

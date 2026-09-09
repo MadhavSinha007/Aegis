@@ -614,3 +614,30 @@ test('autofill needs at least one value before it will run', async ({ demo }) =>
   await expect(demo.popup.locator('#af-status')).toContainText('at least one value');
   expect(demo.requests).toHaveLength(0);
 });
+
+// --- Page perception (scan) + counts-only /scan verdict ------------------------------------
+
+test('page perception scans the fixture, decodes the capture, and gets a server verdict', async ({ demo }) => {
+  const { page, popup, requests } = demo;
+  await page.bringToFront();
+  requests.length = 0;
+  await popup.getByRole('tab', { name: 'Page perception' }).click();
+  await popup.getByRole('button', { name: 'Scan page' }).click();
+
+  await expect(popup.locator('#scan-readout')).toBeVisible({ timeout: 30_000 });
+  expect(Number(await popup.locator('#scan-n-elements').textContent())).toBeGreaterThan(0);
+
+  // The screenshot decode runs in the service worker; if fetch(data:) were still used the
+  // extension CSP would block it and this note would read "capture failed".
+  await expect(popup.locator('#scan-shot-note')).toContainText('never leaves this machine');
+
+  await expect(popup.locator('#scan-verdict')).toBeVisible();
+  await expect(popup.locator('#scan-verdict-head')).toContainText('pixel budget');
+
+  const scanCalls = requests.map(x => JSON.parse(x)).filter(x => x.url.endsWith('/scan'));
+  expect(scanCalls).toHaveLength(1);
+  const body = JSON.parse(scanCalls[0].body);
+  expect(body.protocol).toBe(1);
+  expect(typeof body.elements).toBe('number');
+  expect(Object.values(body).every(v => typeof v === 'number')).toBe(true); // counts only
+});
