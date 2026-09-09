@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Demo checkout — empty multi-field form</title>
+<style>
+  body { font: 15px/1.5 system-ui, sans-serif; max-width: 560px; margin: 40px auto; padding: 0 20px; color: #1a2233; }
+  h1 { font-size: 20px; }
+  p.note { color: #667; font-size: 13px; }
+  form { display: grid; gap: 14px; margin-top: 24px; }
+  label { display: grid; gap: 4px; font-size: 13px; font-weight: 600; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  input, textarea { font: inherit; padding: 9px 11px; border: 1px solid #b7c2d0; border-radius: 8px; }
+  button { padding: 10px 16px; border: 0; border-radius: 8px; background: #193953; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+</style>
+</head>
+<body>
+  <h1>Demo checkout</h1>
+  <p class="note">An empty form with standard <code>autocomplete</code> tokens, for testing the extension's Autofill tab. Nothing here is submitted anywhere.</p>
+  <form onsubmit="event.preventDefault(); document.getElementById('done').hidden = false;">
+    <div class="row">
+      <label>First name <input name="fname" autocomplete="given-name"></label>
+      <label>Last name <input name="lname" autocomplete="family-name"></label>
+    </div>
+    <label>Email <input type="email" name="email" autocomplete="email"></label>
+    <label>Phone <input type="tel" name="phone" autocomplete="tel"></label>
+    <label>Address line 1 <input name="addr1" autocomplete="address-line1"></label>
+    <label>Address line 2 <input name="addr2" autocomplete="address-line2"></label>
+    <div class="row">
+      <label>City <input name="city" autocomplete="address-level2"></label>
+      <label>State / region <input name="state" autocomplete="address-level1"></label>
+    </div>
+    <div class="row">
+      <label>Postal code <input name="zip" autocomplete="postal-code"></label>
+      <label>Country <input name="country" autocomplete="country-name"></label>
+    </div>
+    <label>Organisation <input name="org" autocomplete="organization"></label>
+    <label>Card number (should be ignored) <input name="cc" autocomplete="cc-number"></label>
+    <label>Password (should be ignored) <input type="password" name="pw" autocomplete="new-password"></label>
+    <button type="submit">Place order</button>
+    <p id="done" hidden style="color:#1f7a4d;font-weight:600">Submitted (locally, nothing sent).</p>
+  </form>
+</body>
+</html>

@@ -11,8 +11,8 @@ import { showPageScanEffect } from './page-scan-effect';
 const PLAN_BODY_LIMIT = 16_384;
 const RESTRICTED = /^(chrome|edge|about|moz-extension|chrome-extension|devtools|view-source):/i;
 type Reason = 'success' | 'no-fields' | 'nothing-to-fill' | 'wrong-tab' | 'permission-needed'
-  | 'observation-failed' | 'capture-failed' | 'vision-failed' | 'stale' | 'planner-rejected'
-  | 'timeout' | 'cancelled' | 'navigated';
+  | 'file-access' | 'observation-failed' | 'capture-failed' | 'vision-failed' | 'stale'
+  | 'planner-rejected' | 'timeout' | 'cancelled' | 'navigated';
 class RunError extends Error { constructor(public reason: Reason) { super(reason); } }
 function fail(r: Reason): never { throw new RunError(r); }
 
@@ -72,7 +72,7 @@ export async function startAutofill(port: chrome.runtime.Port, windowId: number 
     run.tabId = tabId; run.href = tabUrl;
     const injected = await chrome.scripting
       .executeScript({ target: { tabId }, files: ['autofill-content.js'] })
-      .catch(() => fail('permission-needed'));
+      .catch(() => fail(tabUrl.startsWith('file://') ? 'file-access' : 'permission-needed'));
     live(run);
     run.documentId = injected[0]?.documentId;
     if (!run.documentId) fail('observation-failed');
@@ -157,7 +157,9 @@ export const getActiveAutofill = () => active;
  *  active tab's form has, and report them so the popup can show just those rows. No screenshot,
  *  no vault, no planner call, no run state. */
 async function activeWebTab(windowId: number | undefined): Promise<chrome.tabs.Tab | undefined> {
-  const usable = (t?: chrome.tabs.Tab) => !!t?.id && !!t.url && /^https?:\/\//.test(t.url) && !RESTRICTED.test(t.url);
+  // file:// is allowed too (local fixtures) -- injection there still needs the extension's
+  // "Allow access to file URLs" toggle, handled as a distinct error below.
+  const usable = (t?: chrome.tabs.Tab) => !!t?.id && !!t.url && /^(https?|file):\/\//.test(t.url) && !RESTRICTED.test(t.url);
   const queries: chrome.tabs.QueryInfo[] = [];
   if (windowId !== undefined) queries.push({ active: true, windowId });
   queries.push({ active: true, lastFocusedWindow: true }, { active: true, currentWindow: true });
@@ -181,7 +183,7 @@ export async function discoverAutofillFields(port: chrome.runtime.Port, windowId
     const injected = await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['autofill-content.js'] });
     documentId = injected[0]?.documentId;
   } catch {
-    send({ type: 'AUTOFILL_FIELDS', error: 'permission-needed' });
+    send({ type: 'AUTOFILL_FIELDS', error: tab.url!.startsWith('file://') ? 'file-access' : 'permission-needed' });
     return;
   }
   try {

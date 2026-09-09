@@ -361,6 +361,7 @@ const AF_RESULT_TEXT: Record<string, string> = {
   'nothing-to-fill': 'None of this page\'s fields match a value you entered.',
   'wrong-tab': 'No website open. Switch to a tab with a real web form (not chrome:// or the Extensions page), then click Scan this form.',
   'permission-needed': "Couldn't read that tab. Click the toolbar icon while the website tab is focused, then Scan this form again.",
+  'file-access': "This is a local file. In chrome://extensions open this extension's Details and turn on \"Allow access to file URLs\", then Scan this form again.",
   'observation-failed': 'Blocked: could not read the page fields.',
   'capture-failed': 'Blocked: screen capture failed. Wait a moment and retry.',
   'vision-failed': 'Blocked: local vision check failed.',
@@ -414,11 +415,10 @@ onBackgroundMessage(message => {
       afGrid.hidden = true;
       afShownKinds = new Set();
       afRun.disabled = true;
-      afStatus.textContent = AF_RESULT_TEXT[message.error] ?? 'Could not read the form.';
+      const text = AF_RESULT_TEXT[message.error] ?? 'Could not read the form.';
+      afStatus.textContent = text;
       afStatus.dataset.reason = message.error;
-      afFieldsNote.textContent = message.error === 'no-fields'
-        ? 'No personal-data fields found on this page.'
-        : 'Open the form in the tab, then scan it.';
+      afFieldsNote.textContent = text;
       return;
     }
     const controls = message.controls as Array<{ fieldKind: FieldKind; state: 'empty' | 'filled' }>;
