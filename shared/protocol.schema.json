@@ -3,16 +3,66 @@
   "$id": "urn:privacy-agent:protocol",
   "definitions": {
     "id": { "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$" },
-    "request": {
-      "type": "object", "additionalProperties": false,
-      "required": ["protocol", "taskId", "observationId", "target", "fieldKind", "valueRef"],
+    "scene": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pageKind", "goal", "controls", "privateCapabilities", "localVision", "allowedActions"],
       "properties": {
-        "protocol": { "const": 1 },
+        "pageKind": { "enum": ["checkout", "form", "unknown"] },
+        "goal": { "const": "fill-shipping-address" },
+        "controls": {
+          "type": "array", "minItems": 1, "maxItems": 1,
+          "items": {
+            "type": "object", "additionalProperties": false,
+            "required": ["target", "fieldKind", "state"],
+            "properties": {
+              "target": { "$ref": "#/definitions/id" },
+              "fieldKind": { "const": "shipping-address" },
+              "state": { "const": "empty" }
+            }
+          }
+        },
+        "privateCapabilities": {
+          "type": "array", "minItems": 1, "maxItems": 1,
+          "items": {
+            "type": "object", "additionalProperties": false,
+            "required": ["valueRef", "kind", "available"],
+            "properties": {
+              "valueRef": { "const": "ADDRESS_1" },
+              "kind": { "const": "address" },
+              "available": { "const": true }
+            }
+          }
+        },
+        "localVision": {
+          "type": "object", "additionalProperties": false,
+          "required": ["status", "textPresence", "preview", "pixelsShared", "ocrTextShared"],
+          "properties": {
+            "status": { "const": "passed" },
+            "textPresence": { "enum": ["detected", "not-detected"] },
+            "preview": { "const": "local-only-best-effort" },
+            "pixelsShared": { "const": false },
+            "ocrTextShared": { "const": false }
+          }
+        },
+        "allowedActions": {
+          "type": "array", "minItems": 1, "maxItems": 1,
+          "items": { "const": "fill" }
+        }
+      }
+    },
+    "request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocol", "taskId", "observationId", "target", "fieldKind", "valueRef", "scene"],
+      "properties": {
+        "protocol": { "const": 2 },
         "taskId": { "$ref": "#/definitions/id" },
         "observationId": { "$ref": "#/definitions/id" },
         "target": { "$ref": "#/definitions/id" },
         "fieldKind": { "const": "shipping-address" },
-        "valueRef": { "const": "ADDRESS_1" }
+        "valueRef": { "const": "ADDRESS_1" },
+        "scene": { "$ref": "#/definitions/scene" }
       }
     },
     "action": {

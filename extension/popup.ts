@@ -1,11 +1,14 @@
 import { inspectScreenshot } from './vision';
 import { buildLocalPreview, type TextRegion } from './preview';
 const run = document.querySelector<HTMLButtonElement>('#run')!;
+const address = document.querySelector<HTMLInputElement>('#local-address')!;
 const cancel = document.querySelector<HTMLButtonElement>('#cancel')!;
 const status = document.querySelector<HTMLElement>('#status')!;
 const payload = document.querySelector<HTMLElement>('#payload')!;
 const metrics = document.querySelector<HTMLElement>('#metrics')!;
 const plannerMode = document.querySelector<HTMLElement>('#planner-mode')!;
+const decision = document.querySelector<HTMLElement>('#decision')!;
+let activePlannerMode = 'unknown';
 const PLANNER_LABEL: Record<string, string> = {
   vlm: 'Planner: Qwen VLM (local)',
   deterministic: 'Planner: deterministic (demo)',
@@ -34,15 +37,18 @@ function resetPreview() {
   previewImage.removeAttribute('src');
 }
 run.addEventListener('click', () => {
+  const localAddress = address.value.trim();
+  if (localAddress.length > 200 || /[\r\n]/.test(localAddress)) { status.textContent = 'Enter a one-line street address, up to 200 characters.'; return; }
   generation++;
   supersedePreview();
   previewBuilding = false;
+  activePlannerMode = 'unknown'; decision.textContent = '';
   busy(true); status.textContent = 'Capturing locally…'; metrics.textContent = ''; plannerMode.textContent = ''; payload.textContent = 'No request sent.';
   resetPreview();
   // A toolbar-action popup reports the browser window it's anchored to here (it has no
   // separate window of its own), which is the one activeTab was actually granted for --
   // more reliable than the background service worker guessing "current window" itself.
-  void chrome.windows.getCurrent().then(w => port.postMessage({ type: 'START', windowId: w.id }));
+  void chrome.windows.getCurrent().then(w => port.postMessage({ type: 'START', windowId: w.id, address: localAddress }));
 });
 cancel.addEventListener('click', () => {
   generation++;
@@ -59,12 +65,13 @@ cancel.addEventListener('click', () => {
 port.onMessage.addListener(message => {
   if (message.type === 'CAPTURE') {
     const token = generation;
+    activePlannerMode = message.plannerMode;
     plannerMode.textContent = PLANNER_LABEL[message.plannerMode] ?? PLANNER_LABEL.unknown;
     status.textContent = 'Running local vision…';
     void inspectScreenshot(message.screenshot).then(result => {
       if (token !== generation) return;
       metrics.textContent = `PP-OCRv4 · ${Math.round(result.milliseconds)} ms inference · ${result.textPixels} text pixels · ${result.width}×${result.height} map`;
-      port.postMessage({ type: 'VISION', taskId: message.taskId, ok: true });
+      port.postMessage({ type: 'VISION', taskId: message.taskId, ok: true, textPixels: result.textPixels });
     }).catch(() => {
       if (token === generation) port.postMessage({ type: 'VISION', taskId: message.taskId, ok: false });
     });
@@ -110,6 +117,9 @@ port.onMessage.addListener(message => {
     status.textContent = 'Planner receives references only…';
   } else if (message.type === 'RESULT') {
     generation++; busy(false); status.textContent = message.status;
+    if (message.reason === 'success') decision.textContent = activePlannerMode === 'vlm'
+      ? 'Qwen selected the authorized address reference for the shipping-address field using sanitized page context.'
+      : 'The demo planner selected the authorized address reference for the shipping-address field using sanitized page context.';
     // Machine-checkable outcome for tests; not rendered, so it can't leak page/planner text.
     status.dataset.reason = message.reason ?? '';
   }

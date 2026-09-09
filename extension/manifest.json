@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Privacy Agent — Local Demo",
   "version": "0.1.0",
-  "description": "Synthetic address filling with local vision and a sanitized planner channel.",
+  "description": "User-initiated street address filling with local vision and sanitized Qwen context.",
   "minimum_chrome_version": "120",
   "permissions": ["activeTab", "scripting"],
   "host_permissions": ["http://localhost/*"],

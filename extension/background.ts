@@ -14,13 +14,13 @@ const normalizeFixtureUrl = (url: string) => url.replace(/[?#].*$/, '').replace(
 type Reason = 'success' | 'observation-failed' | 'wrong-tab' | 'permission-needed' |
   'field-not-visible' | 'field-not-empty' | 'capture-failed' | 'vision-failed' |
   'stale-observation' | 'planner-action-rejected' | 'execution-rejected' | 'timeout' |
-  'cancelled' | 'navigated';
+  'cancelled' | 'navigated' | 'address-needed';
 class RunError extends Error { constructor(public reason: Reason, message: string) { super(message); } }
 function fail(reason: Reason, message: string): never { throw new RunError(reason, message); }
 type Run = {
   port: chrome.runtime.Port; abort: AbortController; timer: ReturnType<typeof setTimeout>;
   task?: Task; tabId?: number; documentId?: string; binding?: Binding;
-  stage: 'observe' | 'vision' | 'plan';
+  stage: 'observe' | 'vision' | 'plan'; href?: string; pageKind?: 'form' | 'unknown';
 };
 let active: Run | undefined;
 function post(run: Run, message: unknown) { try { run.port.postMessage(message); } catch { /* Closed popup. */ } }
@@ -44,7 +44,7 @@ async function current(run: Run): Promise<Binding> {
   const b = run.binding!;
   const tab = await chrome.tabs.get(b.tabId);
   live(run);
-  if (normalizeFixtureUrl(tab.url ?? '') !== FIXTURE) fail('stale-observation', 'Navigation');
+  if (tab.url !== run.href) fail('stale-observation', 'Navigation');
   const result = await chrome.tabs.sendMessage(b.tabId, {
     type: 'CHECK', taskId: b.taskId, observationId: b.observationId, target: b.target,
   }, { documentId: run.documentId });
@@ -56,7 +56,7 @@ async function current(run: Run): Promise<Binding> {
   // They are the live discriminators that make this a real freshness check.
   return { ...b, documentId: result.documentId, origin: result.origin, target: result.target, version: result.version };
 }
-async function start(run: Run, windowId: number | undefined) {
+async function start(run: Run, windowId: number | undefined, address: unknown) {
   // windowId comes from the popup's own chrome.windows.getCurrent() rather than
   // { currentWindow: true }: a service worker has no window of its own, so "current window"
   // there means "last focused," which is not guaranteed to be the window the user actually
@@ -67,7 +67,11 @@ async function start(run: Run, windowId: number | undefined) {
     : await chrome.tabs.query({ active: true, lastFocusedWindow: true });
   live(run);
   if (!tab?.id) fail('wrong-tab', 'No active tab');
-  if (normalizeFixtureUrl(tab.url ?? '') !== FIXTURE) fail('wrong-tab', 'Open the fixture');
+  if (!tab.url || !/^https?:\/\//.test(tab.url)) fail('wrong-tab', 'Unsupported page');
+  run.href = tab.url;
+  const fixture = normalizeFixtureUrl(tab.url) === FIXTURE;
+  const value = typeof address === 'string' ? address.trim() : '';
+  if ((!value && !fixture) || value.length > 200 || /[\r\n]/.test(value)) fail('address-needed', 'Street address required');
   run.tabId = tab.id;
   let injected: chrome.scripting.InjectionResult[];
   try {
@@ -87,11 +91,11 @@ async function start(run: Run, windowId: number | undefined) {
     const passthrough: Reason[] = ['field-not-visible', 'field-not-empty'];
     fail(passthrough.includes(observed?.reason) ? observed.reason : 'observation-failed', 'Observation failed');
   }
-  if (observed.origin !== ORIGIN) fail('observation-failed', 'Unsupported observation');
+  if (observed.origin !== new URL(tab.url).origin) fail('observation-failed', 'Unsupported observation');
   run.binding = { taskId, observationId, target: observed.target, documentId: observed.documentId,
     tabId: tab.id, origin: observed.origin, version: observed.version };
-  buildPayload(run.binding); // Validate IDs before starting any capture.
-  run.task = new Task(run.binding, '991 Vault Lane, Testville 00000');
+  run.pageKind = observed.pageKind === 'form' ? 'form' : 'unknown';
+  run.task = new Task(run.binding, value || '991 Vault Lane, Testville 00000');
   const before = await chrome.tabs.query({ active: true, windowId: tab.windowId });
   live(run);
   if (before[0]?.id !== tab.id) fail('observation-failed', 'Tab switched');
@@ -136,7 +140,7 @@ async function plannerMode(run: Run): Promise<'deterministic' | 'vlm' | 'unknown
     return 'unavailable';
   }
 }
-async function plan(run: Run, message: { taskId: string; ok: boolean }) {
+async function plan(run: Run, message: { taskId: string; ok: boolean; textPixels: number }) {
   live(run);
   if (run.stage !== 'vision' || message.taskId !== run.binding?.taskId || message.ok !== true) {
     fail('vision-failed', 'Vision failed');
@@ -145,7 +149,7 @@ async function plan(run: Run, message: { taskId: string; ok: boolean }) {
   const observed = await current(run);
   if (observed.version !== run.binding!.version || observed.documentId !== run.binding!.documentId ||
       observed.target !== run.binding!.target || observed.origin !== run.binding!.origin) fail('stale-observation', 'Stale observation');
-  const payload = buildPayload(run.binding!);
+  const payload = buildPayload(run.binding!, { pageKind: run.pageKind ?? 'unknown', textPixels: message.textPixels });
   post(run, { type: 'PAYLOAD', payload });
   // The only external request in the extension; redirects and credentials are forbidden.
   const response = await fetch(PLANNER, {
@@ -178,11 +182,12 @@ function reasonOf(e: unknown, fallback: Reason): Reason {
 }
 const STATUS: Record<Reason, string> = {
   success: 'Filled locally. Task cleared.',
-  'observation-failed': 'Blocked: capture or observation failed. Open the fixture and retry.',
-  'wrong-tab': `Blocked: open ${FIXTURE} in this window and make it the active tab, then click Run private fill again.`,
-  'permission-needed': "Blocked: couldn't access the tab. Make sure the fixture tab is active, then click the toolbar icon again to reopen this popup and retry.",
+  'address-needed': 'Enter your street address (one line, up to 200 characters) before filling this site.',
+  'observation-failed': 'Blocked: no single supported shipping address field was found, or capture failed.',
+  'wrong-tab': 'Blocked: open an HTTP or HTTPS page in this window, then reopen the extension.',
+  'permission-needed': "Blocked: couldn't access the tab. Make sure the website tab is active, then click the toolbar icon again to reopen this popup and retry.",
   'field-not-visible': 'Blocked: field is not fully visible. Enlarge the window and retry.',
-  'field-not-empty': 'Blocked: the field already has a value. Refresh the fixture page and retry.',
+  'field-not-empty': 'Blocked: the field already has a value. Clear it yourself if you want to replace it, then retry.',
   'capture-failed': 'Blocked: screen capture failed. Wait a moment (Chrome limits how often this can run) and retry.',
   'vision-failed': 'Blocked: vision, planner or freshness check failed.',
   'stale-observation': 'Blocked: vision, planner or freshness check failed.',
@@ -202,7 +207,7 @@ chrome.runtime.onConnect.addListener(port => {
         finish(run, STATUS.timeout, 'timeout');
       }, 30_000) };
       active = run;
-      void start(run, message.windowId).catch(e => finish(run, STATUS[reasonOf(e, 'observation-failed')], reasonOf(e, 'observation-failed')));
+      void start(run, message.windowId, message.address).catch(e => finish(run, STATUS[reasonOf(e, 'observation-failed')], reasonOf(e, 'observation-failed')));
     } else if (active?.port === port && message.type === 'VISION') {
       const run = active;
       void plan(run, message).catch(e => finish(run, STATUS[reasonOf(e, 'vision-failed')], reasonOf(e, 'vision-failed')));

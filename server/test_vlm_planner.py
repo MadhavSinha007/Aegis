@@ -20,14 +20,9 @@ from server import main
 from server.models import FillAction
 from server.vlm_planner import VlmPlanRejected, plan_action
 
-REQUEST = {
-    'protocol': 1,
-    'taskId': '11111111-1111-4111-8111-111111111111',
-    'observationId': '22222222-2222-4222-8222-222222222222',
-    'target': '33333333-3333-4333-8333-333333333333',
-    'fieldKind': 'shipping-address',
-    'valueRef': 'ADDRESS_1',
-}
+from server.scene_test_data import request as scene_request
+
+REQUEST = scene_request()
 BASE_URL = 'http://127.0.0.1:8973'
 
 

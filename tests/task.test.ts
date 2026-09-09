@@ -18,15 +18,20 @@ const secret = '991 Vault Lane, Testville 00000';
 
 describe('outbound contract', () => {
   it('constructs only fixed semantics and opaque IDs, discarding all local data', () => {
-    const payload = buildPayload({ ...binding, secret, screenshot: 'raw', text: '71 Visible Road' } as Binding);
+    const payload = buildPayload({ ...binding, secret, screenshot: 'raw', text: '71 Visible Road' } as Binding, { pageKind: 'form', textPixels: 1 });
     expect(payload).toEqual({
-      protocol: 1, taskId: binding.taskId, observationId: binding.observationId,
+      protocol: 2, taskId: binding.taskId, observationId: binding.observationId,
       target: binding.target, fieldKind: 'shipping-address', valueRef: 'ADDRESS_1',
+      scene: { pageKind: 'form', goal: 'fill-shipping-address', controls: [{ target: binding.target, fieldKind: 'shipping-address', state: 'empty' }], privateCapabilities: [{ valueRef: 'ADDRESS_1', kind: 'address', available: true }], localVision: { status: 'passed', textPresence: 'detected', preview: 'local-only-best-effort', pixelsShared: false, ocrTextShared: false }, allowedActions: ['fill'] },
     });
     expect(JSON.stringify(payload)).not.toContain(secret);
   });
+  it('uses measured text presence and rejects invalid vision', () => {
+    expect(buildPayload(binding, { pageKind: 'unknown', textPixels: 0 }).scene.localVision.textPresence).toBe('not-detected');
+    expect(() => buildPayload(binding, { pageKind: 'form', textPixels: NaN })).toThrow();
+  });
   it('rejects malformed IDs before upload', () => {
-    expect(() => buildPayload({ ...binding, target: secret })).toThrow();
+    expect(() => buildPayload({ ...binding, target: secret }, { pageKind: 'unknown', textPixels: 0 })).toThrow();
   });
   it.each([
     { ...action, value: secret }, { ...action, action: 'submit' },

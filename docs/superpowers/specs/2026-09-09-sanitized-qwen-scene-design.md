@@ -80,10 +80,10 @@ The initial implementation supports one control and one private capability. Refe
 
 The extension constructs the scene from trusted program state after page observation and before the plan request:
 
-1. Map the allowlisted fixture and observed field role to fixed enums.
+1. Map a conservatively identified shipping-address control on the active HTTP(S) page to fixed enums. URLs and labels are used only locally. Reject ambiguous controls.
 2. Reuse the task-scoped `target` and `valueRef`; do not generate additional capabilities.
-3. Derive `empty` or `filled` without reading or serializing the field value.
-4. Convert local detector classifications to an allowlisted category set and bounded count. Discard OCR strings.
+3. Inspect emptiness locally without serializing the field value; a nonempty field is ineligible.
+4. Report successful detector execution and text presence from its actual output. Optional OCR preview stays independent and does not delay planning; no masking count or semantic OCR category is claimed.
 5. Set both sharing assertions to `false` in code.
 
 No generic DOM-to-text or OCR-to-summary function participates in scene construction.
@@ -237,3 +237,7 @@ payload.
 Redacted preview images, *arbitrary* autonomous actions, form submission, multi-field or
 multi-step flows, additional field kinds, multiple candidates, and free-form model
 explanations remain outside this change.
+
+## Real-site extension approved by user
+
+Use user-invoked activeTab access, retaining origin and document identity locally for freshness checks. A real site requires the user to enter the street address in the popup; it lives only in task/popup memory and is never sent to Qwen. Once filled, the destination website can read the value, which the popup must explain. Never use the synthetic fixture address on a real site. Reject ambiguous, hidden, disabled, readonly, nonempty, or unsupported controls. Never submit forms. The required scene is protocol 2; this number denotes a semantic-context revision, not permission to send images.

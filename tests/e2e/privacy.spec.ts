@@ -124,7 +124,7 @@ test('real local vision fills the intended field without planner-channel leakage
   const request = JSON.parse(requests[0]);
   expect(request.url).toBe(`${baseURL}/plan`);
   const payload = JSON.parse(request.body);
-  expect(Object.keys(payload).sort()).toEqual(['fieldKind', 'observationId', 'protocol', 'target', 'taskId', 'valueRef']);
+  expect(Object.keys(payload).sort()).toEqual(['fieldKind', 'observationId', 'protocol', 'scene', 'target', 'taskId', 'valueRef']);
   for (const secret of ['991 Vault Lane', '71 Visible Road', 'Sample City', 'Testville']) {
     expect(requests.join('')).not.toContain(secret);
     expect(await readFile('test-results/server.log', 'utf8')).not.toContain(secret);
@@ -434,13 +434,15 @@ test('@vlm real browser->backend->Qwen->validated fill, mode shown, no raw secre
   await popup.getByRole('button', { name: 'Run private fill' }).click();
   await expect(popup.locator('#planner-mode')).toHaveText('Planner: Qwen VLM (local)', { timeout: 30_000 });
   await expect(popup.getByRole('status')).toHaveText('Filled locally. Task cleared.', { timeout: 90_000 });
+  await expect(popup.locator('#decision')).toHaveText(
+    'Qwen selected the authorized address reference for the shipping-address field using sanitized page context.');
   await expect(popup.getByRole('status')).toHaveAttribute('data-reason', 'success');
   await expect(page.getByLabel('Shipping address', { exact: true })).toHaveValue('991 Vault Lane, Testville 00000');
 
   expect(requests).toHaveLength(1);
   const body = JSON.parse(requests[0]).body as string;
   const payload = JSON.parse(body);
-  expect(Object.keys(payload).sort()).toEqual(['fieldKind', 'observationId', 'protocol', 'target', 'taskId', 'valueRef']);
+  expect(Object.keys(payload).sort()).toEqual(['fieldKind', 'observationId', 'protocol', 'scene', 'target', 'taskId', 'valueRef']);
   expect(body).not.toContain('data:image');            // no screenshot on the wire (protocol-1)
   for (const secret of ['991 Vault Lane', '71 Visible Road', 'Sample City']) {
     expect(body).not.toContain(secret);
@@ -454,4 +456,76 @@ test('@vlm real browser->backend->Qwen->validated fill, mode shown, no raw secre
   await expect(popup.getByRole('status')).toContainText('Blocked', { timeout: 30_000 });
   await expect(popup.getByRole('status')).toHaveAttribute('data-reason', 'planner-action-rejected');
   await expect(page.getByLabel('Shipping address', { exact: true })).toHaveValue('');
+});
+
+
+async function openRealSite(demo: Demo, markup: string) {
+  await demo.context.route('https://shop.example.test/**', route => route.fulfill({
+    contentType: 'text/html', body: `<!doctype html><html><body><h1>Shipping</h1>${markup}</body></html>`,
+  }));
+  await demo.page.goto('https://shop.example.test/checkout');
+  const worker = demo.context.serviceWorkers()[0];
+  const id = new URL(worker.url()).host;
+  const cdp = await demo.context.browser()!.newBrowserCDPSession();
+  const { targetInfos } = await cdp.send('Target.getTargets', { filter: [{ type: 'tab', exclude: false }] });
+  const target = targetInfos.find(t => t.url === demo.page.url());
+  await cdp.send('Extensions.triggerAction', { id, targetId: target!.targetId });
+  await demo.page.bringToFront();
+  await demo.popup.locator('#local-address').fill('42 User Street');
+  demo.requests.length = 0;
+}
+
+test('real second-origin shipping textarea fills user value and sends only sanitized scene', async ({ demo }) => {
+  await openRealSite(demo, '<form onsubmit="window.submitted=true;return false"><label for="street">Shipping address</label><textarea id="street" autocomplete="shipping street-address"></textarea><button>Submit</button></form>');
+  await demo.popup.getByRole('button', { name: 'Run private fill' }).click();
+  await expect(demo.popup.locator('#status')).toHaveAttribute('data-reason', 'success', { timeout: 30000 });
+  await expect(demo.page.locator('#street')).toHaveValue('42 User Street');
+  expect(await demo.page.evaluate(() => (window as typeof window & {submitted?: boolean}).submitted)).toBeUndefined();
+  const wire = demo.requests.join('');
+  expect(wire).not.toContain('42 User Street');
+  expect(wire).not.toContain('shop.example.test');
+  expect(wire).not.toContain('data:image');
+  const plans = demo.requests.map(x => JSON.parse(x)).filter(x => x.url.endsWith('/plan'));
+  expect(plans).toHaveLength(1);
+  const payload = JSON.parse(plans[0].body);
+  expect(payload.protocol).toBe(2);
+  expect(payload.scene.controls).toEqual([{target:payload.target, fieldKind:'shipping-address',state:'empty'}]);
+  expect(payload.scene.pageKind).toBe('form');
+  expect(payload.scene.localVision.pixelsShared).toBe(false);
+});
+
+for (const [name, markup] of [
+  ['ambiguous', '<input autocomplete="shipping street-address"><input autocomplete="shipping street-address">'],
+  ['hidden', '<input style="display:none" autocomplete="shipping street-address">'],
+  ['readonly', '<input readonly autocomplete="shipping street-address">'],
+  ['billing', '<label>Billing address<input autocomplete="billing street-address"></label>'],
+  ['address line one', '<label>Shipping address<input autocomplete="shipping address-line1"></label>'],
+] as const) {
+  test(`real site refuses ${name} fields before planner`, async ({ demo }) => {
+    await openRealSite(demo, markup);
+    await demo.popup.getByRole('button', { name: 'Run private fill' }).click();
+    await expect(demo.popup.locator('#status')).toContainText('Blocked');
+    expect(demo.requests).toHaveLength(0);
+    expect(await demo.page.locator('input').evaluateAll(nodes => nodes.every(node => (node as HTMLInputElement).value === ''))).toBe(true);
+  });
+}
+
+test('real site cannot use synthetic default without a user address', async ({ demo }) => {
+  await openRealSite(demo, '<input autocomplete="shipping street-address">');
+  await demo.popup.locator('#local-address').fill('');
+  await demo.popup.getByRole('button', { name: 'Run private fill' }).click();
+  await expect(demo.popup.locator('#status')).toHaveAttribute('data-reason', 'address-needed');
+  expect(demo.requests).toHaveLength(0);
+});
+
+test('real-site navigation while planner responds invalidates the fill', async ({ demo }) => {
+  await openRealSite(demo, '<input autocomplete="shipping street-address">');
+  await demo.context.route('**/plan', async route => {
+    const response = await route.fetch();
+    await demo.page.goto('https://shop.example.test/elsewhere');
+    await route.fulfill({response}).catch(() => {});
+  });
+  await demo.popup.getByRole('button', { name: 'Run private fill' }).click();
+  await expect(demo.popup.locator('#status')).toContainText('Blocked', {timeout:30000});
+  await expect(demo.page.locator('input')).toHaveValue('');
 });

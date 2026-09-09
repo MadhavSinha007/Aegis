@@ -23,3 +23,5 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #e8edf5; paddi
    mutations and inline style= attributes alike. */
 #preview-image { max-width: 100%; }
 .hidden { display: none; }
+
+#local-address { box-sizing: border-box; width: 100%; padding: 10px; margin-top: 6px; border: 1px solid #8296b2; border-radius: 8px; font: inherit; }

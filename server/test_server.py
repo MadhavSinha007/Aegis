@@ -8,13 +8,9 @@ from jsonschema import Draft7Validator
 from server.main import app
 
 client = TestClient(app)
-REQUEST = {
-    'protocol': 1,
-    'taskId': '11111111-1111-4111-8111-111111111111',
-    'observationId': '22222222-2222-4222-8222-222222222222',
-    'target': '33333333-3333-4333-8333-333333333333',
-    'fieldKind': 'shipping-address', 'valueRef': 'ADDRESS_1',
-}
+from server.scene_test_data import request as scene_request
+
+REQUEST = scene_request()
 SCHEMA = json.loads((Path(__file__).parents[1] / 'shared/protocol.schema.json').read_text())
 
 

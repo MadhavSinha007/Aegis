@@ -7,7 +7,7 @@ import { FIXTURE_URL } from './config';
   const documentId = crypto.randomUUID();
   let version = 0;
   let observation: {
-    taskId: string; observationId: string; target: string; node: HTMLInputElement;
+    taskId: string; observationId: string; target: string; node: HTMLInputElement | HTMLTextAreaElement; href: string;
     version: number; rect: string; expiresAt: number;
   } | undefined;
   const changed = () => { version++; };
@@ -30,12 +30,23 @@ import { FIXTURE_URL } from './config';
   // navigated to -- still exactly one allowed path, just not fragile against how it got
   // typed/bookmarked/pasted. Matches background.ts's normalizeFixtureUrl.
   const normalizedHref = () => location.href.replace(/[?#].*$/, '').replace(/\/$/, '');
-  function getField(): HTMLInputElement {
-    if (normalizedHref() !== FIXTURE_URL) throw new Error('Unsupported page');
-    const nodes = document.querySelectorAll('#shipping-address');
+  function getField(): HTMLInputElement | HTMLTextAreaElement {
+    if (!['http:', 'https:'].includes(location.protocol)) throw new Error('Unsupported page');
+    const fixture = normalizedHref() === FIXTURE_URL;
+    const nodes = [...document.querySelectorAll('input, textarea')].filter((el): el is HTMLInputElement | HTMLTextAreaElement => {
+      if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) return false;
+      if (fixture) return el.id === 'shipping-address';
+      const tokens = el.autocomplete.toLowerCase().trim().split(/\s+/);
+      const explicit = tokens.includes('shipping') && tokens.includes('street-address');
+      const labels = [...(el.labels ?? [])].map(l => l.textContent ?? '').join(' ').trim().toLowerCase();
+      const aria = (el.getAttribute('aria-label') ?? '').trim().toLowerCase();
+      const semantic = /^(shipping|delivery) (street )?address( line 1)?$/.test(labels) || /^(shipping|delivery) (street )?address( line 1)?$/.test(aria);
+      return explicit || (semantic && !tokens.includes('billing') && !tokens.includes('address-line1') && !tokens.includes('address-line2'));
+    });
+    // Count all semantic candidates, even hidden/readonly ones: ambiguity never selects an arbitrary field.
     const node = nodes[0];
-    if (nodes.length !== 1 || !(node instanceof HTMLInputElement) || node.type !== 'text' ||
-        node.disabled || node.readOnly) throw new Error('Invalid field');
+    if (nodes.length !== 1 || !node || (node instanceof HTMLInputElement && node.type !== 'text') ||
+        node.disabled || node.readOnly || node.closest('[inert]')) throw new Error('Invalid field');
     if (node.value !== '') throw new NonEmptyFieldError('Field already has a value');
     const r = node.getBoundingClientRect();
     const style = getComputedStyle(node);
@@ -102,7 +113,7 @@ import { FIXTURE_URL } from './config';
     const saved = observation;
     if (!saved || saved.expiresAt <= Date.now() || saved.taskId !== message.taskId ||
         saved.observationId !== message.observationId || saved.target !== message.target ||
-        saved.node !== node || !node.isConnected || saved.version !== version || saved.rect !== rectKey(node)) {
+        saved.href !== location.href || saved.node !== node || !node.isConnected || saved.version !== version || saved.rect !== rectKey(node)) {
       throw new Error('Stale observation');
     }
     return { node, saved };
@@ -114,8 +125,8 @@ import { FIXTURE_URL } from './config';
         if (observer.takeRecords().length) changed();
         const node = getField();
         observation = { taskId: message.taskId, observationId: message.observationId,
-          target: crypto.randomUUID(), node, version, rect: rectKey(node), expiresAt: Date.now() + 30_000 };
-        respond({ ok: true, target: observation.target, documentId, version, origin: location.origin });
+          target: crypto.randomUUID(), node, href: location.href, version, rect: rectKey(node), expiresAt: Date.now() + 30_000 };
+        respond({ ok: true, target: observation.target, documentId, version, origin: location.origin, pageKind: node.closest('form') ? 'form' : 'unknown' });
       } else if (message.type === 'CHECK') {
         check(message);
         respond({ ok: true, documentId, version, origin: location.origin, target: observation!.target });
@@ -124,7 +135,7 @@ import { FIXTURE_URL } from './config';
         if (typeof message.value !== 'string' || message.value.length > 200) throw new Error('Invalid value');
         // No await between validation and write: node identity cannot change in this JS turn.
         observation = undefined;
-        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+        const setter = Object.getOwnPropertyDescriptor(node instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype, 'value')!.set!;
         setter.call(node, message.value);
         node.dispatchEvent(new Event('input', { bubbles: true }));
         node.dispatchEvent(new Event('change', { bubbles: true }));
