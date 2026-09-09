@@ -152,3 +152,13 @@ def fixture(request: Request):
     return FileResponse(Path(__file__).parents[1] / name,
                         headers={'Cache-Control': 'no-store',
                                  'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; frame-ancestors 'none'"})
+
+
+@app.get('/autofill-demo')
+def autofill_demo():
+    """An empty multi-field form with standard autocomplete tokens, for exercising the
+    extension's Autofill tab over http (no file:// permission needed). Not part of the
+    protocol-2 fixture allowlist -- purely a manual demo target."""
+    return FileResponse(Path(__file__).parents[1] / 'fixtures/autofill-demo.html',
+                        headers={'Cache-Control': 'no-store',
+                                 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; frame-ancestors 'none'"})
