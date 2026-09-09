@@ -64,6 +64,10 @@ cancel.addEventListener('click', () => {
 });
 port.onMessage.addListener(message => {
   if (message.type === 'CAPTURE') {
+    // Task captured: the background now holds the value inside its one-use Task binding, so
+    // the popup no longer keeps the plaintext in a live DOM input (real-site plan: "clear it
+    // after task capture"). CAPTURE is only posted once the background has built the Task.
+    address.value = '';
     const token = generation;
     activePlannerMode = message.plannerMode;
     plannerMode.textContent = PLANNER_LABEL[message.plannerMode] ?? PLANNER_LABEL.unknown;
