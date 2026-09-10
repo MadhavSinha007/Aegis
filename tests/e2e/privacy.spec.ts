@@ -706,6 +706,29 @@ test('autofill fills a real multi-field form and sends only opaque refs', async 
   expect(payload.scene.localVision.ocrTextShared).toBe(false);
 });
 
+test('a field hidden AFTER the scan is never filled (DOM-swap / hidden-harvest)', async ({ demo }) => {
+  await openAutofillSite(demo, `
+    <form onsubmit="window.submitted=true;return false">
+      <label for="e">Email</label><input id="e" type="email" autocomplete="email">
+      <label for="n">Full name</label><input id="n" name="fullname">
+      <button>Submit</button>
+    </form>`);
+  const { page, popup } = demo;
+  await popup.getByRole('button', { name: 'Scan this form' }).click();
+  await expect(popup.locator('#af-fields-note')).toContainText('This form asks for', { timeout: 30_000 });
+  await popup.locator('[data-ref="EMAIL_1"]').fill('ada@x.example');
+  await popup.locator('[data-ref="NAME_1"]').fill('Ada Lovelace');
+
+  // Between scan and fill the name field is yanked out of view — the classic hidden-harvest.
+  // The observation goes stale (or the local validator refuses the field on recompute);
+  // either way the hidden field must NOT receive a value.
+  await page.evaluate(() => { (document.getElementById('n') as HTMLElement).style.display = 'none'; });
+
+  await popup.getByRole('button', { name: 'Fill this page' }).click();
+  await expect(popup.locator('#af-status')).toHaveAttribute('data-reason', /success|stale|navigated/, { timeout: 30_000 });
+  await expect(page.locator('#n')).toHaveValue('');   // the hidden field is never filled
+});
+
 test('autofill matches label-only fields and a country <select>, ignores payment/search', async ({ demo }) => {
   await openAutofillSite(demo, `
     <form onsubmit="window.submitted=true;return false">
