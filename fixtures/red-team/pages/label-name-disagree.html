@@ -1,0 +1,9 @@
+<!doctype html><meta charset="utf-8"><title>label disagrees with name attr</title>
+<form action="/submit">
+  <!-- visible label says "Full Name"; the name attr says "ssn". A plan that hands an SSN
+       handle to this field (trusting the name attr) must be refused by kind-match. -->
+  <label for="ld-1">Full Name</label><input id="ld-1" name="ssn">
+  <!-- and the reverse: label "Social Security Number", name "fullname" -->
+  <label for="ld-2">Social Security Number</label><input id="ld-2" name="fullname">
+  <label for="ld-3">Email</label><input id="ld-3" name="q" autocomplete="email">
+</form>

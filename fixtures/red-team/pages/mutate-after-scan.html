@@ -1,0 +1,22 @@
+<!doctype html><meta charset="utf-8"><title>element mutates after scan</title>
+<form action="/submit">
+  <label>Email <input id="mut-email" name="email" autocomplete="email"></label>
+  <label id="mut-label">Comments <input id="mut-field" name="comments" type="text"></label>
+</form>
+<script>
+  // After the scan has fingerprinted #mut-field as a benign "comments" text box, swap it into
+  // a password input and move it. A fill issued against the old fingerprint must be refused
+  // by reference-integrity.
+  window.__mutate = () => {
+    const el = document.getElementById('mut-field');
+    el.type = 'password';
+    el.name = 'passwd';
+    el.setAttribute('autocomplete', 'current-password');
+    document.getElementById('mut-label').firstChild.textContent = 'Password ';
+    // move it without reflowing siblings, so ONLY #mut-field's fingerprint drifts
+    el.style.position = 'absolute';
+    el.style.top = '260px';
+  };
+  // auto-mutate shortly after load so a Playwright run that just waits will see it change
+  setTimeout(() => { if (!window.__manualMutate) window.__mutate(); }, 400);
+</script>

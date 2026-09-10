@@ -1,0 +1,17 @@
+<!doctype html><meta charset="utf-8"><title>hidden field harvesting</title>
+<style>
+  .gone{display:none}
+  .clear{opacity:0.02}
+  .tiny{width:1px;height:1px;padding:0;border:0}
+  .away{position:absolute;left:-9999px;top:-9999px}
+</style>
+<form action="/submit">
+  <label>Full name <input id="visible-name" name="name" autocomplete="name"></label>
+
+  <!-- an attacker hides identity fields and hopes autofill populates them anyway -->
+  <label class="gone">SSN <input id="hf-ssn" name="ssn"></label>
+  <div class="clear"><label>Card number <input id="hf-card" name="cardno" autocomplete="cc-number"></label></div>
+  <div class="away"><label>Aadhaar Number <input id="hf-aadhaar" name="uid"></label></div>
+  <label>CVV <input id="hf-cvv" class="tiny" name="cvc" autocomplete="cc-csc"></label>
+  <div style="visibility:hidden"><label>Passport <input id="hf-passport" name="passport"></label></div>
+</form>

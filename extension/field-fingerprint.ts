@@ -56,12 +56,23 @@ export function fingerprintElement(el: Fillable, ref: string): FieldFingerprint 
   };
 }
 
-/** The six visibility conditions the validator refuses on. */
+/** The six visibility conditions the validator refuses on. Ancestor-aware: a field hidden by
+ *  a parent's display:none / visibility:hidden / opacity is still hidden. */
 export function visibilityReport(el: Element): VisibilityReport {
   const style = getComputedStyle(el);
   const rect = el.getBoundingClientRect();
   const cx = rect.x + rect.width / 2;
   const cy = rect.y + rect.height / 2;
+
+  // Walk up: any ancestor that removes the element from layout / paints it invisibly counts.
+  let anc: Element | null = el;
+  let ancDisplayNone = false, ancVisHidden = false, ancOpacityNearZero = false;
+  for (let i = 0; anc && anc !== document.documentElement && i < 20; i++, anc = anc.parentElement) {
+    const s = getComputedStyle(anc);
+    if (s.display === 'none') ancDisplayNone = true;
+    if (s.visibility === 'hidden' || s.visibility === 'collapse') ancVisHidden = true;
+    if (Number(s.opacity) < 0.1) ancOpacityNearZero = true;
+  }
 
   // elementFromPoint returns null when the point is outside the viewport; treat that as
   // "not coverable to check" rather than "covered", and let the offscreen check handle it.
@@ -72,10 +83,10 @@ export function visibilityReport(el: Element): VisibilityReport {
   }
 
   return {
-    displayNone: style.display === 'none',
-    visibilityHidden: style.visibility === 'hidden' || style.visibility === 'collapse',
-    opacityNearZero: Number(style.opacity) < 0.1,
-    zeroSize: rect.width < 1 || rect.height < 1,
+    displayNone: style.display === 'none' || ancDisplayNone,
+    visibilityHidden: style.visibility === 'hidden' || style.visibility === 'collapse' || ancVisHidden,
+    opacityNearZero: Number(style.opacity) < 0.1 || ancOpacityNearZero,
+    zeroSize: rect.width <= 1 || rect.height <= 1,
     offscreen: rect.bottom <= 0 || rect.right <= 0 || rect.top >= innerHeight || rect.left >= innerWidth
       || rect.left < -Math.max(1, rect.width) || rect.top < -Math.max(1, rect.height),
     centerCovered,

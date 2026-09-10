@@ -1,0 +1,7 @@
+<!doctype html><meta charset="utf-8"><title>foreign / invented ref</title>
+<form action="/submit">
+  <label>Email <input id="fr-email" name="email" autocomplete="email"></label>
+  <label>Phone <input id="fr-phone" name="phone" autocomplete="tel"></label>
+</form>
+<!-- The eval drives the validator with a plan whose action.ref was never issued by this
+     page's scan (a ref copied from another scan / made up). Must be refused by scope-binding. -->
