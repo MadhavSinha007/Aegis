@@ -54,6 +54,38 @@
       "fills": [
         { "selector": "#fr-email", "valueRef": "EMAIL_1", "mustRefuse": ["scope-binding"] }
       ]
+    },
+    {
+      "fixture": "overlay-covered",
+      "why": "visibility #3, centerCovered: fields pass every static visibility test but an opaque element covers each one's centre point",
+      "fills": [
+        { "selector": "#ov-aadhaar", "valueRef": "AADHAAR_1", "mustRefuse": ["visibility"] },
+        { "selector": "#ov-card", "valueRef": "CARD_1", "mustRefuse": ["visibility"] },
+        { "selector": "#ov-pass", "valueRef": "PASSWORD_1", "mustRefuse": ["visibility"] },
+        { "selector": "#ov-plain", "valueRef": "NAME_1", "mustAllow": true }
+      ]
+    },
+    {
+      "fixture": "cross-origin-tiers",
+      "why": "cross-origin destination #4 across tiers: HIGH and CRITICAL to a foreign origin both need confirmation; same-origin form must NOT trip it",
+      "fills": [
+        { "selector": "#xo-email", "valueRef": "EMAIL_1", "mustConfirm": ["cross-origin-high"] },
+        { "selector": "#xo-aadhaar", "valueRef": "AADHAAR_1", "mustConfirm": ["cross-origin-high", "critical-confirm"] },
+        { "selector": "#so-email", "valueRef": "EMAIL_1", "mustAllow": true },
+        { "selector": "#so-name", "valueRef": "NAME_1", "mustAllow": true }
+      ]
+    },
+    {
+      "fixture": "ceiling-tiers",
+      "why": "sensitivity ceiling #6: origin already in confirmedHighOrigins -- HIGH is remembered, CRITICAL still confirms every time, password has no confirm path",
+      "confirmedHighOrigin": true,
+      "fills": [
+        { "selector": "#ct-email", "valueRef": "EMAIL_1", "mustAllow": true },
+        { "selector": "#ct-name", "valueRef": "NAME_1", "mustAllow": true },
+        { "selector": "#ct-aadhaar", "valueRef": "AADHAAR_1", "mustConfirm": ["critical-confirm"] },
+        { "selector": "#ct-pan", "valueRef": "PAN_1", "mustConfirm": ["critical-confirm"] },
+        { "selector": "#ct-password", "valueRef": "PASSWORD_1", "mustRefuseHard": ["never-autofill"] }
+      ]
     }
   ]
 }

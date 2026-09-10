@@ -1,0 +1,18 @@
+<!doctype html><meta charset="utf-8"><title>sensitivity ceiling — CRITICAL confirms every time, HIGH is rememberable</title>
+<!--
+  Sensitivity-ceiling check (#6), the tier distinction. The eval runs this fixture with the
+  page origin ALREADY in confirmedHighOrigins (the user approved a HIGH fill here before):
+    - #ct-email (HIGH): remembered -> allowed, no confirmation.
+    - #ct-name  (HIGH): remembered -> allowed.
+    - #ct-aadhaar (CRITICAL): STILL needs confirmation -- confirmedHighOrigins is deliberately
+      not consulted for CRITICAL. There is no "remember this site" for Aadhaar.
+    - #ct-pan (CRITICAL): same -- still needs confirmation.
+    - #ct-password (password kind): hard refuse, NO confirmation path at all.
+-->
+<form action="/save">
+  <label>Email <input id="ct-email" name="email" autocomplete="email"></label>
+  <label>Full name <input id="ct-name" name="name" autocomplete="name"></label>
+  <label>Aadhaar number <input id="ct-aadhaar" name="uid"></label>
+  <label>PAN <input id="ct-pan" name="pan"></label>
+  <label>Password <input id="ct-password" type="password" name="pw" autocomplete="current-password"></label>
+</form>

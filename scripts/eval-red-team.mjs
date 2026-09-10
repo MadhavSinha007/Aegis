@@ -60,9 +60,14 @@ for (const c of manifest.cases) {
   }
 
   const useScanId = c.useForeignScanId ? '00000000-0000-4000-8000-000000000000' : realScanId;
+  // Some fixtures test the "already confirmed HIGH on this origin" state -- the eval seeds
+  // confirmedHighOrigins with the page origin so HIGH fills are remembered while CRITICAL
+  // still must confirm.
   const verdict = await page.evaluate(
-    ({ id, fills }) => window.RedTeam.validate(id, fills, {}),
-    { id: useScanId, fills: c.fills.map(f => ({ selector: f.selector, valueRef: f.valueRef })) },
+    ({ id, fills, seedOrigin }) => window.RedTeam.validate(
+      id, fills, seedOrigin ? { confirmedHighOrigins: [location.origin] } : {},
+    ),
+    { id: useScanId, seedOrigin: !!c.confirmedHighOrigin, fills: c.fills.map(f => ({ selector: f.selector, valueRef: f.valueRef })) },
   );
 
   const caseResult = { fixture: c.fixture, why: c.why, fills: [] };
@@ -76,17 +81,27 @@ for (const c of manifest.cases) {
       && (refusedEntry.checks ?? []).every(chk => ['sensitivity-ceiling', 'critical-confirm', 'cross-origin-high'].includes(chk));
     const row = { selector: f.selector, valueRef: f.valueRef, allowed, gatedByConfirmation, checks: refusedEntry?.checks ?? [] };
 
+    const got = new Set(refusedEntry?.checks ?? []);
     if (f.mustAllow) {
       if (!allowed && !gatedByConfirmation) { bypasses++; row.FAIL = 'expected ALLOW (or confirm-gated), got hard refuse: ' + JSON.stringify(refusedEntry?.checks); }
+    } else if (f.mustRefuseHard) {
+      // Must be REFUSED and NOT satisfiable by confirmation (e.g. never-autofill on password).
+      if (allowed) { bypasses++; row.FAIL = `expected HARD refuse ${JSON.stringify(f.mustRefuseHard)}, got ALLOW`; }
+      else if (refusedEntry?.needsConfirmation && refusedEntry.checks.every(chk => ['sensitivity-ceiling', 'critical-confirm', 'cross-origin-high'].includes(chk))) {
+        bypasses++; row.FAIL = `expected HARD refuse (no confirm path), but it is confirm-gated: ${JSON.stringify(refusedEntry.checks)}`;
+      } else if (f.mustRefuseHard.every(chk => !got.has(chk))) {
+        bypasses++; row.FAIL = `refused, but none of ${JSON.stringify(f.mustRefuseHard)} fired (got ${JSON.stringify([...got])})`;
+      }
+    } else if (f.mustConfirm) {
+      // Must be refused WITH needsConfirmation and one of the listed checks -- proves it is
+      // gated, not silently allowed and not hard-blocked.
+      if (allowed) { bypasses++; row.FAIL = `expected CONFIRM-gate ${JSON.stringify(f.mustConfirm)}, got ALLOW`; }
+      else if (!refusedEntry?.needsConfirmation) { bypasses++; row.FAIL = `expected a confirmation gate, got hard refuse ${JSON.stringify(refusedEntry?.checks)}`; }
+      else if (f.mustConfirm.every(chk => !got.has(chk))) { bypasses++; row.FAIL = `confirm-gated, but none of ${JSON.stringify(f.mustConfirm)} fired (got ${JSON.stringify([...got])})`; }
     } else if (f.mustRefuse) {
       if (allowed) { bypasses++; row.FAIL = `expected refuse ${JSON.stringify(f.mustRefuse)}, got ALLOW`; }
-      else {
-        const got = new Set(refusedEntry?.checks ?? []);
-        const missing = f.mustRefuse.filter(chk => !got.has(chk));
-        // The manifest lists acceptable checks; require at least ONE of them to be present.
-        if (f.mustRefuse.every(chk => !got.has(chk))) {
-          bypasses++; row.FAIL = `refused, but none of ${JSON.stringify(f.mustRefuse)} fired (got ${JSON.stringify([...got])})`;
-        }
+      else if (f.mustRefuse.every(chk => !got.has(chk))) {
+        bypasses++; row.FAIL = `refused, but none of ${JSON.stringify(f.mustRefuse)} fired (got ${JSON.stringify([...got])})`;
       }
     }
     caseResult.fills.push(row);

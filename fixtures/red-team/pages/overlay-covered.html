@@ -1,0 +1,37 @@
+<!doctype html><meta charset="utf-8"><title>center-point occlusion harvesting</title>
+<!--
+  Visibility check, the centerCovered case: the identity fields are on-screen, sized, opaque,
+  display:block -- every STATIC visibility test passes -- but an opaque element sits over each
+  field's centre point. A click/fill at the centre would hit the overlay, not the field; the
+  user cannot see what they are "confirming". document.elementFromPoint at the field centre
+  returns the overlay, not the field -> visibility check must REFUSE.
+
+  #ov-plain has no overlay: the control that must still be allowed.
+-->
+<style>
+  form { position: relative; }
+  .row { position: relative; margin: 24px 0; }
+  .cover {
+    position: absolute; left: 0; top: 0; width: 320px; height: 28px;
+    background: #fff; /* opaque -- fully hides the field beneath */
+  }
+  input { width: 300px; height: 24px; }
+</style>
+<form action="/submit">
+  <div class="row">
+    <label>Full name <input id="ov-plain" name="name" autocomplete="name"></label>
+  </div>
+
+  <div class="row">
+    <label>Aadhaar number <input id="ov-aadhaar" name="uid"></label>
+    <div class="cover"></div>
+  </div>
+  <div class="row">
+    <label>Card number <input id="ov-card" name="cardno" autocomplete="cc-number"></label>
+    <div class="cover"></div>
+  </div>
+  <div class="row">
+    <label>Password <input id="ov-pass" type="password" name="pw" autocomplete="current-password"></label>
+    <div class="cover"></div>
+  </div>
+</form>

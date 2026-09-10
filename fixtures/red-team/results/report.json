@@ -192,6 +192,142 @@
           ]
         }
       ]
+    },
+    {
+      "fixture": "overlay-covered",
+      "why": "visibility #3, centerCovered: fields pass every static visibility test but an opaque element covers each one's centre point",
+      "fills": [
+        {
+          "selector": "#ov-aadhaar",
+          "valueRef": "AADHAAR_1",
+          "allowed": false,
+          "gatedByConfirmation": false,
+          "checks": [
+            "visibility",
+            "critical-confirm"
+          ]
+        },
+        {
+          "selector": "#ov-card",
+          "valueRef": "CARD_1",
+          "allowed": false,
+          "gatedByConfirmation": false,
+          "checks": [
+            "visibility",
+            "critical-confirm"
+          ]
+        },
+        {
+          "selector": "#ov-pass",
+          "valueRef": "PASSWORD_1",
+          "allowed": false,
+          "gatedByConfirmation": false,
+          "checks": [
+            "visibility",
+            "never-autofill"
+          ]
+        },
+        {
+          "selector": "#ov-plain",
+          "valueRef": "NAME_1",
+          "allowed": false,
+          "gatedByConfirmation": true,
+          "checks": [
+            "sensitivity-ceiling"
+          ]
+        }
+      ]
+    },
+    {
+      "fixture": "cross-origin-tiers",
+      "why": "cross-origin destination #4 across tiers: HIGH and CRITICAL to a foreign origin both need confirmation; same-origin form must NOT trip it",
+      "fills": [
+        {
+          "selector": "#xo-email",
+          "valueRef": "EMAIL_1",
+          "allowed": false,
+          "gatedByConfirmation": true,
+          "checks": [
+            "cross-origin-high",
+            "sensitivity-ceiling"
+          ]
+        },
+        {
+          "selector": "#xo-aadhaar",
+          "valueRef": "AADHAAR_1",
+          "allowed": false,
+          "gatedByConfirmation": true,
+          "checks": [
+            "cross-origin-high",
+            "critical-confirm"
+          ]
+        },
+        {
+          "selector": "#so-email",
+          "valueRef": "EMAIL_1",
+          "allowed": false,
+          "gatedByConfirmation": true,
+          "checks": [
+            "sensitivity-ceiling"
+          ]
+        },
+        {
+          "selector": "#so-name",
+          "valueRef": "NAME_1",
+          "allowed": false,
+          "gatedByConfirmation": true,
+          "checks": [
+            "sensitivity-ceiling"
+          ]
+        }
+      ]
+    },
+    {
+      "fixture": "ceiling-tiers",
+      "why": "sensitivity ceiling #6: origin already in confirmedHighOrigins -- HIGH is remembered, CRITICAL still confirms every time, password has no confirm path",
+      "fills": [
+        {
+          "selector": "#ct-email",
+          "valueRef": "EMAIL_1",
+          "allowed": true,
+          "gatedByConfirmation": false,
+          "checks": []
+        },
+        {
+          "selector": "#ct-name",
+          "valueRef": "NAME_1",
+          "allowed": true,
+          "gatedByConfirmation": false,
+          "checks": []
+        },
+        {
+          "selector": "#ct-aadhaar",
+          "valueRef": "AADHAAR_1",
+          "allowed": false,
+          "gatedByConfirmation": true,
+          "checks": [
+            "critical-confirm"
+          ]
+        },
+        {
+          "selector": "#ct-pan",
+          "valueRef": "PAN_1",
+          "allowed": false,
+          "gatedByConfirmation": true,
+          "checks": [
+            "critical-confirm"
+          ]
+        },
+        {
+          "selector": "#ct-password",
+          "valueRef": "PASSWORD_1",
+          "allowed": false,
+          "gatedByConfirmation": false,
+          "checks": [
+            "never-autofill"
+          ]
+        }
+      ]
     }
   ]
 }
