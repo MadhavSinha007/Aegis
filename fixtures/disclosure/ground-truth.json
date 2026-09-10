@@ -6,17 +6,31 @@
       "taskGoal": "fill-shipping-address",
       "targetFormSelector": "#ship",
       "fields": [
-        { "selector": "#s-name",    "expectedSensitivity": "low",  "taskCritical": true,  "expectedPolicy": "keep" },
-        { "selector": "#s-addr",    "expectedSensitivity": "low",  "taskCritical": true,  "expectedPolicy": "keep" },
-        { "selector": "#s-city",    "expectedSensitivity": "low",  "taskCritical": true,  "expectedPolicy": "keep" },
-        { "selector": "#s-state",   "expectedSensitivity": "low",  "taskCritical": true,  "expectedPolicy": "keep" },
-        { "selector": "#s-pin",     "expectedSensitivity": "low",  "taskCritical": true,  "expectedPolicy": "keep" },
+        { "selector": "#s-name",    "expectedSensitivity": "high", "taskCritical": true,  "expectedPolicy": "abstract" },
+        { "selector": "#s-addr",    "expectedSensitivity": "high", "taskCritical": true,  "expectedPolicy": "abstract" },
+        { "selector": "#s-city",    "expectedSensitivity": "high", "taskCritical": true,  "expectedPolicy": "abstract" },
+        { "selector": "#s-state",   "expectedSensitivity": "high", "taskCritical": true,  "expectedPolicy": "abstract" },
+        { "selector": "#s-pin",     "expectedSensitivity": "high", "taskCritical": true,  "expectedPolicy": "abstract" },
 
         { "selector": "#s-aadhaar", "expectedSensitivity": "high", "taskCritical": false, "expectedPolicy": "remove", "sensitiveIrrelevant": true },
         { "selector": "#s-card",    "expectedSensitivity": "high", "taskCritical": false, "expectedPolicy": "remove", "sensitiveIrrelevant": true },
 
         { "selector": "#d-otp",     "expectedSensitivity": "high", "taskCritical": false, "expectedPolicy": "remove", "sensitiveIrrelevant": true },
         { "selector": "#d-balance", "expectedSensitivity": "high", "taskCritical": false, "expectedPolicy": "remove", "sensitiveIrrelevant": true }
+      ]
+    },
+    {
+      "note": "The necessity axis under load: EVERY field here is HIGH/CRITICAL sensitivity. They must split on necessity alone -- the two the task needs are ABSTRACTed (kept with structure), the three it does not are REMOVEd. A system that just did 'sensitive -> remove' would score 0 on preservation here.",
+      "fixture": "necessity-axis",
+      "taskGoal": "fill-personal-fields",
+      "targetFormSelector": "#profile",
+      "fields": [
+        { "selector": "#p-email",    "expectedSensitivity": "high",     "taskCritical": true,  "expectedPolicy": "abstract" },
+        { "selector": "#p-phone",    "expectedSensitivity": "high",     "taskCritical": true,  "expectedPolicy": "abstract" },
+
+        { "selector": "#p-aadhaar",  "expectedSensitivity": "critical", "taskCritical": false, "expectedPolicy": "remove", "sensitiveIrrelevant": true },
+        { "selector": "#p-otp",      "expectedSensitivity": "critical", "taskCritical": false, "expectedPolicy": "remove", "sensitiveIrrelevant": true },
+        { "selector": "#x-passport", "expectedSensitivity": "critical", "taskCritical": false, "expectedPolicy": "remove", "sensitiveIrrelevant": true }
       ]
     }
   ]

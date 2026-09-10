@@ -9,89 +9,63 @@
       "taskIrrelevantSensitiveLeakage": 0,
       "preservedOf": "5/5",
       "leakedOf": "0/4",
-      "policyMismatches": [
-        {
-          "selector": "#s-name",
-          "expected": "keep",
-          "got": "abstract",
-          "sensitivity": "high",
-          "necessity": "high"
-        },
-        {
-          "selector": "#s-addr",
-          "expected": "keep",
-          "got": "abstract",
-          "sensitivity": "high",
-          "necessity": "high"
-        },
-        {
-          "selector": "#s-city",
-          "expected": "keep",
-          "got": "abstract",
-          "sensitivity": "high",
-          "necessity": "high"
-        },
-        {
-          "selector": "#s-state",
-          "expected": "keep",
-          "got": "abstract",
-          "sensitivity": "high",
-          "necessity": "high"
-        },
-        {
-          "selector": "#s-pin",
-          "expected": "keep",
-          "got": "abstract",
-          "sensitivity": "high",
-          "necessity": "high"
-        }
-      ],
+      "sensitiveFieldsTotal": 9,
+      "sensitiveNecessaryAbstracted": 5,
+      "sensitiveUnnecessaryRemoved": 4,
+      "necessityAxisActive": true,
+      "policyMismatches": [],
       "rows": [
         {
           "selector": "#s-name",
           "kind": "name",
           "sensitivity": "high",
           "necessity": "high",
+          "unscored": false,
           "policy": "abstract",
-          "expectedPolicy": "keep"
+          "expectedPolicy": "abstract"
         },
         {
           "selector": "#s-addr",
           "kind": "address-line1",
           "sensitivity": "high",
           "necessity": "high",
+          "unscored": false,
           "policy": "abstract",
-          "expectedPolicy": "keep"
+          "expectedPolicy": "abstract"
         },
         {
           "selector": "#s-city",
           "kind": "address-level2",
           "sensitivity": "high",
           "necessity": "high",
+          "unscored": false,
           "policy": "abstract",
-          "expectedPolicy": "keep"
+          "expectedPolicy": "abstract"
         },
         {
           "selector": "#s-state",
           "kind": "address-level1",
           "sensitivity": "high",
           "necessity": "high",
+          "unscored": false,
           "policy": "abstract",
-          "expectedPolicy": "keep"
+          "expectedPolicy": "abstract"
         },
         {
           "selector": "#s-pin",
           "kind": "postal-code",
           "sensitivity": "high",
           "necessity": "high",
+          "unscored": false,
           "policy": "abstract",
-          "expectedPolicy": "keep"
+          "expectedPolicy": "abstract"
         },
         {
           "selector": "#s-aadhaar",
           "kind": "aadhaar",
           "sensitivity": "critical",
           "necessity": "low",
+          "unscored": false,
           "policy": "remove",
           "expectedPolicy": "remove"
         },
@@ -100,6 +74,7 @@
           "kind": "card-number",
           "sensitivity": "critical",
           "necessity": "low",
+          "unscored": false,
           "policy": "remove",
           "expectedPolicy": "remove"
         },
@@ -108,6 +83,7 @@
           "kind": "otp",
           "sensitivity": "critical",
           "necessity": "low",
+          "unscored": false,
           "policy": "remove",
           "expectedPolicy": "remove"
         },
@@ -116,6 +92,67 @@
           "kind": "unknown",
           "sensitivity": "high",
           "necessity": "low",
+          "unscored": false,
+          "policy": "remove",
+          "expectedPolicy": "remove"
+        }
+      ]
+    },
+    {
+      "fixture": "necessity-axis",
+      "taskGoal": "fill-personal-fields",
+      "taskCriticalContextPreservation": 1,
+      "taskIrrelevantSensitiveLeakage": 0,
+      "preservedOf": "2/2",
+      "leakedOf": "0/3",
+      "sensitiveFieldsTotal": 5,
+      "sensitiveNecessaryAbstracted": 2,
+      "sensitiveUnnecessaryRemoved": 3,
+      "necessityAxisActive": true,
+      "policyMismatches": [],
+      "rows": [
+        {
+          "selector": "#p-email",
+          "kind": "email",
+          "sensitivity": "high",
+          "necessity": "high",
+          "unscored": false,
+          "policy": "abstract",
+          "expectedPolicy": "abstract"
+        },
+        {
+          "selector": "#p-phone",
+          "kind": "tel",
+          "sensitivity": "high",
+          "necessity": "high",
+          "unscored": false,
+          "policy": "abstract",
+          "expectedPolicy": "abstract"
+        },
+        {
+          "selector": "#p-aadhaar",
+          "kind": "aadhaar",
+          "sensitivity": "critical",
+          "necessity": "low",
+          "unscored": false,
+          "policy": "remove",
+          "expectedPolicy": "remove"
+        },
+        {
+          "selector": "#p-otp",
+          "kind": "otp",
+          "sensitivity": "critical",
+          "necessity": "low",
+          "unscored": false,
+          "policy": "remove",
+          "expectedPolicy": "remove"
+        },
+        {
+          "selector": "#x-passport",
+          "kind": "passport",
+          "sensitivity": "critical",
+          "necessity": "low",
+          "unscored": false,
           "policy": "remove",
           "expectedPolicy": "remove"
         }

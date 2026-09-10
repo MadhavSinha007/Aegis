@@ -35,7 +35,7 @@ interface PanelAudit {
   faceRegionCount?: number; faceDetection?: 'ok' | 'unavailable';
   fieldReasoning?: Array<{
     ref: string; kind: string; sensitivity: string;
-    necessity?: string; necessityScore?: number; disclosure?: string; why?: string;
+    necessity?: string; necessityScore?: number; unscored?: boolean; disclosure?: string; why?: string;
     contributors: Array<{ signal: string; level: string; why: string }>;
   }>;
 }
@@ -56,7 +56,7 @@ function renderPlannerInputPanel(
     return;
   }
   const kinds = [...(audit?.piiTypes ?? []), ...(audit?.secretTypes ?? [])];
-  const removed = audit?.fieldReasoning?.filter(f => f.disclosure === 'remove').length ?? 0;
+  const removedCount = audit?.fieldReasoning?.filter(f => f.disclosure === 'remove').length ?? 0;
   const faces = audit?.faceRegionCount ?? 0;
   const textRegions = Math.max(0, (audit?.redactionCount ?? 0) - faces);
   // Face regions are their own labelled category -- reported alongside, never inside, the
@@ -66,23 +66,31 @@ function renderPlannerInputPanel(
     : faces > 0 ? `, ${faces} face region(s) redacted` : '';
   plannerInputStatus.textContent =
     `Sanitized locally: ${context.fields.length} field(s) kept/abstracted` +
-    (removed ? `, ${removed} removed` : '') +
+    (removedCount ? `, ${removedCount} removed — not sent` : '') +
     `, ${textRegions} PII text region(s) redacted${faceNote}` +
     (kinds.length ? ` [${kinds.slice(0, 6).join(', ')}]` : '') + ` · ${audit?.analyzerMs ?? 0} ms.`;
   // The literal context, plus the two-axis disclosure reasoning per field -- BOTH scores
   // (sensitivity + necessity) and the Keep/Abstract/Remove decision. Audit only, never on
-  // the wire. Includes REMOVEd fields (absent from the payload) so the tradeoff is visible.
-  const reasoning = audit?.fieldReasoning?.length
+  // the wire. The KEPT/ABSTRACTED fields and the REMOVED fields are shown in SEPARATE
+  // lists, so a viewer sees the literal diff between "what's on the page" and "what the
+  // planner received" -- the removed list is the part that never left the device.
+  const fr = audit?.fieldReasoning ?? [];
+  const line = (f: NonNullable<PanelAudit['fieldReasoning']>[number]) => {
+    const sens = (f.unscored ? 'UNSCORED' : f.sensitivity.toUpperCase());
+    const nec = f.necessity ? `${f.necessity.toUpperCase()} (${(f.necessityScore ?? 0).toFixed(2)})` : '?';
+    const pol = (f.disclosure ?? '?').toUpperCase();
+    const head = `  ${f.ref.slice(0, 8)}  ${f.kind}  sensitivity=${sens}  necessity=${nec}  -> ${pol}`;
+    const why = f.why ? `\n      ${f.why}` : '';
+    const sig = f.contributors.map(c => `\n      ${c.signal}: ${c.level}  ${c.why}`).join('');
+    return head + why + sig;
+  };
+  const kept = fr.filter(f => f.disclosure !== 'remove');
+  const removed = fr.filter(f => f.disclosure === 'remove');
+  const reasoning = fr.length
     ? '\n\n// disclosure policy (audit only, not sent) — Contextual Integrity / MINIM:\n' +
-      audit.fieldReasoning.map(fr => {
-        const sens = fr.sensitivity.toUpperCase();
-        const nec = fr.necessity ? `${fr.necessity.toUpperCase()} (${(fr.necessityScore ?? 0).toFixed(2)})` : '?';
-        const pol = (fr.disclosure ?? '?').toUpperCase();
-        const head = `${fr.ref.slice(0, 8)}  ${fr.kind}  sensitivity=${sens}  necessity=${nec}  -> ${pol}`;
-        const why = fr.why ? `\n    ${fr.why}` : '';
-        const sig = fr.contributors.map(c => `\n    ${c.signal}: ${c.level}  ${c.why}`).join('');
-        return head + why + sig;
-      }).join('\n')
+      `// sent to the planner (${kept.length}):\n` + (kept.map(line).join('\n') || '  —') +
+      `\n\n// removed — NOT sent (${removed.length}); sensitive + not needed for this task:\n` +
+      (removed.map(line).join('\n') || '  —')
     : '';
   plannerInputContext.textContent = JSON.stringify(context, null, 2) + reasoning;
   if (redactedScreenshot) {

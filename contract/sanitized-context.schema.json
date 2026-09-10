@@ -8,8 +8,8 @@
   "required": ["schema_version", "page_id", "origin_class", "fields", "constraints"],
   "properties": {
     "schema_version": {
-      "description": "Contract version. Bump on any breaking change. 1.1.0 added the disclosure policy (disclosure_policy, necessity, necessity_score). 1.2.0 adds a CRITICAL sensitivity tier above HIGH.",
-      "const": "1.2.0"
+      "description": "Contract version. Bump on any breaking change. 1.1.0 added the disclosure policy (disclosure_policy, necessity, necessity_score). 1.2.0 adds a CRITICAL sensitivity tier above HIGH. 1.2.1 adds the per-field `unscored` flag -- true when `sensitivity` HIGH is only the fail-safe floor (kind unresolved, no evidence), so a planner can tell a floored guess from an evidence-backed verdict.",
+      "const": "1.2.1"
     },
     "page_id": {
       "description": "Opaque per-scan identifier. A fresh random UUID for each scan; never a URL, never a hash of a URL, never reused across scans.",
@@ -27,7 +27,7 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["ref", "kind", "sensitivity", "has_local_value", "confidence", "resolution_source", "necessity", "necessity_score", "disclosure_policy"],
+        "required": ["ref", "kind", "sensitivity", "has_local_value", "confidence", "resolution_source", "necessity", "necessity_score", "disclosure_policy", "unscored"],
         "properties": {
           "ref": {
             "description": "Opaque handle for this field, stable only within this scan. Not a selector, not a DOM id.",
@@ -73,6 +73,10 @@
           "disclosure_policy": {
             "description": "The Keep/Abstract decision for this present element. `keep`: pass structure + opaque ref through (sensitivity NONE/LOW). `abstract`: structural role only, value stripped (HIGH + necessary). REMOVE is not a value here -- a removed element is simply absent from `fields`.",
             "enum": ["keep", "abstract"]
+          },
+          "unscored": {
+            "description": "True when this field's `sensitivity` HIGH is ONLY the fail-safe floor (the resolution cascade could not identify the kind and no content evidence backed it), NOT an evidence-backed verdict. A floored guess: treated exactly like HIGH for disclosure, but flagged so a planner does not over-trust it. False for every field whose sensitivity has real evidence behind it.",
+            "type": "boolean"
           }
         }
       }

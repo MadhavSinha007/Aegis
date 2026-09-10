@@ -17,9 +17,15 @@ function inViewport(el) {
   return r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth;
 }
 
-export function evaluate(taskGoal, targetFormSelector, selectors) {
+const AUTOFILL_GOALS = new Set(['fill-shipping-address', 'fill-personal-fields']);
+
+export function evaluate(taskGoal, targetFormSelector, fields) {
   const targetForm = targetFormSelector ? document.querySelector(targetFormSelector) : null;
-  return selectors.map(sel => {
+  // `fields` is [{selector, hasLocalValue?}] -- hasLocalValue defaults true (the common case:
+  // the extension holds a value for the kinds it is filling).
+  return fields.map(f => {
+    const sel = typeof f === 'string' ? f : f.selector;
+    const hasLocalValue = typeof f === 'string' ? true : f.hasLocalValue !== false;
     const el = document.querySelector(sel);
     if (!el) return { selector: sel, error: 'not found' };
     const resolved = resolveAccessibleName(el);
@@ -40,14 +46,16 @@ export function evaluate(taskGoal, targetFormSelector, selectors) {
       inTargetForm,
       inViewport: inViewport(el),
       kindservesTaskGoal: (KINDS_FOR_GOAL[taskGoal] ?? new Set()).has(kindRes.kind),
+      hasLocalValueForKind: AUTOFILL_GOALS.has(taskGoal) ? hasLocalValue : undefined,
     });
-    const disc = decideDisclosure(decision.level, nec.level);
+    const disc = decideDisclosure(decision.level, nec.level, decision.unscored === true);
     return {
       selector: sel,
       kind: kindRes.kind,
       sensitivity: decision.level,
       necessity: nec.level,
       necessityScore: nec.score,
+      unscored: disc.unscored,
       policy: disc.policy,
       inTargetForm,
     };

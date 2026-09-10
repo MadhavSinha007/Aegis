@@ -28,6 +28,32 @@ describe('scoreNecessity — deterministic, rule-based', () => {
     expect(scoreNecessity(nsig({ inViewport: false })).level).toBe('low');
   });
 
+  it('autofill: a GOAL kind we hold a value for => HIGH (its kind serves the goal AND we can fill it)', () => {
+    const r = scoreNecessity(nsig({ kindservesTaskGoal: true, hasLocalValueForKind: true }));
+    expect(r.level).toBe('high');
+    expect(r.why).toMatch(/value to fill it/);
+  });
+
+  it('autofill: a stored value does NOT rescue a kind the goal does not need (Aadhaar in a shipping form)', () => {
+    // hasLocalValueForKind is a refinement, never an escape hatch.
+    expect(scoreNecessity(nsig({ kindservesTaskGoal: false, hasLocalValueForKind: true })).level).toBe('low');
+  });
+
+  it('autofill: a GOAL kind we have NO value for => LOW (relevant in principle, nothing to disclose)', () => {
+    const r = scoreNecessity(nsig({ kindservesTaskGoal: true, hasLocalValueForKind: false }));
+    expect(r.level).toBe('low');
+    expect(r.why).toMatch(/no value to fill/);
+  });
+
+  it('a stored value does not rescue a field that is outside the target form', () => {
+    expect(scoreNecessity(nsig({ inTargetForm: false, kindservesTaskGoal: true, hasLocalValueForKind: true })).level).toBe('low');
+  });
+
+  it('non-autofill goals ignore hasLocalValueForKind entirely (undefined) — goal kind alone drives it', () => {
+    expect(scoreNecessity(nsig({ kindservesTaskGoal: true })).level).toBe('high');
+    expect(scoreNecessity(nsig({ kindservesTaskGoal: false })).level).toBe('low');
+  });
+
   it('every result carries a why', () => {
     for (const s of [nsig({}), nsig({ kindservesTaskGoal: false }), nsig({ inTargetForm: false }), nsig({ inViewport: false })]) {
       expect(scoreNecessity(s).why.length).toBeGreaterThan(0);
@@ -70,6 +96,36 @@ describe('decideDisclosure — the MINIM combine', () => {
     for (const [s, n] of [['none', 'high'], ['low', 'low'], ['high', 'high'], ['high', 'low']] as const) {
       expect(decideDisclosure(s, n).why.length).toBeGreaterThan(0);
     }
+  });
+
+  describe('unscored fields follow the HIGH branch but carry the flag through', () => {
+    it('unscored + necessary => ABSTRACT, unscored:true', () => {
+      const d = decideDisclosure('high', 'high', true);
+      expect(d.policy).toBe('abstract');
+      expect(d.unscored).toBe(true);
+    });
+
+    it('unscored + not necessary => REMOVE, unscored:true', () => {
+      const d = decideDisclosure('high', 'low', true);
+      expect(d.policy).toBe('remove');
+      expect(d.unscored).toBe(true);
+    });
+
+    it('an unscored field is NEVER kept, even when its raw sensitivity reads NONE/LOW', () => {
+      // The floor means the classifier could not decide; treat like HIGH regardless of the
+      // nominal tier it carried.
+      expect(decideDisclosure('none', 'high', true).policy).toBe('abstract');
+      expect(decideDisclosure('low', 'low', true).policy).toBe('remove');
+    });
+
+    it('an evidence-backed field carries unscored:false', () => {
+      expect(decideDisclosure('high', 'high', false).unscored).toBe(false);
+      expect(decideDisclosure('low', 'high').unscored).toBe(false);
+    });
+
+    it('its why names it UNSCORED, not HIGH', () => {
+      expect(decideDisclosure('high', 'high', true).why).toMatch(/UNSCORED/);
+    });
   });
 });
 

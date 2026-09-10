@@ -26,7 +26,8 @@ import {
 } from './disclosure-policy';
 
 export type PlannerBlockReason =
-  | 'analyzer-unreachable' | 'analyzer-timeout' | 'analyzer-empty' | 'analyzer-malformed' | 'redaction-failed';
+  | 'analyzer-unreachable' | 'analyzer-timeout' | 'analyzer-empty' | 'analyzer-malformed' | 'redaction-failed'
+  | 'classification-incomplete';
 
 /** The task the planner is being asked to perform -- drives the necessity axis. */
 export type TaskGoal = 'fill-shipping-address' | 'fill-personal-fields' | 'unknown';
@@ -54,6 +55,9 @@ export interface GateField {
   hasLocalValue: boolean;
   confidence: number;
   resolutionSource: ResolutionSource;
+  /** True when `sensitivity` HIGH is only the fail-safe floor (kind unresolved, no evidence),
+   *  from the classifier. Rides through decideDisclosure -> the payload unchanged. */
+  unscored: boolean;
   /** CSS-px boxes for this field, used only to place redaction masks. Never forwarded. */
   boxes: Rect[];
   /** Necessity inputs (deterministic, rule-based). The field's kind-vs-goal relevance is
@@ -103,6 +107,8 @@ export interface PlannerInput {
     fieldReasoning: Array<{
       ref: string; kind: FieldKind;
       sensitivity: Sensitivity; necessity: 'high' | 'low'; necessityScore: number;
+      /** True when the disclosure branch fired on the fail-safe floor, not evidence. */
+      unscored: boolean;
       disclosure: 'keep' | 'abstract' | 'remove';
       why: string;
       contributors: Array<{ signal: string; level: string; why: string }>;
@@ -144,8 +150,13 @@ interface FieldDisclosure {
   necessityScore: number;
   necessityWhy: string;
   policy: 'keep' | 'abstract' | 'remove';
+  policyUnscored: boolean;
   policyWhy: string;
 }
+
+/** The fill-type goals. For these, a stored value for the field's kind (has_local_value) is
+ *  itself a necessity signal -- a field we could actually fill is likely task-relevant. */
+const AUTOFILL_GOALS = new Set<TaskGoal>(['fill-shipping-address', 'fill-personal-fields']);
 
 /** Run the two-axis Contextual-Integrity / MINIM decision for one field. */
 function discloseField(f: GateField, taskGoal: TaskGoal): FieldDisclosure {
@@ -153,12 +164,14 @@ function discloseField(f: GateField, taskGoal: TaskGoal): FieldDisclosure {
     inTargetForm: f.inTargetForm,
     inViewport: f.inViewport,
     kindservesTaskGoal: KINDS_FOR_GOAL[taskGoal].has(f.kind),
+    // Autofill only: the extension holding a value for this kind is a relevance signal.
+    hasLocalValueForKind: AUTOFILL_GOALS.has(taskGoal) ? f.hasLocalValue : undefined,
   } satisfies NecessitySignals);
-  const dec = decideDisclosure(SENS_DOWN[f.sensitivity], nec.level);
+  const dec = decideDisclosure(SENS_DOWN[f.sensitivity], nec.level, f.unscored);
   return {
     field: f,
     necessity: nec.level, necessityScore: nec.score, necessityWhy: nec.why,
-    policy: dec.policy, policyWhy: dec.why,
+    policy: dec.policy, policyUnscored: dec.unscored, policyWhy: dec.why,
   };
 }
 
@@ -174,7 +187,28 @@ function toSanitizedField(d: FieldDisclosure): SanitizedField {
     necessity: d.necessity,
     necessity_score: Math.max(0, Math.min(1, d.necessityScore)),
     disclosure_policy: d.policy === 'abstract' ? 'abstract' : 'keep',
+    unscored: d.policyUnscored,
   };
+}
+
+/** Fail closed if the caller's own field classification is incomplete for the page: a field
+ *  with no ref, or one that resolved to `unknown` kind WITHOUT being flagged `unscored` (which
+ *  would mean the classifier ran but could not decide -- expected), is a sign the classifier
+ *  errored or a field was passed half-built. We do not ship a partially-assembled context. */
+function assertClassificationComplete(fields: GateField[]): void {
+  for (const f of fields) {
+    if (!f.ref || typeof f.ref !== 'string') {
+      throw new PlannerBlocked('classification-incomplete', 'a field has no ref');
+    }
+    if (typeof f.unscored !== 'boolean' || typeof f.sensitivity !== 'string' || typeof f.kind !== 'string') {
+      throw new PlannerBlocked('classification-incomplete', `field ${f.ref.slice(0, 8)} is missing a classification output`);
+    }
+    if (f.kind === 'unknown' && f.sensitivity !== 'HIGH' && f.sensitivity !== 'CRITICAL') {
+      // An unknown-kind field must have floored to HIGH (that is the whole point of the
+      // fail-safe). Anything else means the sensitivity step did not run for it.
+      throw new PlannerBlocked('classification-incomplete', `field ${f.ref.slice(0, 8)} is unknown-kind but not floored`);
+    }
+  }
 }
 
 /**
@@ -189,6 +223,10 @@ export async function toPlannerInput(input: GateInput): Promise<PlannerInput> {
       'background:#a32d2d;color:#fff;padding:2px 6px;border-radius:3px',
     );
   }
+
+  // Fail closed BEFORE any network call if the classification handed to us is incomplete --
+  // we will not assemble a partial context.
+  assertClassificationComplete(input.fields);
 
   const start = performance.now();
   const timeoutAc = new AbortController();
@@ -262,6 +300,7 @@ export async function toPlannerInput(input: GateInput): Promise<PlannerInput> {
         sensitivity: d.field.sensitivity,
         necessity: d.necessity,
         necessityScore: d.necessityScore,
+        unscored: d.policyUnscored,
         disclosure: d.policy,
         why: `${d.necessityWhy}; ${d.policyWhy}`,
         contributors: d.field.contributors ?? [],

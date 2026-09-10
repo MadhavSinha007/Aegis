@@ -106,7 +106,7 @@ export interface ValidationResult {
   refusals: Refusal[];
 }
 
-const CONTRACT_VERSION = '1.2.0';
+const CONTRACT_VERSION = '1.2.1';
 
 // Identity-number / credential kinds: a handle for one of these must never enter a field
 // that did not itself resolve to a compatible kind.

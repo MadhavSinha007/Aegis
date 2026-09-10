@@ -30,7 +30,7 @@ const ctx = (o: Partial<ValidationContext> = {}): ValidationContext => ({
   ...o,
 });
 
-const plan = (actions: PlannedActionLike[]) => ({ schema_version: '1.2.0', actions });
+const plan = (actions: PlannedActionLike[]) => ({ schema_version: '1.2.1', actions });
 const fill = (o: Partial<PlannedActionLike> = {}): PlannedActionLike =>
   ({ type: 'fill', ref: REF, value_ref: 'EMAIL_1', rationale: 'x', ...o });
 

@@ -69,8 +69,31 @@ Gujarati, Punjabi) are covered for the core types — Aadhaar, PAN, mobile, emai
 
 `extension/planner-gate.ts` `toPlannerInput()` — the single chokepoint every planner input
 passes through. It runs the two-axis decision per field, filters REMOVE fields out of
-`SanitizedContext.fields` (Schema A, v1.1.0), and stamps `necessity`, `necessity_score`, and
-`disclosure_policy` (`keep` | `abstract`) on the rest.
+`SanitizedContext.fields` (Schema A, v1.2.1), and stamps `necessity`, `necessity_score`,
+`disclosure_policy` (`keep` | `abstract`), and `unscored` on the rest. It **fails closed
+before any network call** if the classification handed to it is incomplete
+(`classification-incomplete`) — a field with no ref, a missing classification output, or an
+unknown-kind field that did not floor to HIGH — rather than shipping a partial context.
+
+### The necessity inputs
+
+Deterministic, rule-based (no learned model — deliberate):
+
+- **in the target form's DOM ancestry** — a field outside it defaults to low necessity.
+- **in the viewport during this interaction** — an off-screen balance / banner OTP defaults low.
+- **the resolved kind is one the task goal calls for** — `KINDS_FOR_GOAL[taskGoal]`.
+- **autofill only:** `has_local_value` for this kind — a *refinement* of the goal-kind check,
+  never an escape hatch. A kind the goal does not need is never made necessary just because a
+  value is stored for it (an Aadhaar in a shipping form stays irrelevant). A goal kind we
+  hold no value for is a weaker case (low necessity — nothing to disclose).
+
+### `unscored` through the assembler
+
+An `unscored` field (HIGH only because the fail-safe floor fired — kind unresolved, no
+evidence) follows the **same branch as HIGH** in `decideDisclosure`, but the `unscored: true`
+flag rides through to the payload / audit so it is never indistinguishable from an
+evidence-backed HIGH. In practice an unscored field is unknown-kind, so the necessity rule
+REMOVEs it — the flag then shows in the audit's "removed — not sent" list, tagged `UNSCORED`.
 
 ## Evaluation
 
@@ -82,8 +105,15 @@ into one accuracy number:
 - **task-irrelevant sensitive leakage** — of the sensitive-but-unnecessary fields, how many
   still reached the context? Target 0.
 
-Current (`fixtures/disclosure/`, shipping-address task with an off-form OTP + account-balance
-distractor and in-form KYC/card fields): **preservation 100%, leakage 0%.**
+A third line, **necessity axis active**, checks that among the *sensitive* fields some are
+ABSTRACTed (necessary) and some REMOVEd (not) — proving the axis does work rather than
+everything collapsing to "sensitive → remove".
+
+Current (`fixtures/disclosure/`): the `shipping-with-distractors` case (off-form OTP +
+account-balance distractor, in-form KYC/card fields) and the `necessity-axis` case (every
+field HIGH/CRITICAL, split only by necessity — email/phone ABSTRACT, Aadhaar/OTP/passport
+REMOVE): **preservation 100%, leakage 0%, necessity axis active on both.** Small hand-built
+sample — directional, not a headline accuracy number (same caveat as the name eval).
 
 Kept separate from the frozen 44-sample PII text eval (`fixtures/phase2/`) and the
 field-resolution eval (`fixtures/field-resolution/`).

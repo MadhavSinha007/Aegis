@@ -6,7 +6,7 @@
  */
 import { sanitizedContextValid, actionPlanValid } from './generated/contract-validators.js';
 
-export const CONTRACT_VERSION = '1.2.0' as const;
+export const CONTRACT_VERSION = '1.2.1' as const;
 
 export type OriginClass = 'same_origin_form' | 'cross_origin_form' | 'unknown';
 
@@ -37,6 +37,9 @@ export interface SanitizedField {
   necessity: Necessity;
   necessity_score: number;
   disclosure_policy: DisclosurePolicy;
+  /** True when `sensitivity` HIGH is only the fail-safe floor (kind unresolved, no evidence),
+   *  not an evidence-backed verdict. Rides through so a planner can tell the two apart. */
+  unscored: boolean;
 }
 
 /** SCHEMA A -- local -> planner. Enum-only; no page text/pixels/values/URLs/selectors/labels. */

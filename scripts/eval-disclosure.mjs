@@ -57,10 +57,10 @@ let anyFail = false;
 for (const c of gt.cases) {
   await page.goto(`${base}/${c.fixture}.html`, { waitUntil: 'load' });
   await page.addScriptTag({ content: iife });
-  const selectors = c.fields.map(f => f.selector);
+  const fieldSpecs = c.fields.map(f => ({ selector: f.selector, hasLocalValue: f.hasLocalValue !== false }));
   const got = await page.evaluate(
-    ({ goal, form, sels }) => window.Disclosure.evaluate(goal, form, sels),
-    { goal: c.taskGoal, form: c.targetFormSelector, sels: selectors },
+    ({ goal, form, specs }) => window.Disclosure.evaluate(goal, form, specs),
+    { goal: c.taskGoal, form: c.targetFormSelector, specs: fieldSpecs },
   );
 
   const rows = c.fields.map((f, i) => ({ ...f, ...(got[i] || { error: 'missing' }) }));
@@ -80,6 +80,13 @@ for (const c of gt.cases) {
 
   if (preservation < 1 || leakage > 0 || policyMismatches.length) anyFail = true;
 
+  // --- necessity-axis proof: among the SENSITIVE fields (HIGH/CRITICAL), does necessity
+  // actually split them, or does everything just fall into "sensitive -> remove"? ---
+  const sensitiveRows = rows.filter(r => r.sensitivity === 'high' || r.sensitivity === 'critical' || r.unscored);
+  const sensNecessaryAbstract = sensitiveRows.filter(r => r.necessity === 'high' && r.policy === 'abstract');
+  const sensUnnecessaryRemoved = sensitiveRows.filter(r => r.necessity === 'low' && r.policy === 'remove');
+  const necessitySplits = sensNecessaryAbstract.length > 0 && sensUnnecessaryRemoved.length > 0;
+
   caseReports.push({
     fixture: c.fixture,
     taskGoal: c.taskGoal,
@@ -87,8 +94,12 @@ for (const c of gt.cases) {
     taskIrrelevantSensitiveLeakage: +leakage.toFixed(3),
     preservedOf: `${preserved.length}/${critical.length}`,
     leakedOf: `${leaked.length}/${irrelevantSensitive.length}`,
+    sensitiveFieldsTotal: sensitiveRows.length,
+    sensitiveNecessaryAbstracted: sensNecessaryAbstract.length,
+    sensitiveUnnecessaryRemoved: sensUnnecessaryRemoved.length,
+    necessityAxisActive: necessitySplits,
     policyMismatches: policyMismatches.map(r => ({ selector: r.selector, expected: r.expectedPolicy, got: r.policy, sensitivity: r.sensitivity, necessity: r.necessity })),
-    rows: rows.map(r => ({ selector: r.selector, kind: r.kind, sensitivity: r.sensitivity, necessity: r.necessity, policy: r.policy, expectedPolicy: r.expectedPolicy })),
+    rows: rows.map(r => ({ selector: r.selector, kind: r.kind, sensitivity: r.sensitivity, necessity: r.necessity, unscored: r.unscored, policy: r.policy, expectedPolicy: r.expectedPolicy })),
   });
 }
 
@@ -102,11 +113,14 @@ const report = {
 };
 await writeFile(join(fxDir, 'results/report.json'), JSON.stringify(report, null, 2));
 
-console.log('\nDisclosure-policy eval — MINIM two-metric framing  [separate from the PII text eval]\n');
+console.log('\nDisclosure-policy eval — MINIM two-metric framing  [separate from the PII text eval]');
+console.log('SMALL SAMPLE — same caveat as the name eval: a handful of hand-built cases, not a');
+console.log('representative corpus. Directional signal, not a headline accuracy number.\n');
 for (const cr of caseReports) {
   console.log(`  ${cr.fixture}  (task: ${cr.taskGoal})`);
   console.log(`    task-critical context preservation   ${(cr.taskCriticalContextPreservation * 100).toFixed(1)}%   (${cr.preservedOf} kept/abstracted)`);
   console.log(`    task-irrelevant sensitive leakage    ${(cr.taskIrrelevantSensitiveLeakage * 100).toFixed(1)}%   (${cr.leakedOf} leaked)`);
+  console.log(`    necessity axis active                 ${cr.necessityAxisActive ? 'YES' : 'no'}   (of ${cr.sensitiveFieldsTotal} sensitive fields: ${cr.sensitiveNecessaryAbstracted} necessary->ABSTRACT, ${cr.sensitiveUnnecessaryRemoved} unnecessary->REMOVE)`);
   if (cr.policyMismatches.length) {
     console.log('    policy mismatches:');
     for (const m of cr.policyMismatches) console.log(`      ${m.selector}  expected ${m.expected}, got ${m.got}  (sens=${m.sensitivity} nec=${m.necessity})`);

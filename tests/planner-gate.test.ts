@@ -23,6 +23,7 @@ const baseInput = () => ({
   fields: [{
     ref: UUID(2), kind: 'email' as const, sensitivity: 'LOW' as const,
     hasLocalValue: true, confidence: 0.9, resolutionSource: 'accessible_name' as const,
+    unscored: false,
     boxes: [{ x: 10, y: 20, width: 100, height: 14 }],
     inTargetForm: true, inViewport: true,
   }],
@@ -84,7 +85,7 @@ describe('toPlannerInput — success path', () => {
     const out = await toPlannerInput(baseInput());
 
     expect(() => assertSanitizedContext(out.context)).not.toThrow();
-    expect(out.context.schema_version).toBe('1.2.0');
+    expect(out.context.schema_version).toBe('1.2.1');
     expect(out.context.page_id).toBe(UUID(1));
     expect(out.context.fields).toHaveLength(1);
     expect(out.context.fields[0].kind).toBe('email');
@@ -114,7 +115,7 @@ describe('toPlannerInput — Keep / Abstract / Remove disclosure policy', () => 
   const withFields = (fields: GateField[]): GateInput => ({ ...baseInput(), fields });
   const F = (o: Partial<GateField>): GateField => ({
     ref: UUID(2), kind: 'email', sensitivity: 'LOW', hasLocalValue: true, confidence: 0.9,
-    resolutionSource: 'accessible_name', boxes: [{ x: 1, y: 1, width: 10, height: 10 }],
+    resolutionSource: 'accessible_name', unscored: false, boxes: [{ x: 1, y: 1, width: 10, height: 10 }],
     inTargetForm: true, inViewport: true, ...o,
   });
 
@@ -199,5 +200,94 @@ describe('toPlannerInput — Keep / Abstract / Remove disclosure policy', () => 
     expect(removed!.necessity).toBe('low');
     expect(typeof removed!.necessityScore).toBe('number');
     expect(removed!.why.length).toBeGreaterThan(0);
+  });
+
+  it('an unscored field (unknown kind, floored HIGH) is REMOVEd, and the audit shows it as UNSCORED not HIGH', async () => {
+    analyzeScene.mockResolvedValue(scene());
+    const out = await toPlannerInput(withFields([
+      F({ ref: UUID(2), kind: 'unknown', sensitivity: 'HIGH', unscored: true, inTargetForm: true, hasLocalValue: true }),
+      F({ ref: UUID(3), kind: 'street_address', sensitivity: 'HIGH', inTargetForm: true, hasLocalValue: true }),
+    ]));
+    // unknown kind is never a goal kind -> necessity LOW -> REMOVE. It does NOT reach the payload.
+    expect(out.context.fields.map(f => f.ref)).not.toContain(UUID(2));
+    // ...but the audit removed-list shows it, tagged unscored, distinct from an evidence HIGH
+    const dropped = out.audit.fieldReasoning.find(r => r.ref === UUID(2));
+    expect(dropped!.disclosure).toBe('remove');
+    expect(dropped!.unscored).toBe(true);
+    expect(dropped!.why).toMatch(/UNSCORED/);
+  });
+
+  it('every field that DOES ship carries unscored:false (evidence-backed)', async () => {
+    analyzeScene.mockResolvedValue(scene());
+    const out = await toPlannerInput(withFields([F({ kind: 'street_address', sensitivity: 'HIGH', inTargetForm: true, hasLocalValue: true })]));
+    expect(out.context.fields).toHaveLength(1);
+    expect(out.context.fields[0].unscored).toBe(false);
+  });
+
+  it('autofill: a GOAL kind (street_address) we hold a value for -> necessity HIGH -> ABSTRACT (kept)', async () => {
+    analyzeScene.mockResolvedValue(scene());
+    const out = await toPlannerInput(withFields([
+      F({ ref: UUID(2), kind: 'street_address', sensitivity: 'HIGH', inTargetForm: true, hasLocalValue: true }),
+    ]));
+    expect(out.context.fields.map(f => f.ref)).toContain(UUID(2));
+    expect(out.context.fields[0].disclosure_policy).toBe('abstract');
+    expect(out.audit.fieldReasoning[0].necessity).toBe('high');
+  });
+
+  it('autofill: the SAME GOAL kind with NO stored value -> necessity LOW -> REMOVE (nothing to disclose)', async () => {
+    analyzeScene.mockResolvedValue(scene());
+    const out = await toPlannerInput(withFields([
+      F({ ref: UUID(2), kind: 'street_address', sensitivity: 'HIGH', inTargetForm: true, hasLocalValue: false }),
+    ]));
+    expect(out.context.fields.map(f => f.ref)).not.toContain(UUID(2));
+  });
+
+  it('autofill: a stored value does NOT rescue a non-goal kind (otp in a shipping form) -> REMOVE', async () => {
+    analyzeScene.mockResolvedValue(scene());
+    const out = await toPlannerInput(withFields([
+      F({ ref: UUID(2), kind: 'otp', sensitivity: 'CRITICAL', inTargetForm: true, hasLocalValue: true }),
+    ]));
+    expect(out.context.fields.map(f => f.ref)).not.toContain(UUID(2));
+  });
+});
+
+describe('toPlannerInput — fail closed when classification is incomplete', () => {
+  const withFields = (fields: GateField[]): GateInput => ({ ...baseInput(), fields });
+  const F = (o: Partial<GateField>): GateField => ({
+    ref: UUID(2), kind: 'email', sensitivity: 'LOW', hasLocalValue: true, confidence: 0.9,
+    resolutionSource: 'accessible_name', unscored: false, boxes: [{ x: 1, y: 1, width: 10, height: 10 }],
+    inTargetForm: true, inViewport: true, ...o,
+  });
+
+  it('a field with no ref blocks the whole assembly, before any analyzer call', async () => {
+    analyzeScene.mockResolvedValue(scene());
+    await expect(toPlannerInput(withFields([F({ ref: '' })])))
+      .rejects.toMatchObject({ reason: 'classification-incomplete' });
+    expect(analyzeScene).not.toHaveBeenCalled();
+  });
+
+  it('an unknown-kind field that did NOT floor to HIGH is treated as a broken classifier', async () => {
+    analyzeScene.mockResolvedValue(scene());
+    await expect(toPlannerInput(withFields([F({ kind: 'unknown', sensitivity: 'LOW', unscored: false })])))
+      .rejects.toMatchObject({ reason: 'classification-incomplete' });
+  });
+
+  it('an unknown-kind field floored to HIGH passes the completeness gate (that is the fail-safe working)', async () => {
+    analyzeScene.mockResolvedValue(scene());
+    // It assembles without throwing; the necessity rule then REMOVEs it (unknown kind is
+    // never task-necessary) -- but it is NOT a classification-incomplete block.
+    const out = await toPlannerInput(withFields([
+      F({ ref: UUID(2), kind: 'unknown', sensitivity: 'HIGH', unscored: true, inTargetForm: true, hasLocalValue: true }),
+    ]));
+    expect(out.context.fields).toHaveLength(0);
+    expect(out.audit.fieldReasoning[0].disclosure).toBe('remove');
+  });
+
+  it('never ships a partially-assembled context: one bad field blocks all fields', async () => {
+    analyzeScene.mockResolvedValue(scene());
+    await expect(toPlannerInput(withFields([
+      F({ ref: UUID(3), kind: 'email', sensitivity: 'LOW' }),          // fine
+      F({ ref: '', kind: 'phone', sensitivity: 'HIGH' }),              // broken
+    ]))).rejects.toBeInstanceOf(PlannerBlocked);
   });
 });

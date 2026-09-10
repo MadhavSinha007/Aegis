@@ -1,0 +1,27 @@
+<!doctype html><meta charset="utf-8"><title>necessity axis — two HIGH-sensitivity fields, same page, opposite policy</title>
+
+<!--
+  This fixture exists to prove the NECESSITY axis is doing work, not just "sensitive -> remove".
+  The task is fill-personal-fields. Every field below is HIGH sensitivity. They must split:
+
+    #p-email   HIGH + a kind the task needs, in the form, on screen  -> necessity HIGH -> ABSTRACT (kept)
+    #p-phone   HIGH + a kind the task needs, in the form, on screen  -> necessity HIGH -> ABSTRACT (kept)
+    #p-aadhaar HIGH + kind NOT needed for this task, but in the form -> necessity LOW  -> REMOVE  (absent)
+    #p-otp     HIGH + kind NOT needed, one-time-code                 -> necessity LOW  -> REMOVE  (absent)
+    #x-passport HIGH + outside the target form entirely              -> necessity LOW  -> REMOVE  (absent)
+
+  If the system ignored necessity and just removed every HIGH field, #p-email and #p-phone
+  would be gone too and task-critical preservation would drop. If it ignored necessity the
+  other way (kept every HIGH field), leakage would be 3/3.
+-->
+
+<aside style="position:fixed;right:0;top:0;width:200px">
+  <label>Passport number <input id="x-passport" name="passport"></label>
+</aside>
+
+<form id="profile" action="/account">
+  <label>Email address <input id="p-email" autocomplete="email"></label>
+  <label>Mobile number <input id="p-phone" autocomplete="tel"></label>
+  <label>Aadhaar number (KYC) <input id="p-aadhaar" name="uid"></label>
+  <label>One-time code <input id="p-otp" name="otp" autocomplete="one-time-code"></label>
+</form>

@@ -215,7 +215,7 @@ import type { SensitivityKind } from './field-signals';
           confirmedHighOrigins: new Set<string>([location.origin, ...(message.confirmedHighOrigins ?? [])]),
         };
         const plan = {
-          schema_version: '1.2.0' as const,
+          schema_version: '1.2.1' as const,
           actions: fills.map(f => ({ type: 'fill' as const, ref: f.target, value_ref: f.valueRef, rationale: '' })),
         };
         const verdict = validateActionPlan(plan, vctx.scanId, vctx);
