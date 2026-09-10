@@ -82,11 +82,28 @@ describe('pagescan-core', () => {
       expect(sensitivityOf({ ...base, label: 'Quantity' }).decision.kind.kind).toBe('quantity');
     });
 
-    it('a genuinely opaque field (no label, generic name) still floors to HIGH', () => {
+    it('a genuinely opaque field floors to HIGH but is marked UNSCORED, not confirmed HIGH', () => {
       const d = sensitivityOf({ ...base, nameAttr: 'ctl00 tb7' });
       expect(d.decision.kind.kind).toBe('unknown');
       expect(d.level).toBe('high');
       expect(d.decision.contributors.some(c => c.signal === 'floor')).toBe(true);
+      // the HIGH is floor-only -> unscored: a retry/confirm state, distinct from evidence HIGH
+      expect(d.unscored).toBe(true);
+    });
+
+    it('an evidence-backed HIGH (aadhaar label) is NOT unscored', () => {
+      const d = sensitivityOf({ ...base, label: 'Aadhaar Number' });
+      expect(d.level).toBe('high');
+      expect(d.unscored).toBe(false);
+    });
+
+    it('content-driven HIGH on an unknown-kind field is NOT unscored', () => {
+      const d = sensitivityOf({
+        ...base, nameAttr: 'ref1',
+        content: { entityType: 'IN_AADHAAR', score: 1, checksumPassed: true },
+      });
+      expect(d.level).toBe('high');
+      expect(d.unscored).toBe(false);
     });
 
     it('content evidence HIGH overrides an ambiguous/none kind — never averaged down', () => {

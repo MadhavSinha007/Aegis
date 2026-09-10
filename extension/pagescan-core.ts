@@ -63,7 +63,7 @@ export interface SensitivitySignals {
  */
 export function sensitivityOf(
   s: SensitivitySignals,
-): { level: SensitivityLevel; reasons: string[]; decision: SensitivityDecision } {
+): { level: SensitivityLevel; reasons: string[]; decision: SensitivityDecision; unscored: boolean } {
   const kindSignals: FieldKindSignals = {
     tag: s.tag,
     type: s.type,
@@ -77,10 +77,17 @@ export function sensitivityOf(
   };
   const kind = resolveFieldKind(kindSignals);
   const decision = decideSensitivity(kind, s.content ?? null, { authorMarked: s.authorMarked });
+  // `unscored`: the kind could not be resolved AND no positive signal made it HIGH -- the
+  // HIGH level here comes only from the fail-safe floor, not from evidence. The UI shows
+  // this as "unknown / unscored" (a retry-or-confirm state), distinct from an evidence-backed
+  // HIGH (needs explicit confirmation before any fill).
+  const unscored = kind.kind === 'unknown'
+    && !decision.contributors.some(c => (c.signal === 'kind' || c.signal === 'content') && c.level === 'high');
   return {
     level: decision.level as SensitivityLevel,
     reasons: decision.contributors.map(c => `${c.signal}:${c.level} ${c.why}`),
     decision,
+    unscored,
   };
 }
 

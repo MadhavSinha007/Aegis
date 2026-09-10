@@ -308,6 +308,7 @@ type Elem = {
   id: number; role: string; type: string | null; name: string;
   rect: { x: number; y: number; w: number; h: number };
   sensitivity: { level: 'none' | 'low' | 'high'; reasons: string[] };
+  unscored?: boolean;
 };
 type Snapshot = { url: string; stats: Record<string, number>; elements: Elem[] };
 let scanSnapshot: Snapshot | null = null;
@@ -342,13 +343,14 @@ function renderScanTable() {
   scanTbody.textContent = '';
   if (!scanSnapshot) return;
   const rows = scanSnapshot.elements.filter(e => {
-    if (scanFilter === 'sensitive') return e.sensitivity.level !== 'none';
+    if (scanFilter === 'sensitive') return e.sensitivity.level !== 'none' || e.unscored;
     if (scanFilter === 'unnamed') return !e.name;
     return true;
   });
   for (const e of rows) {
     const tr = document.createElement('tr');
-    tr.className = e.sensitivity.level;
+    // An unscored field (floor-only HIGH) is styled as its own state, not confirmed HIGH.
+    tr.className = e.unscored ? 'unscored' : e.sensitivity.level;
     const id = document.createElement('td'); id.className = 'idc'; id.textContent = String(e.id);
     const role = document.createElement('td'); role.className = 'role';
     role.textContent = e.type ? `${e.role}:${e.type}` : e.role;
@@ -391,8 +393,15 @@ function renderScan(result: {
   const s = result.snapshot.stats;
   scanSite.textContent = result.snapshot.url.replace(/^https?:\/\//, '').slice(0, 52) || 'SIH 26171 · local perception';
   $scan('scan-n-elements').textContent = String(s.elements);
+  $scan('scan-n-fields').textContent = String(s.dataEntryFields ?? 0);
   $scan('scan-n-opaque').textContent = String(s.opaqueRegions);
-  $scan('scan-n-sensitive').textContent = String(s.sensitiveHigh + s.sensitiveLow);
+  // "Sensitive fields" = evidence-backed HIGH/LOW only. Fields whose HIGH is just the
+  // fail-safe floor (kind unresolved, no signal) are counted separately as "unscored" --
+  // an unscored field may just need a retry; a HIGH field needs explicit confirmation.
+  const unscored = result.snapshot.elements.filter(e => e.unscored).length;
+  const sensitiveScored = Math.max(0, (s.sensitiveHigh + s.sensitiveLow) - unscored);
+  $scan('scan-n-sensitive').textContent = String(sensitiveScored);
+  $scan('scan-n-unscored').textContent = String(unscored);
   $scan('scan-n-text').textContent = String(s.textRuns);
   const pct = s.viewportPixels ? Math.min(100, (s.opaquePixels / s.viewportPixels) * 100) : 0;
   scanPixel.value = pct;

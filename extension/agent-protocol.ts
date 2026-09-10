@@ -89,6 +89,11 @@ export interface ElementRecord {
   name: string;
   rect: Rect;
   interactive: true;
+  /** True only for real data-entry controls (<input> non-button, <textarea>, <select>,
+   *  [contenteditable], ARIA textbox/combobox/spinbutton). Field sensitivity is computed
+   *  ONLY for these; links / buttons / carousel controls / nav icons are `false` and never
+   *  count toward "sensitive fields". */
+  isDataEntry: boolean;
   valueLen: number;
   domHints: {
     autocomplete: string | null;
@@ -99,6 +104,9 @@ export interface ElementRecord {
     readOnly: boolean;
   };
   sensitivity: { level: SensitivityLevel; reasons: string[] };
+  /** True when this field's HIGH is only the fail-safe floor (kind unresolved, no evidence).
+   *  UI shows "unscored" -- a retry/confirm state, NOT an evidence-backed HIGH. */
+  unscored: boolean;
   inShadow: boolean;
 }
 
@@ -129,6 +137,9 @@ export interface PageSnapshot {
   textRuns: TextRun[];
   stats: {
     elements: number;
+    /** How many of `elements` are real data-entry controls. sensitiveHigh + sensitiveLow
+     *  can never exceed this. On a content page with no form inputs this is 0. */
+    dataEntryFields: number;
     opaqueRegions: number;
     opaquePixels: number;
     viewportPixels: number;

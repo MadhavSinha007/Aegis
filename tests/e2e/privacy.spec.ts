@@ -926,12 +926,67 @@ test('page perception does NOT flag nav links / buttons as sensitive (only value
   await popup.getByRole('tab', { name: 'Page perception' }).click();
   await popup.getByRole('button', { name: 'Scan page' }).click();
   await expect(popup.locator('#scan-readout')).toBeVisible({ timeout: 30_000 });
-  // 6 links + 2 buttons + email + message textarea. ONLY the email field is sensitive
-  // (LOW). Not the links, not the buttons, not the message box. Before the fix every
-  // unlabelled link floored to HIGH and this read ~9.
+  // 6 links + 2 buttons + email + message textarea. ONLY 2 data-entry fields; only the
+  // email is sensitive (LOW). Before the fix every unlabelled link floored to HIGH (~9).
+  await expect(popup.locator('#scan-n-fields')).toHaveText('2');
   await expect(popup.locator('#scan-n-sensitive')).toHaveText('1');
-  // and it is the email (LOW), never HIGH
-  expect(Number(await popup.locator('#scan-n-sensitive').textContent())).toBeLessThan(3);
+  await expect(popup.locator('#scan-n-unscored')).toHaveText('0');
+});
+
+test('page perception on a content page (no form inputs) reports ZERO sensitive fields', async ({ demo }) => {
+  // isro.gov.in shape: nav icons, carousel controls, headline links, quick-link tiles,
+  // <details>, footer links -- and not one <input>/<textarea>/<select>.
+  await demo.context.route('https://shop.example.test/**', route => route.fulfill({
+    contentType: 'text/html', body: `<!doctype html><html><body>
+      <header>
+        <a href="/" aria-label="Home"><img src="data:," alt="logo"></a>
+        <nav>
+          <a href="/about" role="menuitem">About</a>
+          <a href="/missions" role="menuitem">Missions</a>
+          <button type="button" aria-label="Open menu">Menu</button>
+          <a href="/search" role="button" aria-label="Search"><img src="data:," alt=""></a>
+          <a href="/login" role="button">Login</a>
+        </nav>
+      </header>
+      <main>
+        <section class="carousel" role="region" aria-label="Featured">
+          <button type="button" aria-label="Previous slide">Prev</button>
+          <div role="tabpanel"><h1>Chandrayaan-3</h1><p>Soft landing.</p><a href="/c3" role="button">Read more</a></div>
+          <button type="button" aria-label="Next slide">Next</button>
+          <div role="tablist"><button role="tab" aria-selected="true">1</button><button role="tab">2</button></div>
+        </section>
+        <ul>
+          <li><a href="/pslv" tabindex="0"><img src="data:," alt="">PSLV</a></li>
+          <li><a href="/gslv" tabindex="0"><img src="data:," alt="">GSLV</a></li>
+          <li><span role="link" tabindex="0" onclick="void 0">Tenders</span></li>
+          <li><span role="link" tabindex="0" onclick="void 0">Careers</span></li>
+        </ul>
+        <h2>News</h2>
+        <a href="/news/1">ISRO tests semi-cryogenic engine</a>
+        <a href="/news/2">Aditya-L1 reaches halo orbit</a>
+        <details><summary>Downloads</summary><a href="/report.pdf">Annual report</a></details>
+      </main>
+      <footer><a href="/rti">RTI</a><a href="/sitemap">Sitemap</a><a href="/contact">Contact</a></footer>
+    </body></html>`,
+  }));
+  await demo.page.goto('https://shop.example.test/checkout');
+  const worker = demo.context.serviceWorkers()[0];
+  const id = new URL(worker.url()).host;
+  const cdp = await demo.context.browser()!.newBrowserCDPSession();
+  const { targetInfos } = await cdp.send('Target.getTargets', { filter: [{ type: 'tab', exclude: false }] });
+  const target = targetInfos.find(t => t.url === demo.page.url());
+  await cdp.send('Extensions.triggerAction', { id, targetId: target!.targetId });
+  await demo.page.bringToFront();
+
+  const { popup } = demo;
+  await popup.getByRole('tab', { name: 'Page perception' }).click();
+  await popup.getByRole('button', { name: 'Scan page' }).click();
+  await expect(popup.locator('#scan-readout')).toBeVisible({ timeout: 30_000 });
+  // many interactive elements, but ZERO data-entry fields -> ZERO sensitive, ZERO unscored.
+  expect(Number(await popup.locator('#scan-n-elements').textContent())).toBeGreaterThan(10);
+  await expect(popup.locator('#scan-n-fields')).toHaveText('0');
+  await expect(popup.locator('#scan-n-sensitive')).toHaveText('0');
+  await expect(popup.locator('#scan-n-unscored')).toHaveText('0');
 });
 
 test('page perception folds in the device-local analyzer result when it is running', async ({ demo }) => {

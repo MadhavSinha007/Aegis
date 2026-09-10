@@ -207,6 +207,12 @@ import { resolveAccessibleName } from './dom-accessible-name';
       const el = c.el as HTMLInputElement;
       const id = out.length + 1;
       markIds.set(c.el, id);
+      // A real data-entry element: <input> (non-button), <textarea>, <select>,
+      // [contenteditable], or an ARIA textbox/combobox/spinbutton. Everything else in the
+      // interactive inventory (links, buttons, carousel controls, nav icons, [tabindex]
+      // spans) is NOT a field -- its `sensitivity` stays `none` and it is excluded from the
+      // "sensitive fields" count entirely.
+      const dataEntry = holdsValue(el);
       out.push({
         id,
         tag: el.tagName.toLowerCase(),
@@ -215,6 +221,7 @@ import { resolveAccessibleName } from './dom-accessible-name';
         name: accessibleName(el),
         rect: c.rect,
         interactive: true,
+        isDataEntry: dataEntry,
         valueLen: typeof el.value === 'string' ? el.value.length : 0,
         domHints: {
           autocomplete: el.getAttribute('autocomplete'),
@@ -224,13 +231,10 @@ import { resolveAccessibleName } from './dom-accessible-name';
           required: el.required === true || el.getAttribute('aria-required') === 'true',
           readOnly: el.readOnly === true,
         },
-        sensitivity: (() => {
-          // Field sensitivity only applies to controls that hold a USER VALUE. A link,
-          // button, tab, or plain [tabindex] element has nothing to protect -- running the
-          // cascade on it would floor every unlabelled nav link to HIGH. Those are `none`.
-          if (!holdsValue(el)) return { level: 'none' as const, reasons: [] as string[] };
+        ...(() => {
+          if (!dataEntry) return { sensitivity: { level: 'none' as const, reasons: [] as string[] }, unscored: false };
           const resolved = resolveAccessibleName(el);
-          return sensitivityOf({
+          const r = sensitivityOf({
             tag: el.tagName,
             type: el.getAttribute('type') || '',
             autocomplete: el.getAttribute('autocomplete') || '',
@@ -240,6 +244,7 @@ import { resolveAccessibleName } from './dom-accessible-name';
             placeholder: `${el.getAttribute('placeholder') || ''} ${el.getAttribute('title') || ''}`,
             authorMarked: el.getAttribute('data-sensitive') != null,
           });
+          return { sensitivity: { level: r.level, reasons: r.reasons }, unscored: r.unscored };
         })(),
         inShadow: el.getRootNode() instanceof ShadowRoot,
       });
@@ -328,8 +333,15 @@ import { resolveAccessibleName } from './dom-accessible-name';
     const elements = mark('elements', collectInteractive);
     const opaqueRegions = mark('opaque', collectOpaqueRegions);
     const textRuns = mark('text', collectTextRuns);
+
+    // "Sensitive fields" is a count of DATA-ENTRY elements only. It is computed over the
+    // subset of `elements` that are real inputs (`isDataEntry`), never the whole interactive
+    // inventory -- so on a content page (nav icons, carousel controls, headline links, no
+    // <form>) the count is structurally 0, not "1 per link". sensitiveHigh + sensitiveLow
+    // can never exceed dataEntryCount.
+    const dataEntry = elements.filter(e => e.isDataEntry);
     const sensCounts = { none: 0, low: 0, high: 0 } as Record<string, number>;
-    for (const e of elements) sensCounts[e.sensitivity.level]++;
+    for (const e of dataEntry) sensCounts[e.sensitivity.level]++;
     return {
       url: location.href,
       origin: location.origin,
@@ -345,13 +357,15 @@ import { resolveAccessibleName } from './dom-accessible-name';
       textRuns,
       stats: {
         elements: elements.length,
+        dataEntryFields: dataEntry.length,
         opaqueRegions: opaqueRegions.length,
         opaquePixels: opaqueRegions.reduce((a, o) => a + o.area, 0),
         viewportPixels: vw() * vh(),
         textRuns: textRuns.length,
         textChars: textRuns.reduce((a, r) => a + r.text.length, 0),
-        sensitiveHigh: sensCounts.high,
-        sensitiveLow: sensCounts.low,
+        // Hard invariant: never more sensitive fields than data-entry fields.
+        sensitiveHigh: Math.min(sensCounts.high, dataEntry.length),
+        sensitiveLow: Math.min(sensCounts.low, dataEntry.length - sensCounts.high),
         crossOriginFrames: opaqueRegions.filter((o) => o.kind === 'iframe' && !o.sameOrigin).length,
       },
       timings: t,

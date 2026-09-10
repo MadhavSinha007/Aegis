@@ -151,6 +151,9 @@ tbody tr:hover { background: #f8f7f3; }
 .idc { font-family: var(--mono); color: var(--blue); }
 tr.high .idc { color: var(--red); font-weight: 500; }
 tr.low .idc { color: var(--amber); }
+/* unscored = floor-only HIGH (kind unresolved). A retry/confirm state, not confirmed HIGH. */
+tr.unscored .idc { color: var(--muted); }
+tr.unscored .idc::after { content: ' ?'; color: var(--amber); font-weight: 500; }
 .role { font-family: var(--mono); color: var(--muted); font-size: 10.5px; }
 .nm { max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nm.none { color: #b0aea6; font-style: italic; }
