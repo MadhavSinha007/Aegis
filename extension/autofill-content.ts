@@ -46,7 +46,7 @@ import type { FieldKind } from './autofill-protocol';
     const looksLikeLabel = (e: Element): boolean => {
       if (e.querySelector('input, select, textarea, button')) return false; // a sibling field, not our label
       const t = (e.textContent || '').trim();
-      return t.length > 0 && t.length <= 40;
+      return t.length > 0 && t.length <= 80;
     };
     let node: Element | null = el;
     let foundSibling = false;
@@ -58,15 +58,27 @@ import type { FieldKind } from './autofill-protocol';
     }
 
     // Nearest labelling context: a fieldset legend, or a heading/label inside the closest
-    // group-ish container (list item, form row, question block, table row, generic wrappers).
+    // group-ish container -- list item, form row, question block, table cell/row, and the
+    // Bootstrap/Tailwind grid wrappers real forms are built from.
     const group = el.closest(
       'fieldset, li, tr, [role="group"], [role="listitem"], .form-group, .form-field, ' +
-      '.field, .input-group, .form-control, .mb-3, .question, .row',
+      '.field, .form-row, .input-group, .form-control, .mb-3, .question, .row',
     );
     if (group) {
-      for (const lbl of group.querySelectorAll('legend, h1, h2, h3, h4, h5, h6, [role="heading"], label, .label, .field-label')) {
+      for (const lbl of group.querySelectorAll('legend, h1, h2, h3, h4, h5, h6, [role="heading"], label, .label, .field-label, .control-label')) {
         const t = (lbl.textContent || '').trim();
-        if (t && t.length <= 60) { parts.push(t); break; }
+        if (t && t.length <= 80) { parts.push(t); break; }
+      }
+    }
+
+    // Table layout: `<tr><td>Mobile Number</td><td><input></td></tr>`. Walk from the field's
+    // own cell to preceding cells in the same row and take the first with plain text.
+    const cell = el.closest('td, th');
+    if (cell) {
+      for (let sib = cell.previousElementSibling, n = 0; sib && n < 3; sib = sib.previousElementSibling, n++) {
+        if (sib.querySelector('input, select, textarea')) continue;
+        const t = (sib.textContent || '').trim();
+        if (t && t.length <= 80) { parts.push(t); break; }
       }
     }
     return parts.join(' ').replace(/\s+/g, ' ').trim().toLowerCase().slice(0, 400);

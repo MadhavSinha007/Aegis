@@ -29,11 +29,19 @@ const test = base.extend<{ demo: Demo; breakModel: boolean }>({
       await page.bringToFront();
       const requests: string[] = [];
       context.on('request', req => {
-        // /health is a fixed same-origin liveness ping with no body (background.ts reads the
-        // active planner mode). It carries nothing, so it's excluded from the outbound-leak
-        // ledger the assertions below reason about.
-        if (req.url().startsWith('http') && !req.url().endsWith('/health')) {
-          requests.push(JSON.stringify({ url: req.url(), body: req.postData() }));
+        // This ledger is the PLANNER-channel leak record the assertions below reason about.
+        // Two loopback endpoints are deliberately kept out of it:
+        //  - `/health`: a fixed same-origin liveness ping with no body (background.ts reads the
+        //    active planner mode); it carries nothing.
+        //  - `http://localhost:8271/analyze/*`: the device-local perception analyzer. It is a
+        //    separate loopback trust tier that exists to receive the screenshot + DOM text FOR
+        //    local redaction only (see README "Device-local analyzer"); it is never the planner
+        //    boundary. Its own behaviour is covered by the dedicated analyzer tests below, which
+        //    capture it via context.route rather than this ledger.
+        const url = req.url();
+        const isAnalyzer = url.startsWith('http://localhost:8271/') || url.includes('/analyze/');
+        if (url.startsWith('http') && !url.endsWith('/health') && !isAnalyzer) {
+          requests.push(JSON.stringify({ url, body: req.postData() }));
         }
       });
       const browserCdp = await context.browser()!.newBrowserCDPSession();
@@ -691,6 +699,64 @@ test('autofill needs at least one value before it will run', async ({ demo }) =>
   await demo.popup.getByRole('button', { name: 'Fill this page' }).click();
   await expect(demo.popup.locator('#af-status')).toContainText('at least one value');
   expect(demo.requests.filter(r => r.includes('/autofill'))).toHaveLength(0);
+});
+
+test('autofill discovers fields in a table layout with no for=/label/autocomplete', async ({ demo }) => {
+  await openAutofillSite(demo, `
+    <form onsubmit="window.submitted=true;return false">
+      <table><tbody>
+        <tr><td>Full Name</td><td><input id="c1" name="txtName"></td></tr>
+        <tr><td>Email Address&nbsp;<span style="color:red">*</span></td><td><input id="c2" name="txtEmail"></td></tr>
+        <tr><td>Mobile Number (10 digits, without +91)</td><td><input id="c3" name="txtMob"></td></tr>
+        <tr><td>City / Town</td><td><input id="c4" name="ddlCity"></td></tr>
+      </tbody></table>
+      <button>Submit</button>
+    </form>`);
+  const { page, popup } = demo;
+  await popup.getByRole('button', { name: 'Scan this form' }).click();
+  await expect(popup.locator('#af-fields-note')).toContainText('This form asks for', { timeout: 30_000 });
+  await expect(popup.locator('label[data-kind="name"]')).toBeVisible();
+  await expect(popup.locator('label[data-kind="email"]')).toBeVisible();
+  await expect(popup.locator('label[data-kind="tel"]')).toBeVisible();
+  await expect(popup.locator('label[data-kind="address-level2"]')).toBeVisible();
+
+  await popup.locator('[data-ref="NAME_1"]').fill('Ada Lovelace');
+  await popup.locator('[data-ref="EMAIL_1"]').fill('ada@x.example');
+  await popup.locator('[data-ref="TEL_1"]').fill('9876543210');
+  await popup.locator('[data-ref="ADDRESS_LEVEL2_1"]').fill('Panchkula');
+  await popup.getByRole('button', { name: 'Fill this page' }).click();
+
+  await expect(popup.locator('#af-status')).toHaveAttribute('data-reason', 'success', { timeout: 30_000 });
+  await expect(page.locator('#c1')).toHaveValue('Ada Lovelace');
+  await expect(page.locator('#c2')).toHaveValue('ada@x.example');
+  await expect(page.locator('#c3')).toHaveValue('9876543210');
+  await expect(page.locator('#c4')).toHaveValue('Panchkula');
+});
+
+test('autofill discovers fields in a Bootstrap-style div grid (label in a sibling column)', async ({ demo }) => {
+  await openAutofillSite(demo, `
+    <form onsubmit="window.submitted=true;return false">
+      <div class="form-group row"><div class="col-md-4">Full Name</div><div class="col-md-8"><input id="d1" name="fld1"></div></div>
+      <div class="form-group row"><div class="col-md-4">Email</div><div class="col-md-8"><input id="d2" name="fld2"></div></div>
+      <div class="form-group row"><div class="col-md-4">Phone</div><div class="col-md-8"><input id="d3" name="fld3"></div></div>
+      <button>Submit</button>
+    </form>`);
+  const { page, popup } = demo;
+  await popup.getByRole('button', { name: 'Scan this form' }).click();
+  await expect(popup.locator('#af-fields-note')).toContainText('This form asks for', { timeout: 30_000 });
+  await expect(popup.locator('label[data-kind="name"]')).toBeVisible();
+  await expect(popup.locator('label[data-kind="email"]')).toBeVisible();
+  await expect(popup.locator('label[data-kind="tel"]')).toBeVisible();
+
+  await popup.locator('[data-ref="NAME_1"]').fill('Grace Hopper');
+  await popup.locator('[data-ref="EMAIL_1"]').fill('grace@x.example');
+  await popup.locator('[data-ref="TEL_1"]').fill('+1 202 555 0100');
+  await popup.getByRole('button', { name: 'Fill this page' }).click();
+
+  await expect(popup.locator('#af-status')).toHaveAttribute('data-reason', 'success', { timeout: 30_000 });
+  await expect(page.locator('#d1')).toHaveValue('Grace Hopper');
+  await expect(page.locator('#d2')).toHaveValue('grace@x.example');
+  await expect(page.locator('#d3')).toHaveValue('+1 202 555 0100');
 });
 
 // --- Page perception (scan) + counts-only /scan verdict ------------------------------------
