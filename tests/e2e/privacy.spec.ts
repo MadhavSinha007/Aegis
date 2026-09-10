@@ -894,8 +894,13 @@ test('page perception flags table-layout PII fields as sensitive (label-only, no
   await popup.getByRole('tab', { name: 'Page perception' }).click();
   await popup.getByRole('button', { name: 'Scan page' }).click();
   await expect(popup.locator('#scan-readout')).toBeVisible({ timeout: 30_000 });
-  // Aadhaar (HIGH) + email + mobile (LOW) = 3; the search box is not PII.
+  // Aadhaar (CRITICAL) + email + mobile (HIGH) = 3 sensitive; the search box is not PII.
   await expect(popup.locator('#scan-n-sensitive')).toHaveText('3');
+  // Aadhaar is the CRITICAL one -- it must be counted as CRITICAL, not just "sensitive".
+  await expect(popup.locator('#scan-n-critical')).toHaveText('1');
+  // and the table row for the Aadhaar field carries the `critical` class (dark-red overlay),
+  // not `high` and definitely not the default (blue) styling.
+  await expect(popup.locator('#scan-tbody tr.critical')).toHaveCount(1);
 });
 
 test('page perception does NOT flag nav links / buttons as sensitive (only value fields)', async ({ demo }) => {

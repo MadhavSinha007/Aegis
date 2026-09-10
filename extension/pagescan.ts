@@ -391,15 +391,24 @@ import { resolveAccessibleName } from './dom-accessible-name';
       .b{position:fixed;box-sizing:border-box;border:1.5px solid #185FA5;border-radius:3px;pointer-events:none}
       .b.low{border-color:#BA7517}
       .b.high{border-color:#A32D2D;background:rgba(163,45,45,.14)}
+      .b.critical{border:2px solid #7A0C0C;background:rgba(122,12,12,.20)}
+      .b.unscored{border-style:dashed;border-color:#BA7517}
       .t{position:fixed;font:500 11px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;
          color:#fff;background:#185FA5;padding:0 4px;border-radius:3px;pointer-events:none;white-space:nowrap}
       .t.low{background:#BA7517}
-      .t.high{background:#A32D2D}`;
+      .t.high{background:#A32D2D}
+      .t.critical{background:#7A0C0C}
+      .t.unscored{background:#BA7517}`;
     shadow.append(style);
     const frag = document.createDocumentFragment();
     for (const e of elements) {
       const lvl = e.sensitivity.level;
-      const cls = lvl === 'high' ? ' high' : lvl === 'low' ? ' low' : '';
+      // critical > high > low; a floor-only HIGH renders as "unscored" (dashed).
+      const cls = e.unscored ? ' unscored'
+        : lvl === 'critical' ? ' critical'
+        : lvl === 'high' ? ' high'
+        : lvl === 'low' ? ' low'
+        : '';
       const box = document.createElement('div');
       box.className = 'b' + cls;
       box.style.cssText = `left:${e.rect.x}px;top:${e.rect.y}px;width:${e.rect.w}px;height:${e.rect.h}px`;
