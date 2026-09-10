@@ -1,0 +1,75 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "urn:privacy-agent:contract:sanitized-context",
+  "title": "SanitizedContext",
+  "description": "SCHEMA A -- the ONLY structure the local pipeline hands to any planner (local Qwen VLM now; Claude or another MCP agent later). Planner-agnostic: it carries a bounded, enum-only description of the page and nothing a planner could treat as instructions. Every planner input MUST pass through the redaction chokepoint that emits this; see contract/README.md.\n\nNEGATIVE ASSERTIONS (violations are reviewable -- CI + validators reject them):\n  - MUST NOT contain raw page text, DOM dumps, or text runs.\n  - MUST NOT contain pixels, screenshots, image bytes, or data: URIs.\n  - MUST NOT contain actual field values, the user's stored values, or any private capability value.\n  - MUST NOT contain URLs, origins, hostnames, or the real domain (only origin_class).\n  - MUST NOT contain element selectors, XPaths, CSS paths, DOM ids, or frame refs.\n  - MUST NOT contain label strings, placeholder strings, aria-label text, title text, or any human-readable field caption.\n  - page_id is opaque and per-scan; it is NOT derived from and does NOT encode a URL.\n  - ref handles are opaque and stable ONLY within the scan that issued them.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "page_id", "origin_class", "fields", "constraints"],
+  "properties": {
+    "schema_version": {
+      "description": "Contract version. Bump on any breaking change to this schema.",
+      "const": "1.0.0"
+    },
+    "page_id": {
+      "description": "Opaque per-scan identifier. A fresh random UUID for each scan; never a URL, never a hash of a URL, never reused across scans.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "origin_class": {
+      "description": "Classification only. The planner learns the trust relationship of the form, never the actual domain.",
+      "enum": ["same_origin_form", "cross_origin_form", "unknown"]
+    },
+    "fields": {
+      "type": "array",
+      "minItems": 0,
+      "maxItems": 80,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["ref", "kind", "sensitivity", "has_local_value", "confidence", "resolution_source"],
+        "properties": {
+          "ref": {
+            "description": "Opaque handle for this field, stable only within this scan. Not a selector, not a DOM id.",
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          },
+          "kind": {
+            "description": "Canonical field kind. A closed vocabulary; anything the pipeline cannot map lands on \"unknown\".",
+            "enum": [
+              "given_name", "family_name", "full_name", "email", "phone",
+              "street_address", "address_line2", "city", "region", "postal_code",
+              "country", "organization", "otp", "password", "unknown"
+            ]
+          },
+          "sensitivity": {
+            "description": "Pipeline's sensitivity verdict. HIGH values must never be transmitted in any form.",
+            "enum": ["NONE", "LOW", "HIGH"]
+          },
+          "has_local_value": {
+            "description": "Whether the extension holds a stored value for this field kind. Boolean only -- never the value.",
+            "type": "boolean"
+          },
+          "confidence": {
+            "description": "Resolution-cascade confidence, 0..1.",
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "resolution_source": {
+            "description": "Which layer of the resolution cascade produced `kind`.",
+            "enum": ["autocomplete", "attributes", "accessible_name", "visual", "semantic", "unresolved"]
+          }
+        }
+      }
+    },
+    "constraints": {
+      "description": "What action types are permitted on this page AT ALL. The planner may only ever propose a subset of these.",
+      "type": "array",
+      "minItems": 0,
+      "maxItems": 8,
+      "uniqueItems": true,
+      "items": { "enum": ["fill", "focus", "select", "submit", "none"] }
+    }
+  }
+}

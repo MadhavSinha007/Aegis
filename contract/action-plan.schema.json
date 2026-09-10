@@ -1,0 +1,42 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "urn:privacy-agent:contract:action-plan",
+  "title": "ActionPlan",
+  "description": "SCHEMA B -- the ONLY structure a planner may return to the local pipeline. Planner-agnostic.\n\nHARD RULES (validators reject loudly, never coerce):\n  - An action MUST NOT carry a literal value. `value_ref` is an opaque handle to a locally stored value; a `value` property, or any string that looks like a real address/email/phone/number in place of a handle, is a hard schema violation.\n  - `ref` MUST be one issued in the matching SanitizedContext for this scan. The local side re-checks; the schema only enforces shape.\n  - `rationale` is for user display and audit ONLY. It is never parsed, never executed, never used to widen the action set.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "actions"],
+  "properties": {
+    "schema_version": { "const": "1.0.0" },
+    "actions": {
+      "type": "array",
+      "minItems": 0,
+      "maxItems": 80,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["type", "ref", "value_ref", "rationale"],
+        "properties": {
+          "type": { "enum": ["fill", "focus", "select", "submit", "none"] },
+          "ref": {
+            "description": "Opaque field handle from the matching SanitizedContext.",
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          },
+          "value_ref": {
+            "description": "Opaque handle to a locally stored value. NEVER a literal value. `null` when the action type carries no value (focus/submit/none).",
+            "oneOf": [
+              { "type": "null" },
+              { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*_[0-9]+$" }
+            ]
+          },
+          "rationale": {
+            "description": "Short human-readable justification for the audit panel. Display only.",
+            "type": "string",
+            "maxLength": 200
+          }
+        }
+      }
+    }
+  }
+}
