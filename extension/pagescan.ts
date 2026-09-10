@@ -111,6 +111,22 @@ import {
     }
     const wrapping = el.closest('label');
     if (wrapping && wrapping !== el) { const t = cap(wrapping.textContent || ''); if (t) return t; }
+
+    // Table / div-grid layouts with no for=/label: the caption sits in a preceding
+    // sibling cell of the field's own <td>, or is the plain text of a form-row wrapper.
+    // Real gov / enterprise portals are built this way and ship no autocomplete tokens.
+    const cell = el.closest('td, th');
+    if (cell) {
+      for (let sib = cell.previousElementSibling, n = 0; sib && n < 3; sib = sib.previousElementSibling, n++) {
+        if (sib.querySelector('input, select, textarea')) continue;
+        const t = cap(sib.textContent || '');
+        if (t) return t;
+      }
+    }
+    const row = el.closest('.form-group, .form-field, .form-row, .field, .question, .mb-3');
+    const rowLabel = row?.querySelector('label, .label, .control-label, .field-label');
+    if (rowLabel) { const t = cap(rowLabel.textContent || ''); if (t) return t; }
+
     for (const attr of ['alt', 'placeholder', 'title', 'name']) {
       const v = el.getAttribute(attr);
       if (v && v.trim()) return v.trim().slice(0, NAME_CAP);

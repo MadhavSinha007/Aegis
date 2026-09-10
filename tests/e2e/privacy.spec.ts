@@ -786,6 +786,35 @@ test('page perception scans the fixture, decodes the capture, and gets a server 
   expect(Object.values(body).every(v => typeof v === 'number')).toBe(true); // counts only
 });
 
+test('page perception flags table-layout PII fields as sensitive (label-only, no DOM signal)', async ({ demo }) => {
+  await demo.context.route('https://shop.example.test/**', route => route.fulfill({
+    contentType: 'text/html', body: `<!doctype html><html><body><h1>Registration</h1>
+      <form>
+        <table><tbody>
+          <tr><td>Aadhaar Number</td><td><input name="f1"></td></tr>
+          <tr><td>Email Address</td><td><input name="f2"></td></tr>
+          <tr><td>Mobile Number (10 digits)</td><td><input name="f3"></td></tr>
+          <tr><td>Search the site</td><td><input name="q"></td></tr>
+        </tbody></table>
+      </form></body></html>`,
+  }));
+  await demo.page.goto('https://shop.example.test/checkout');
+  const worker = demo.context.serviceWorkers()[0];
+  const id = new URL(worker.url()).host;
+  const cdp = await demo.context.browser()!.newBrowserCDPSession();
+  const { targetInfos } = await cdp.send('Target.getTargets', { filter: [{ type: 'tab', exclude: false }] });
+  const target = targetInfos.find(t => t.url === demo.page.url());
+  await cdp.send('Extensions.triggerAction', { id, targetId: target!.targetId });
+  await demo.page.bringToFront();
+
+  const { popup } = demo;
+  await popup.getByRole('tab', { name: 'Page perception' }).click();
+  await popup.getByRole('button', { name: 'Scan page' }).click();
+  await expect(popup.locator('#scan-readout')).toBeVisible({ timeout: 30_000 });
+  // Aadhaar (HIGH) + email + mobile (LOW) = 3; the search box is not PII.
+  await expect(popup.locator('#scan-n-sensitive')).toHaveText('3');
+});
+
 test('page perception folds in the device-local analyzer result when it is running', async ({ demo }) => {
   const { page, popup } = demo;
   let sceneBody: unknown;
