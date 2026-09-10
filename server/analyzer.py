@@ -277,6 +277,16 @@ def create_analyzer_router() -> APIRouter:
             secrets = sorted({k for k, *_ in find_secrets(text)})
             return pii, secrets
 
+        def scan_pii_only(text: str) -> list[str]:
+            """PII patterns only -- for whitespace-collapsed OCR-noise variants and merged
+            spans. `find_secrets` is NOT run on these: collapsing spaces out of a benign
+            sentence produces a long token that trips the high-entropy heuristic (a false
+            secret), and a real secret's own token structure survives the raw scan already."""
+            if not text.strip():
+                return []
+            return sorted({t for t, *_ in analyze_pii(
+                text, min_score=body.minScore, redactable_only=True)})
+
         lines: list[SceneLine] = []
         redactions: list[tuple[float, float, float, float]] = []
         ocr_engine: str | None = None
@@ -289,14 +299,52 @@ def create_analyzer_router() -> APIRouter:
                 png = _decode_png(body.imageBase64)
 
                 from server.ocr import run_ocr, OcrUnavailable
+                from server.span_reconstruct import Run, noise_variants, reconstruct_spans
                 try:
                     ocr_lines = run_ocr(png, body.devicePixelRatio)
                     ocr_engine = 'rapidocr-ppocrv4'
                 except OcrUnavailable:
                     return JSONResponse(status_code=503, content={'error': 'ocr engine unavailable'})
+
+                # Pass 1: scan each OCR run as recognised (PII + secrets), AND -- for PII
+                # patterns only -- with spurious internal whitespace collapsed (OCR sprinkles
+                # spaces inside a token: `a b@x.io` -> `ab@x.io`). The collapsed form is NOT
+                # given to find_secrets: squashing a benign sentence into one long token trips
+                # the high-entropy heuristic.
+                run_pii: list[list[str]] = []
+                run_secrets: list[list[str]] = []
+                run_redact: list[bool] = []
                 for text, box, _score in ocr_lines:
                     pii, secrets = scan(text)
-                    redact = bool(pii or secrets)
+                    pii_set = set(pii)
+                    collapsed = noise_variants(text)
+                    for variant in collapsed[1:]:  # [0] is the raw text, already scanned
+                        pii_set.update(scan_pii_only(variant))
+                    run_pii.append(sorted(pii_set))
+                    run_secrets.append(secrets)
+                    run_redact.append(bool(pii_set or secrets))
+
+                # Pass 2: reconstruct spatially adjacent / wrapped runs into candidate spans
+                # (a value OCR split across runs) and scan those -- PII patterns only, same
+                # reason. Spans arrive SHORTEST FIRST; if any run in a span was already
+                # claimed by a shorter matching span, the longer one is redundant (it only
+                # re-contains that value) and would over-mask the extra runs it swept in.
+                runs = [Run(text=t, x=b[0], y=b[1], w=b[2], h=b[3]) for t, b, _s in ocr_lines]
+                claimed: set[int] = set()
+                for span in reconstruct_spans(runs):
+                    if claimed.intersection(span.run_indices):
+                        continue
+                    span_pii = scan_pii_only(span.text)
+                    if not span_pii:
+                        continue
+                    for idx in span.run_indices:
+                        run_pii[idx] = sorted(set(run_pii[idx]) | set(span_pii))
+                        run_redact[idx] = True
+                        claimed.add(idx)
+
+                for (text, box, _score), pii, secrets, redact in zip(
+                    ocr_lines, run_pii, run_secrets, run_redact,
+                ):
                     lines.append(SceneLine(box=box, pii=pii, secrets=secrets, redact=redact))
                     if redact:
                         redactions.append(box)

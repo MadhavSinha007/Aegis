@@ -388,6 +388,36 @@ test('planner-mode label is honest: unreachable health -> "unavailable", never a
 
 // --- Redaction chokepoint: the planner is not invoked unless a sanitized input was built ---
 
+// The analyzer SERVICE being entirely unreachable is its own named case, kept separate from
+// the per-field "classification incomplete" gate and from the slow/empty/malformed variants
+// below, so "analyzer down" and "one field unresolved" can never be conflated as one guarantee.
+test('analyzer service ENTIRELY DOWN -> fail closed: no preview, no payload, no egress', async ({ demo }) => {
+  test.setTimeout(60_000);
+  const { context, page, popup, requests } = demo;
+  // Kill the analyzer for real, at the network layer: every call to :8271 is refused.
+  await context.route('http://localhost:8271/**', route => route.abort('connectionrefused'));
+  requests.length = 0;
+
+  await popup.getByRole('button', { name: 'Run private fill' }).click();
+
+  // The gate threw PlannerBlocked (service-unreachable), surfaced with its own reason.
+  await expect(popup.getByRole('status')).toHaveAttribute('data-reason', 'planner-blocked', { timeout: 40_000 });
+  await expect(popup.getByRole('status')).toContainText('device-local analyzer is unavailable');
+
+  // 1. NOTHING was posted to the planner channel (/plan or /scan).
+  const egress = requests.map(r => JSON.parse(r).url).filter(u => u.endsWith('/plan') || u.endsWith('/scan'));
+  expect(egress).toHaveLength(0);
+  // 2. No planner input was assembled -- not even a partial one.
+  await expect(popup.locator('#planner-input-status')).toContainText('Planner NOT invoked');
+  await expect(popup.locator('#planner-input-context')).toHaveText('—');
+  await expect(popup.locator('#planner-input-image')).toHaveClass(/hidden/);
+  // 3. No masked OR unmasked preview was produced from this run.
+  await expect(popup.locator('#preview-image')).toHaveClass(/hidden/);
+  await expect(popup.locator('#preview-status')).not.toContainText('masked locally');
+  // 4. The target field was never touched.
+  await expect(page.getByLabel('Shipping address', { exact: true })).toHaveValue('');
+});
+
 for (const [name, handler] of [
   ['analyzer down (connection refused)', (r: import('@playwright/test').Route) => r.abort('connectionrefused')],
   ['analyzer slow (past the gate timeout)', async (r: import('@playwright/test').Route) => {

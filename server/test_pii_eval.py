@@ -45,6 +45,26 @@ def test_well_formed_synthetic_emails_mostly_caught():
     assert caught / len(good) >= 0.8, f'{caught}/{len(good)} well-formed emails'
 
 
+def test_split_fragment_pairs_recombine_to_a_valid_entity():
+    """The historical email/phone recall gap was entirely split values: two OCR fragments,
+    neither valid alone (`karan.mehta3@` + `testcorp-3.test`, `95382` + `71605`). The
+    frozen fixture regions carry the fragments in order -- their DIRECT or SPACED join must
+    classify, which is what /analyze/scene's span reconstruction relies on. (The image-level
+    end-to-end assertion lives in server/test_analyze_scene.py.)"""
+    from server.span_reconstruct import noise_variants
+    for fid_prefix, want in [('email', {'EMAIL_ADDRESS'}), ('phone', {'PHONE_NUMBER', 'IN_MOBILE'})]:
+        by_fixture: dict[str, list[str]] = {}
+        for fid, text in _regions(fid_prefix):
+            by_fixture.setdefault(fid, []).append(text)
+        split = {fid: frags for fid, frags in by_fixture.items() if len(frags) >= 2}
+        assert split, f'expected at least one split {fid_prefix} fixture in the frozen set'
+        for fid, frags in split.items():
+            joins = {''.join(frags), ' '.join(frags)}
+            joins |= {v for j in list(joins) for v in noise_variants(j)}
+            hit = any(want & {t for t, *_ in analyze_pii(j, min_score=THRESHOLD)} for j in joins)
+            assert hit, f'{fid}: fragments {frags} do not recombine to {want}'
+
+
 def test_ambiguous_false_positive_rate_bounded():
     amb = _regions('ambiguous')
     flagged = sum(bool(analyze_pii(t, min_score=THRESHOLD, redactable_only=True)) for _f, t in amb)

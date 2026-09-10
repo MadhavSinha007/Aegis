@@ -61,6 +61,41 @@ describe('toPlannerInput — fail closed', () => {
     await expect(toPlannerInput(baseInput())).rejects.toBeInstanceOf(PlannerBlocked);
   });
 
+  // The "service entirely down" case is DISTINCT from a single field's classification being
+  // incomplete (assertClassificationComplete, tested separately below). Both must fail
+  // closed, but they are different failures and must never be conflated.
+  it('analyzer service DOWN -> reason "analyzer-unreachable", NOT "classification-incomplete"', async () => {
+    analyzeScene.mockResolvedValue(null); // connection refused collapses to null
+    await expect(toPlannerInput(baseInput())).rejects.toMatchObject({ reason: 'analyzer-unreachable' });
+    // no redaction, no payload assembly past the analyzer call
+    expect(redactImage).not.toHaveBeenCalled();
+  });
+
+  it('analyzer service DOWN with well-formed fields still blocks — the fields being complete does not rescue it', async () => {
+    analyzeScene.mockResolvedValue(null);
+    const input = baseInput();
+    input.fields = [{
+      ref: UUID(2), kind: 'email', sensitivity: 'LOW', hasLocalValue: true, confidence: 0.9,
+      resolutionSource: 'accessible_name', unscored: false,
+      boxes: [{ x: 1, y: 1, width: 10, height: 10 }], inTargetForm: true, inViewport: true,
+    }];
+    await expect(toPlannerInput(input)).rejects.toMatchObject({ reason: 'analyzer-unreachable' });
+  });
+
+  it('a classification-incomplete field is a SEPARATE reason from analyzer-unreachable (never conflated)', async () => {
+    // analyzer is fine here; the field is the problem.
+    analyzeScene.mockResolvedValue(scene());
+    const input = baseInput();
+    input.fields = [{
+      ref: '', kind: 'email', sensitivity: 'LOW', hasLocalValue: true, confidence: 0.9,
+      resolutionSource: 'accessible_name', unscored: false,
+      boxes: [{ x: 1, y: 1, width: 10, height: 10 }], inTargetForm: true, inViewport: true,
+    }];
+    await expect(toPlannerInput(input)).rejects.toMatchObject({ reason: 'classification-incomplete' });
+    // and it fails BEFORE the analyzer is even called
+    expect(analyzeScene).not.toHaveBeenCalled();
+  });
+
   it('throws analyzer-empty when the scene has no findings at all', async () => {
     analyzeScene.mockResolvedValue(scene({ lines: [], textFindings: [], redactions: [] }));
     await expect(toPlannerInput(baseInput())).rejects.toMatchObject({ reason: 'analyzer-empty' });

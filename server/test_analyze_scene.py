@@ -109,6 +109,77 @@ def test_scene_face_detector_failure_withholds_only_the_face_category(monkeypatc
     assert body['redactions']
 
 
+def _png_b64_gapped(left: str, right: str, gap_px: int):
+    """One row: `left`, then `right` starting `gap_px` after `left` ends. A small gap makes
+    OCR emit two adjacent runs -- the split-value case span reconstruction must rejoin."""
+    from PIL import Image, ImageDraw
+    img = Image.new('RGB', (720, 80), 'white')
+    d = ImageDraw.Draw(img)
+    d.text((16, 30), left, fill='black')
+    lw = d.textlength(left)
+    d.text((16 + lw + gap_px, 30), right, fill='black')
+    buf = io.BytesIO()
+    img.save(buf, format='PNG')
+    return base64.b64encode(buf.getvalue()).decode()
+
+
+def test_split_phone_across_two_adjacent_ocr_runs_redacts_both():
+    # A 10-digit number OCR-split into two 5-digit runs ~20px apart (OCR emits two runs at
+    # this gap). Neither half is a phone; the rejoined "95382 71605" is -> both runs redacted.
+    r = client.post('/analyze/scene', json={
+        'protocol': 1, 'imageBase64': _png_b64_gapped('95382', '71605', gap_px=20),
+    })
+    assert r.status_code == 200
+    body = r.json()
+    redacted = [ln for ln in body['lines'] if ln['redact']]
+    assert len(redacted) == 2, f'expected both fragment runs redacted, got {body["lines"]}'
+    assert all(ln['pii'] for ln in redacted)
+    assert len(body['redactions']) == 2
+
+
+def test_intact_single_run_email_still_works_even_with_ocr_space_noise():
+    # OCR tends to insert spurious spaces inside long tokens; the whitespace-collapsed
+    # variant of the single run must still recognise the email.
+    r = client.post('/analyze/scene', json={
+        'protocol': 1, 'imageBase64': _png_b64('contact karan.mehta3@testcorp-3.test'),
+    })
+    assert r.status_code == 200
+    assert [ln for ln in r.json()['lines'] if ln['redact']]
+
+
+@pytest.mark.parametrize('fid, want', [
+    ('email-tuning-03', 'EMAIL_ADDRESS'),
+    ('email-holdout-07', 'EMAIL_ADDRESS'),
+    ('phone-tuning-05', 'PHONE_NUMBER'),
+    ('phone-holdout-09', 'PHONE_NUMBER'),
+])
+def test_frozen_phase2_split_value_fixtures_are_covered_by_span_reconstruction(fid, want):
+    # These 4 frozen fixtures render a value wrapped across two lines -- OCR emits stacked
+    # fragments, neither valid alone. Historically leaked (email 66.7% / phone 71.4% text
+    # recall); span reconstruction must now redact BOTH fragment runs and NOT the label
+    # run beneath them.
+    import base64 as _b64
+    from pathlib import Path
+    png = Path(__file__).resolve().parents[1] / 'fixtures' / 'phase2' / 'screenshots' / f'{fid}.png'
+    r = client.post('/analyze/scene', json={
+        'protocol': 1, 'imageBase64': 'data:image/png;base64,' + _b64.b64encode(png.read_bytes()).decode(),
+    })
+    assert r.status_code == 200
+    lines = r.json()['lines']
+    redacted = [ln for ln in lines if ln['redact']]
+    assert len(redacted) == 2, f'{fid}: expected exactly the 2 value fragments, got {lines}'
+    assert all(want in ln['pii'] for ln in redacted)
+
+
+def test_reconstruction_does_not_over_mask_two_benign_adjacent_words():
+    # "Free returns" -- two adjacent benign words must NOT be merged into a false positive.
+    r = client.post('/analyze/scene', json={
+        'protocol': 1, 'imageBase64': _png_b64_gapped('Free', 'returns', gap_px=8),
+    })
+    assert r.status_code == 200
+    assert [ln for ln in r.json()['lines'] if ln['redact']] == []
+
+
 def test_requires_image_or_texts():
     assert client.post('/analyze/scene', json={'protocol': 1}).status_code == 422
 
