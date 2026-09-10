@@ -55,6 +55,9 @@ export type SensitivityKind =
   | 'bank-account' | 'ifsc'
   | 'aadhaar' | 'pan' | 'passport' | 'voter-id' | 'driving-licence' | 'ssn' | 'national-id'
   | 'password' | 'otp' | 'cvv' | 'card-number'
+  // A login identifier -- username / user ID / NetID / employee ID / student ID. Half of a
+  // credential pair; identifying. HIGH, never "not personal data".
+  | 'username'
   // Recognised-and-benign: the field IS classified (not "no signal"), and it carries no PII.
   // These resolve at a real tier so the unknown/low-confidence floor does not fire on them.
   | 'search' | 'comment' | 'toggle' | 'captcha' | 'promo-code' | 'reference-number' | 'quantity'
@@ -129,6 +132,7 @@ const AC_TOKEN: Record<string, SensitivityKind> = {
   'cc-number': 'card-number', 'cc-csc': 'cvv', 'cc-exp': 'card-number',
   'cc-exp-month': 'card-number', 'cc-exp-year': 'card-number',
   'current-password': 'password', 'new-password': 'password', 'one-time-code': 'otp',
+  username: 'username',
 };
 
 /** CRITICAL: irreversible / high-harm identity numbers, credentials, payment secrets.
@@ -142,7 +146,7 @@ const CRITICAL_KINDS = new Set<SensitivityKind>([
 const HIGH_KINDS = new Set<SensitivityKind>([
   'given-name', 'family-name', 'name', 'email', 'tel', 'tel-country-code',
   'address-line1', 'address-line2', 'address-level2', 'address-level1', 'postal-code',
-  'dob', 'nationality',
+  'dob', 'nationality', 'username',
 ]);
 /** LOW: non-identifying preference / demographic data. */
 const LOW_KINDS = new Set<SensitivityKind>([
@@ -235,9 +239,14 @@ const BENIGN_PHRASES: Array<[RegExp, SensitivityKind]> = [
   [/\b(i[\s_-]?agree|accept[\s_-]?(the[\s_-]?)?terms|terms[\s_-]?(and|&)[\s_-]?conditions|privacy[\s_-]?policy|remember[\s_-]?me|stay[\s_-]?signed[\s_-]?in)\b/i, 'toggle'],
 ];
 
-// Fields whose text names an authentication/UI concept -- still NOT personal data, but not a
-// "benign kind" either; these fall through to `unknown` (and the floor). Kept narrow.
-const NEGATIVE = /\b(user[\s_-]?name|login|screen[\s_-]?name|website|url)\b/i;
+// Fields whose text names a non-personal UI concept -- fall through to `unknown` (and the
+// floor). NOTE: username / login id / NetID are NOT here -- they identify the user and are
+// classified as `username` (HIGH) by LOGIN_ID_PHRASE below, ordered before the PII tables.
+const NEGATIVE = /\b(website|url|homepage|domain[\s_-]?name)\b/i;
+
+// A login identifier. Matched BEFORE the PII phrase tables so it wins over a stray "name"
+// substring, and so `NEGATIVE` never gets a chance to swallow it.
+const LOGIN_ID_PHRASE = /\b(user[\s_-]?name|user[\s_-]?id|login[\s_-]?(id|name)?|net[\s_-]?id|sign[\s_-]?in[\s_-]?(id|name)|screen[\s_-]?name|handle|account[\s_-]?(id|name)|(employee|emp|staff|student|member|customer|roll|registration|enrol?ment|admission)[\s_-]?(id|no|number|code))\b|यूज़र\s?नाम|यूजर\s?नाम|लॉगिन\s?आईडी/i;
 
 function matchBenign(text: string): SensitivityKind | null {
   for (const [re, kind] of BENIGN_PHRASES) if (re.test(text)) return kind;
@@ -303,6 +312,13 @@ export function resolveFieldKind(s: FieldKindSignals): KindResolution {
 
   const nameId = norm(s.nameId);
   const t2text = `${nameId} ${norm(s.accessibleName)} ${norm(s.placeholder)}`;
+
+  // A login identifier (username / user id / NetID / student|employee id) -- BEFORE benign
+  // and the PII tables. It identifies the user (half of a credential pair) -> HIGH. Without
+  // this it would hit the old NEGATIVE list and fall through to unknown/unscored.
+  if (LOGIN_ID_PHRASE.test(t2text)) {
+    return { kind: 'username', confidence: 0.85, tier: 2, source: 'attributes' };
+  }
 
   // Recognised-and-benign BEFORE the PII tables: a search / comment / captcha / promo /
   // order-number / opt-in field is CLASSIFIED here (sensitivity NONE), so the floor never

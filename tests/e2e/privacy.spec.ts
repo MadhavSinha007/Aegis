@@ -994,6 +994,41 @@ test('page perception on a content page (no form inputs) reports ZERO sensitive 
   await expect(popup.locator('#scan-n-unscored')).toHaveText('0');
 });
 
+test('page perception: login form -- username/NetID is HIGH (not unscored), password CRITICAL', async ({ demo }) => {
+  // SRM Student Portal shape: NetID label, password, captcha, a "Forgot password?" link.
+  await demo.context.route('https://shop.example.test/**', route => route.fulfill({
+    contentType: 'text/html', body: `<!doctype html><html><body>
+      <h1>Student Portal</h1>
+      <form>
+        <label for="u">NetID (without '@srmist.edu.in')</label><input id="u" name="netid" placeholder="NetID">
+        <label for="p">Password</label><input id="p" type="password" name="password">
+        <a href="/forgot">Forgot Password?</a>
+        <label for="c">Captcha</label><input id="c" name="captcha" placeholder="Captcha">
+        <button type="submit">Login</button>
+      </form>
+    </body></html>`,
+  }));
+  await demo.page.goto('https://shop.example.test/checkout');
+  const worker = demo.context.serviceWorkers()[0];
+  const id = new URL(worker.url()).host;
+  const cdp = await demo.context.browser()!.newBrowserCDPSession();
+  const { targetInfos } = await cdp.send('Target.getTargets', { filter: [{ type: 'tab', exclude: false }] });
+  const target = targetInfos.find(t => t.url === demo.page.url());
+  await cdp.send('Extensions.triggerAction', { id, targetId: target!.targetId });
+  await demo.page.bringToFront();
+
+  const { popup } = demo;
+  await popup.getByRole('tab', { name: 'Page perception' }).click();
+  await popup.getByRole('button', { name: 'Scan page' }).click();
+  await expect(popup.locator('#scan-readout')).toBeVisible({ timeout: 30_000 });
+  // 3 data-entry fields (NetID, password, captcha); NetID + password are sensitive, captcha
+  // is not. NetID is HIGH so it is NOT "unscored" -- 0 unscored. Password is the 1 critical.
+  await expect(popup.locator('#scan-n-fields')).toHaveText('3');
+  await expect(popup.locator('#scan-n-sensitive')).toHaveText('2');
+  await expect(popup.locator('#scan-n-critical')).toHaveText('1');
+  await expect(popup.locator('#scan-n-unscored')).toHaveText('0');
+});
+
 test('page perception folds in the device-local analyzer result when it is running', async ({ demo }) => {
   const { page, popup } = demo;
   let sceneBody: unknown;

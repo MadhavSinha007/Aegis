@@ -73,6 +73,19 @@ describe('Signal 1 — resolveFieldKind cascade', () => {
     expect(resolveFieldKind(sig({ accessibleName: 'Order Number' })).kind).toBe('reference-number');
     expect(resolveFieldKind(sig({ accessibleName: 'Subscribe to our newsletter' })).kind).toBe('toggle');
   });
+
+  it('a login identifier (username / NetID / student id) is HIGH `username`, NOT unknown/benign', () => {
+    // On a login form the username identifies you and pairs with the password. It must never
+    // be treated as "not personal data" (the old NEGATIVE list did exactly that).
+    for (const label of ['Username', 'User ID', 'NetID', 'Login ID', "NetID (without '@srmist.edu.in')", 'Student ID', 'Employee ID']) {
+      const r = resolveFieldKind(sig({ accessibleName: label }));
+      expect(r.kind).toBe('username');
+      expect(sensitivityForKind(r.kind)).toBe('high');
+    }
+    expect(resolveFieldKind(sig({ autocomplete: 'username' })).kind).toBe('username');
+    // it is HIGH, not CRITICAL -- fillable with per-origin confirmation, unlike the password.
+    expect(sensitivityForKind('username')).toBe('high');
+  });
 });
 
 describe('Signal 2 — content evidence', () => {
