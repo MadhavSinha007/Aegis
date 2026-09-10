@@ -173,6 +173,45 @@ test('real local vision fills the intended field without planner-channel leakage
   await info.attach('local-preview-status', { body: previewText, contentType: 'text/plain' });
 });
 
+test('FULLY OFFLINE: the whole private-fill flow completes with every non-loopback request hard-blocked', async ({ demo, baseURL }, info) => {
+  const { page, popup, context } = demo;
+
+  // The offline proof, in-harness: intercept EVERY request. Anything whose host is not
+  // loopback is aborted AND recorded. The planner (:8171) and analyzer (:8271) are loopback
+  // and pass through untouched; the fixture page is same-origin. If any code in the flow
+  // -- extension, popup, page, service worker -- tries to reach a CDN, a font host, a
+  // telemetry endpoint, a model registry, anything -- it lands here and fails the test.
+  const blockedExternal: string[] = [];
+  await context.route('**/*', route => {
+    const u = new URL(route.request().url());
+    const loopback = u.hostname === 'localhost' || u.hostname === '127.0.0.1' || u.hostname === '::1'
+      || u.hostname.startsWith('127.') || u.protocol === 'chrome-extension:' || u.protocol === 'data:';
+    // fallback() lets the fixture's earlier routes (the stub :8271 scene) still run; only a
+    // genuinely unrouted loopback request continues to the network.
+    if (loopback) return route.fallback();
+    blockedExternal.push(`${route.request().method()} ${u.href}`);
+    return route.abort('blockedbyclient');
+  });
+
+  await page.goto(`${baseURL}/fixture`);
+  await page.bringToFront();
+  await popup.getByRole('button', { name: 'Run private fill' }).click();
+
+  // Identical terminal state to the online run -- no silent degradation, no alternate path.
+  await expect(popup.getByRole('status')).toHaveText('Filled locally. Task cleared.', { timeout: 30_000 });
+  await expect(popup.getByRole('status')).toHaveAttribute('data-reason', 'success');
+  await expect(page.getByLabel('Shipping address', { exact: true })).toHaveValue('991 Vault Lane, Testville 00000');
+  await expect(popup.locator('#metrics')).toContainText('PP-OCRv4');
+  await expect(popup.locator('#planner-mode')).toHaveText('Planner: deterministic (demo)');
+
+  // The hard artifact: not one external request was attempted anywhere in the flow.
+  await info.attach('offline-blocked-external-requests', {
+    body: blockedExternal.length ? blockedExternal.join('\n') : '(none — no external request was attempted)',
+    contentType: 'text/plain',
+  });
+  expect(blockedExternal).toEqual([]);
+});
+
 test('local preview uses the device-local analyzer when it is running (D2)', async ({ demo, baseURL }) => {
   const { page, popup } = demo;
   let sceneBody: { imageBase64?: string; texts?: string[] } | undefined;
