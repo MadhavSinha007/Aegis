@@ -1,0 +1,89 @@
+{
+  "set": "disclosure-policy",
+  "note": "MINIM two-metric framing. SEPARATE from the frozen PII text eval and the field-resolution eval. Do not merge.",
+  "cases": [
+    {
+      "fixture": "shipping-with-distractors",
+      "taskGoal": "fill-shipping-address",
+      "taskCriticalContextPreservation": 1,
+      "taskIrrelevantSensitiveLeakage": 0,
+      "preservedOf": "5/5",
+      "leakedOf": "0/4",
+      "policyMismatches": [],
+      "rows": [
+        {
+          "selector": "#s-name",
+          "kind": "name",
+          "sensitivity": "low",
+          "necessity": "high",
+          "policy": "keep",
+          "expectedPolicy": "keep"
+        },
+        {
+          "selector": "#s-addr",
+          "kind": "address-line1",
+          "sensitivity": "low",
+          "necessity": "high",
+          "policy": "keep",
+          "expectedPolicy": "keep"
+        },
+        {
+          "selector": "#s-city",
+          "kind": "address-level2",
+          "sensitivity": "low",
+          "necessity": "high",
+          "policy": "keep",
+          "expectedPolicy": "keep"
+        },
+        {
+          "selector": "#s-state",
+          "kind": "address-level1",
+          "sensitivity": "low",
+          "necessity": "high",
+          "policy": "keep",
+          "expectedPolicy": "keep"
+        },
+        {
+          "selector": "#s-pin",
+          "kind": "postal-code",
+          "sensitivity": "low",
+          "necessity": "high",
+          "policy": "keep",
+          "expectedPolicy": "keep"
+        },
+        {
+          "selector": "#s-aadhaar",
+          "kind": "aadhaar",
+          "sensitivity": "high",
+          "necessity": "low",
+          "policy": "remove",
+          "expectedPolicy": "remove"
+        },
+        {
+          "selector": "#s-card",
+          "kind": "card-number",
+          "sensitivity": "high",
+          "necessity": "low",
+          "policy": "remove",
+          "expectedPolicy": "remove"
+        },
+        {
+          "selector": "#d-otp",
+          "kind": "otp",
+          "sensitivity": "high",
+          "necessity": "low",
+          "policy": "remove",
+          "expectedPolicy": "remove"
+        },
+        {
+          "selector": "#d-balance",
+          "kind": "unknown",
+          "sensitivity": "high",
+          "necessity": "low",
+          "policy": "remove",
+          "expectedPolicy": "remove"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "note": "Disclosure-policy eval. SEPARATE from the frozen 44-sample PII text eval AND from the field-resolution eval. Reports MINIM's two metrics per case: task-critical context preservation, and task-irrelevant sensitive leakage. Never merge these numbers into one accuracy figure.",
+  "cases": [
+    {
+      "fixture": "shipping-with-distractors",
+      "taskGoal": "fill-shipping-address",
+      "targetFormSelector": "#ship",
+      "fields": [
+        { "selector": "#s-name",    "expectedSensitivity": "low",  "taskCritical": true,  "expectedPolicy": "keep" },
+        { "selector": "#s-addr",    "expectedSensitivity": "low",  "taskCritical": true,  "expectedPolicy": "keep" },
+        { "selector": "#s-city",    "expectedSensitivity": "low",  "taskCritical": true,  "expectedPolicy": "keep" },
+        { "selector": "#s-state",   "expectedSensitivity": "low",  "taskCritical": true,  "expectedPolicy": "keep" },
+        { "selector": "#s-pin",     "expectedSensitivity": "low",  "taskCritical": true,  "expectedPolicy": "keep" },
+
+        { "selector": "#s-aadhaar", "expectedSensitivity": "high", "taskCritical": false, "expectedPolicy": "remove", "sensitiveIrrelevant": true },
+        { "selector": "#s-card",    "expectedSensitivity": "high", "taskCritical": false, "expectedPolicy": "remove", "sensitiveIrrelevant": true },
+
+        { "selector": "#d-otp",     "expectedSensitivity": "high", "taskCritical": false, "expectedPolicy": "remove", "sensitiveIrrelevant": true },
+        { "selector": "#d-balance", "expectedSensitivity": "high", "taskCritical": false, "expectedPolicy": "remove", "sensitiveIrrelevant": true }
+      ]
+    }
+  ]
+}

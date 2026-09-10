@@ -76,7 +76,7 @@ export function validate(scanId, fills, opts = {}) {
     valueRefKind,
     confirmedHighOrigins: new Set(opts.confirmedHighOrigins ?? []),
   };
-  const plan = { schema_version: '1.0.0', actions };
+  const plan = { schema_version: '1.1.0', actions };
   const verdict = validateActionPlan(plan, scanId, ctx);
   // map refs back to selectors for the report
   const refToSel = {};

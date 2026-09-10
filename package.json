@@ -28,6 +28,7 @@
     "model:download": "node scripts/download-model.mjs",
     "eval:fields": "node scripts/eval-field-resolution.mjs",
     "eval:redteam": "node scripts/eval-red-team.mjs",
+    "eval:disclosure": "node scripts/eval-disclosure.mjs",
     "phase2:fixtures": "node scripts/build-phase2-manifest.mjs && node scripts/generate-phase2-fixtures.mjs && node scripts/measure-phase2-fixtures.mjs && node scripts/freeze-phase2-split.mjs"
   },
   "dependencies": {

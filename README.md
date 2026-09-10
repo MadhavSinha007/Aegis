@@ -1,8 +1,11 @@
 # Aegis · SIH PS 26171 (ISRO)
 
 On-device visual perception for browser agents: a browser extension that perceives
-the page locally, redacts anything identifying before it can leave the machine, and
-lets a server-side VLM plan actions over placeholders it can never resolve.
+the page locally and applies a **Keep/Abstract/Remove disclosure policy** — driven by
+independent sensitivity and necessity scores per element, grounded in Contextual
+Integrity (Nissenbaum 2004) and the local-broker pattern of Minim (ICML 2026) — before
+anything can leave the machine, letting a server-side VLM plan actions over placeholders
+it can never resolve. See [docs/SANITIZATION-DESIGN.md](docs/SANITIZATION-DESIGN.md).
 
 This repository is a **merge of two lines of work** that were built in parallel
 against the same problem statement. Both are kept intact:
