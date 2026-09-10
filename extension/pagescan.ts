@@ -198,6 +198,8 @@ import {
           type: el.getAttribute('type') || '',
           autocomplete: el.getAttribute('autocomplete') || '',
           nameAttr: `${el.getAttribute('name') || ''} ${el.id || ''}`,
+          label: accessibleName(el),
+          placeholder: `${el.getAttribute('placeholder') || ''} ${el.getAttribute('title') || ''}`,
           authorMarked: el.getAttribute('data-sensitive') != null,
         }),
         inShadow: el.getRootNode() instanceof ShadowRoot,

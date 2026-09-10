@@ -29,7 +29,7 @@ describe('pagescan-core', () => {
   });
 
   describe('sensitivityOf', () => {
-    const base = { tag: 'input', type: 'text', autocomplete: '', nameAttr: '', authorMarked: false };
+    const base = { tag: 'input', type: 'text', autocomplete: '', nameAttr: '', label: '', placeholder: '', authorMarked: false };
 
     it('flags password inputs HIGH at zero inference cost', () => {
       expect(sensitivityOf({ ...base, type: 'password' })).toEqual({
@@ -50,8 +50,26 @@ describe('pagescan-core', () => {
       expect(sensitivityOf({ ...base, type: 'email' }).level).toBe('low');
     });
 
-    it('leaves a plain text input unflagged', () => {
+    it('flags a PII field by its visible label / placeholder, no DOM signal needed', () => {
+      // exactly the Haryana-form case: type=text, no autocomplete, generic name
+      expect(sensitivityOf({ ...base, label: 'email address' }).level).toBe('low');
+      expect(sensitivityOf({ ...base, placeholder: 'name@mail.com' }).level).toBe('low');
+      expect(sensitivityOf({ ...base, label: 'mobile number', placeholder: '10-digit number' }).level).toBe('low');
+      expect(sensitivityOf({ ...base, label: "father's name" }).level).toBe('low');
+      expect(sensitivityOf({ ...base, label: 'date of birth' }).level).toBe('low');
+      expect(sensitivityOf({ ...base, nameAttr: 'txtcity' }).level).toBe('low');
+    });
+
+    it('flags identity numbers HIGH by label', () => {
+      expect(sensitivityOf({ ...base, label: 'Aadhaar number' }).level).toBe('high');
+      expect(sensitivityOf({ ...base, label: 'PAN Card' }).level).toBe('high');
+      expect(sensitivityOf({ ...base, placeholder: 'Passport No.' }).level).toBe('high');
+    });
+
+    it('leaves a plain non-PII input unflagged', () => {
       expect(sensitivityOf(base)).toEqual({ level: 'none', reasons: [] });
+      expect(sensitivityOf({ ...base, label: 'Search', placeholder: 'Enter CAPTCHA' })).toEqual({ level: 'none', reasons: [] });
+      expect(sensitivityOf({ ...base, label: 'Quantity' }).level).toBe('none');
     });
   });
 });
