@@ -16,7 +16,7 @@ const normalizeFixtureUrl = (url: string) => url.replace(/[?#].*$/, '').replace(
 type Reason = 'success' | 'observation-failed' | 'wrong-tab' | 'permission-needed' |
   'field-not-visible' | 'field-not-empty' | 'capture-failed' | 'vision-failed' |
   'stale-observation' | 'planner-action-rejected' | 'execution-rejected' | 'timeout' |
-  'cancelled' | 'navigated' | 'address-needed';
+  'cancelled' | 'navigated' | 'address-needed' | 'planner-blocked';
 class RunError extends Error { constructor(public reason: Reason, message: string) { super(message); } }
 function fail(reason: Reason, message: string): never { throw new RunError(reason, message); }
 type Run = {
@@ -142,8 +142,12 @@ async function plannerMode(run: Run): Promise<'deterministic' | 'vlm' | 'unknown
     return 'unavailable';
   }
 }
-async function plan(run: Run, message: { taskId: string; ok: boolean; textPixels: number }) {
+async function plan(run: Run, message: { taskId: string; ok: boolean; textPixels: number; blocked?: string }) {
   live(run);
+  // Fail CLOSED: the popup runs the redaction chokepoint (planner-gate.toPlannerInput) before
+  // it ever reports vision success. If the analyzer was down / slow / empty / malformed the
+  // popup sends { ok:false, blocked:<reason> } and the planner is NOT invoked at all.
+  if (message.blocked) fail('planner-blocked', `Planner blocked: ${message.blocked}`);
   if (run.stage !== 'vision' || message.taskId !== run.binding?.taskId || message.ok !== true) {
     fail('vision-failed', 'Vision failed');
   }
@@ -192,6 +196,7 @@ const STATUS: Record<Reason, string> = {
   'field-not-empty': 'Blocked: the field already has a value. Clear it yourself if you want to replace it, then retry.',
   'capture-failed': 'Blocked: screen capture failed. Wait a moment (Chrome limits how often this can run) and retry.',
   'vision-failed': 'Blocked: vision, planner or freshness check failed.',
+  'planner-blocked': 'Blocked: the device-local analyzer is unavailable, so no planner input could be sanitized. The planner was not called.',
   'stale-observation': 'Blocked: vision, planner or freshness check failed.',
   'planner-action-rejected': 'Blocked: vision, planner or freshness check failed.',
   'execution-rejected': 'Blocked: vision, planner or freshness check failed.',

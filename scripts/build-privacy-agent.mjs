@@ -20,6 +20,15 @@ const analyzerPort = Number(process.env.BUILD_ANALYZER_PORT || 8271);
 // races are deterministic in e2e. 0 everywhere except the isolated e2e build (dead-code
 // eliminated when 0). See extension/global.d.ts.
 const previewPaceMs = Number(process.env.BUILD_PREVIEW_PACE_MS || 0);
+// Dev-only escape hatch: let planner inputs bypass the redaction chokepoint (planner-gate.ts).
+// Hard-wired false unless BUILD_DEV=1 AND BUILD_ALLOW_UNREDACTED_PLANNER=1 -- a normal build
+// (npm run build, the e2e build, any release) can never turn it on. Dead-code eliminated when
+// false. planner-gate logs a loud red banner on every call when it is true.
+const allowUnredactedPlanner =
+  process.env.BUILD_DEV === '1' && process.env.BUILD_ALLOW_UNREDACTED_PLANNER === '1';
+if (allowUnredactedPlanner) {
+  console.warn('\n  ⚠  BUILD_ALLOW_UNREDACTED_PLANNER=1 — this build sends UNREDACTED planner input. DEV ONLY.\n');
+}
 
 async function verified(path, sha256) {
   const data = await readFile(path).catch(() => {
@@ -48,7 +57,10 @@ for (const file of ['ort.wasm.min.mjs', 'ort-wasm-simd-threaded.mjs', 'ort-wasm-
   await copyFile(`node_modules/onnxruntime-web/dist/${file}`, `${outDir}/vendor/${file}`);
 }
 const common = { bundle: true, target: 'chrome120', sourcemap: false, logLevel: 'info',
-  define: { PRIVACY_AGENT_PORT: String(port), ANALYZER_PORT: String(analyzerPort), PREVIEW_PACE_MS: String(previewPaceMs) } };
+  define: {
+    PRIVACY_AGENT_PORT: String(port), ANALYZER_PORT: String(analyzerPort),
+    PREVIEW_PACE_MS: String(previewPaceMs), ALLOW_UNREDACTED_PLANNER: String(allowUnredactedPlanner),
+  } };
 const configs = [
   { ...common, entryPoints: ['extension/background.ts'], outfile: `${outDir}/background.js`, format: 'esm' },
   { ...common, entryPoints: ['extension/content.ts'], outfile: `${outDir}/content.js`, format: 'iife' },

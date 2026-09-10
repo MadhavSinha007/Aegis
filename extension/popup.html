@@ -32,6 +32,11 @@
       <p class="note">Held in this popup only until the task is captured, then cleared from this field. Run fills this address into the website, which can then read it. Leave blank only for the synthetic localhost fixture.</p>
       <div class="actions"><button id="run" type="button">Run private fill</button><button id="cancel" type="button" disabled>Cancel</button></div>
       <details><summary>What leaves this device?</summary><pre id="payload">No request sent.</pre></details>
+      <details><summary>View planner input (what the model actually received)</summary>
+        <p id="planner-input-status" class="note" role="status" aria-live="polite">No planner input built yet.</p>
+        <pre id="planner-input-context">—</pre>
+        <img id="planner-input-image" class="hidden" alt="Redacted screenshot handed to the planner">
+      </details>
       <p id="planner-mode" class="note"></p>
       <p id="decision" class="note" aria-live="polite"></p>
       <p id="metrics" class="note"></p>

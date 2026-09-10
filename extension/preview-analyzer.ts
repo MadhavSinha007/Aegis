@@ -4,9 +4,8 @@
 // When the analyzer service isn't running this returns { outcome: 'unavailable' } and the
 // caller falls back to buildLocalPreview().
 import { analyzeScene } from './analyzer-io';
+import { redactImage, type Rect } from './redact-canvas';
 import type { TextRegion } from './preview';
-
-const MASK_MARGIN_PX = 10;
 
 export interface AnalyzerPreviewResult {
   outcome: 'redacted' | 'unavailable' | 'error';
@@ -40,32 +39,12 @@ export async function buildAnalyzerPreview(
   if (!scene) return nil('unavailable');
   if (signal?.aborted) return nil('error');
 
-  const image = new Image();
-  image.src = screenshotDataUrl;
-  try {
-    await image.decode();
-  } catch {
-    return nil('error');
-  }
-  if (!image.naturalWidth || !image.naturalHeight) return nil('error');
-
-  const canvas = document.createElement('canvas');
-  canvas.width = image.naturalWidth;
-  canvas.height = image.naturalHeight;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return nil('error');
-  ctx.drawImage(image, 0, 0);
-
   const pii = new Set<string>();
   const secrets = new Set<string>();
-  const mask = (x: number, y: number, w: number, h: number) => {
-    ctx.fillRect(x - MASK_MARGIN_PX, y - MASK_MARGIN_PX, w + MASK_MARGIN_PX * 2, h + MASK_MARGIN_PX * 2);
-  };
-  ctx.fillStyle = '#000000';
-  let masked = 0;
+  const rects: Rect[] = [];
 
   // OCR-side hits: server boxes are in the screenshot's own (device) pixels == canvas pixels.
-  for (const [x, y, w, h] of scene.redactions) { mask(x, y, w, h); masked++; }
+  for (const [x, y, w, h] of scene.redactions) rects.push({ x, y, width: w, height: h });
   for (const line of scene.lines) { line.pii.forEach(t => pii.add(t)); line.secrets.forEach(t => secrets.add(t)); }
 
   // DOM-text hits: the finding's index points at regions[index]; its boxes are CSS px.
@@ -75,15 +54,21 @@ export async function buildAnalyzerPreview(
     const region = regions[f.index];
     if (!region) continue;
     for (const b of region.boxes) {
-      mask(b.x * devicePixelRatio, b.y * devicePixelRatio, b.width * devicePixelRatio, b.height * devicePixelRatio);
-      masked++;
+      rects.push({ x: b.x * devicePixelRatio, y: b.y * devicePixelRatio, width: b.width * devicePixelRatio, height: b.height * devicePixelRatio });
     }
+  }
+
+  let redactedDataUrl: string;
+  try {
+    redactedDataUrl = await redactImage(screenshotDataUrl, rects);
+  } catch {
+    return nil('error');
   }
 
   return {
     outcome: 'redacted',
-    redactedDataUrl: canvas.toDataURL('image/png'),
-    maskedRegionCount: masked,
+    redactedDataUrl,
+    maskedRegionCount: rects.length,
     piiTypes: [...pii].sort(),
     secretTypes: [...secrets].sort(),
     ocrEngine: scene.ocrEngine,

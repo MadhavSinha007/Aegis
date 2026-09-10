@@ -1,6 +1,8 @@
 import { inspectScreenshot } from './vision';
 import { buildLocalPreview, type TextRegion } from './preview';
 import { buildAnalyzerPreview } from './preview-analyzer';
+import { toPlannerInput, PlannerBlocked } from './planner-gate';
+import type { SanitizedContext } from './contract';
 import { KIND_LABEL, type FieldKind } from './autofill-protocol';
 import { scanFeedback, revealScanResult } from './scan-feedback';
 const pageScanFeedback = scanFeedback(document.querySelector<HTMLElement>('#page-scan-feedback')!);
@@ -22,6 +24,37 @@ const PLANNER_LABEL: Record<string, string> = {
 };
 const previewStatus = document.querySelector<HTMLElement>('#preview-status')!;
 const previewImage = document.querySelector<HTMLImageElement>('#preview-image')!;
+const plannerInputStatus = document.querySelector<HTMLElement>('#planner-input-status')!;
+const plannerInputContext = document.querySelector<HTMLElement>('#planner-input-context')!;
+const plannerInputImage = document.querySelector<HTMLImageElement>('#planner-input-image')!;
+
+/** The "view planner input" audit panel: the literal SanitizedContext + redacted screenshot
+ *  the model received on the last request, or the block reason if none was built. */
+function renderPlannerInputPanel(
+  context: SanitizedContext | null,
+  redactedScreenshot: string | null,
+  audit: { redactionCount: number; piiTypes: string[]; secretTypes: string[]; analyzerMs: number } | null,
+  blocked?: string,
+) {
+  if (!context) {
+    plannerInputStatus.textContent = blocked
+      ? `Planner NOT invoked — input blocked (${blocked}). Nothing was sent.`
+      : 'No planner input built yet.';
+    plannerInputContext.textContent = '—';
+    plannerInputImage.classList.add('hidden');
+    plannerInputImage.removeAttribute('src');
+    return;
+  }
+  const kinds = [...(audit?.piiTypes ?? []), ...(audit?.secretTypes ?? [])];
+  plannerInputStatus.textContent =
+    `Sanitized locally: ${context.fields.length} field(s), ${audit?.redactionCount ?? 0} region(s) redacted` +
+    (kinds.length ? ` [${kinds.slice(0, 6).join(', ')}]` : '') + ` · ${audit?.analyzerMs ?? 0} ms.`;
+  plannerInputContext.textContent = JSON.stringify(context, null, 2);
+  if (redactedScreenshot) {
+    plannerInputImage.src = redactedScreenshot;
+    plannerInputImage.classList.remove('hidden');
+  }
+}
 // Reconnect only for a fresh user action. Never replay a task callback into a new worker.
 let port!: chrome.runtime.Port;
 let portConnected = false;
@@ -103,13 +136,43 @@ onBackgroundMessage(message => {
     activePlannerMode = message.plannerMode;
     plannerMode.textContent = PLANNER_LABEL[message.plannerMode] ?? PLANNER_LABEL.unknown;
     status.textContent = 'Running local vision…';
-    void inspectScreenshot(message.screenshot).then(result => {
+    // The redaction chokepoint. Every planner input is built here, from the analyzer's
+    // perception, with redaction burned in. If the analyzer is down / slow / empty / malformed
+    // this throws and we report { ok:false, blocked } -> background does NOT call the planner.
+    // Runs BEFORE inspectScreenshot's VISION so a gate failure wins.
+    const dpr = message.textRegions?.supported ? message.textRegions.devicePixelRatio : 1;
+    const domText = message.textRegions?.supported
+      ? (message.textRegions.regions as TextRegion[]).map(r => r.text) : [];
+    void (async () => {
+      let vision: { textPixels: number };
+      try {
+        vision = await inspectScreenshot(message.screenshot);
+      } catch {
+        if (token === generation) send({ type: 'VISION', taskId: message.taskId, ok: false });
+        return;
+      }
       if (token !== generation) return;
-      metrics.textContent = `PP-OCRv4 · ${Math.round(result.milliseconds)} ms inference · ${result.textPixels} text pixels · ${result.width}×${result.height} map`;
-      send({ type: 'VISION', taskId: message.taskId, ok: true, textPixels: result.textPixels });
-    }).catch(() => {
-      if (token === generation) send({ type: 'VISION', taskId: message.taskId, ok: false });
-    });
+      metrics.textContent = `PP-OCRv4 · ${vision.textPixels} text pixels`;
+      try {
+        const gated = await toPlannerInput({
+          pageId: crypto.randomUUID(),
+          originClass: 'unknown',
+          constraints: ['fill'],
+          fields: [],
+          screenshotDataUrl: message.screenshot,
+          domText,
+          devicePixelRatio: dpr,
+        });
+        if (token !== generation) return;
+        renderPlannerInputPanel(gated.context, gated.redactedScreenshotDataUrl, gated.audit);
+        send({ type: 'VISION', taskId: message.taskId, ok: true, textPixels: vision.textPixels });
+      } catch (e) {
+        if (token !== generation) return;
+        const reason = e instanceof PlannerBlocked ? e.reason : 'analyzer-error';
+        renderPlannerInputPanel(null, null, null, reason);
+        send({ type: 'VISION', taskId: message.taskId, ok: false, blocked: reason });
+      }
+    })();
     // Local-only, additive, best-effort: never affects the real gating/fill decision above or
     // what background.ts actually sends. A failure here only means "no local preview shown".
     if (message.textRegions?.supported) {

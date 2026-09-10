@@ -15,3 +15,9 @@ declare const PREVIEW_PACE_MS: number;
 // Device-local analyzer service port (OCR/PII/secrets), same build-time `define` discipline
 // as PRIVACY_AGENT_PORT. Default 8271. Never read from any runtime source.
 declare const ANALYZER_PORT: number;
+
+// Dev-only: when true, planner inputs may bypass the redaction chokepoint (planner-gate.ts).
+// Build-time `define`, hard-wired `false` for every normal/e2e/release build (the check in
+// planner-gate is then dead-code eliminated). Only BUILD_DEV=1 + BUILD_ALLOW_UNREDACTED_PLANNER=1
+// flips it, and planner-gate logs a loud banner whenever it is on.
+declare const ALLOW_UNREDACTED_PLANNER: boolean;

@@ -11,18 +11,24 @@ action → execute locally**. Status of each stage, honest, as of the current tr
 | **OCR** | ✅ **real + wired** | `server/analyzer.py` `POST /analyze/ocr`, `server/ocr.py` (RapidOCR / PP-OCRv4), `extension/analyzer-io.ts`, `scan.ts` | Full detect + angle-cls + recognise on a device-local loopback service (`.venv-analyzer`, CPython 3.12). The **Page perception** scan calls `/analyze/scene` best-effort and shows the result; `extension/vision.ts` still provides the fast in-popup text-presence gate. | In-browser recogniser remains slow — the server path is the real one. Not yet wired into the *fill* flows. |
 | **PII detection** | ✅ **real (server)** | `server/analyzer.py` `POST /analyze/pii`, `server/pii.py` (Presidio + spaCy `en_core_web_lg`), `server/pii_india.py`, `server/eval_pii.py` | spaCy NER + Presidio regex/checksum + custom recognisers: permissive EMAIL (reserved-TLD safe), STREET_ADDRESS, and India IN_AADHAAR (Verhoeff) / IN_PAN / IN_GST / IN_IFSC / IN_MOBILE / IN_VOTER / IN_PASSPORT. `redactable_only` drops DATE_TIME/URL/NRP from the mask decision. **Frozen phase2 eval: address 12/12, well-formed email ≥ 0.8, historical `email-tuning-04` leak closed, benign false-positive rate 0.00** (regressions guarded by `test_pii_eval.py`). Scores are heuristic weights, not probabilities. | Split-token emails (`karan.mehta3@` + `testcorp-3.test`) and bare 5-digit phone fragments still missed (~9 hard regions). Not yet wired into an extension flow (A3). |
 | **Secret detection** | 🟡 **minimal (server) + DOM-signal** | `server/secrets.py`, `server/analyzer.py` `/analyze/scene`, `pagescan-core.ts` `sensitivityOf` | Offline high-signal token shapes (AWS / GitHub PAT / Slack / Stripe / Google API key / JWT / private-key block / key=value) + Shannon-entropy fallback. No network, no live verification. Plus the existing DOM-signal field flagging (password/payment/credential fields). | Deliberately small — lower value for form-fill (user's call). Swap in `detect-secrets` if it grows. |
-| **Redaction** | 🟡 rects computed (server), not yet applied | `server/analyzer.py` `POST /analyze/scene`, `extension/preview.ts` (local canvas mask) | `/analyze/scene` does the whole **detect → redact** stage in one call: image → OCR → PII + secrets per line → a redaction box for every sensitive line, plus `{index, types}` for caller-supplied DOM text. Response is content-free (types + geometry only). `preview.ts` still black-boxes regions on a local canvas. | The scene rects aren't yet consumed by the extension (A3). Outbound boundary is still full-withholding; sending a sanitized image is a separate design gated on these eval numbers. No structural (canvas/SVG/iframe) redaction. |
+| **Redaction** | ✅ **mandatory on the planner path** | `server/analyzer.py` `/analyze/scene`, `extension/redact-canvas.ts`, `extension/planner-gate.ts`, `extension/preview-analyzer.ts` | `toPlannerInput()` is the single chokepoint every planner input passes through: `/analyze/scene` → burn every redaction rect into the screenshot → emit a contract-valid `SanitizedContext`. **Fails CLOSED** — analyzer down / slow / empty / malformed ⇒ `PlannerBlocked`, planner not invoked, UI says so (4 e2e leak tests). Unredacted input needs `BUILD_DEV=1 BUILD_ALLOW_UNREDACTED_PLANNER=1`, off in every normal/e2e/release build, loud when on. "View planner input" panel shows the literal payload + redacted image. | No structural (canvas/SVG/iframe) redaction. Deterministic `/plan` payload is still protocol-2 enums; migrating it to Schema A on the wire is follow-up. |
 | **Face detection** | ❌ not started | — | Nothing. No model, no code. | Needs an on-device face detector (e.g. a small ONNX/BlazeFace) run on the opaque-region work list from DOM understanding, feeding the redaction stage. |
 
 ## The pipeline as wired end to end today
 
 ```
-PERCEIVE            SANITIZE                 PLAN                 VALIDATE            EXECUTE
-DOM inventory   →   full withholding     →   local Qwen over  →  schema + binding →  local fill,
-+ coarse OCR       (no pixels/text out)     enums + opaque       + one-use +         no submit
-text-presence      [selective redaction     refs (protocol       freshness re-check
-gate               is local-preview only]   2 and 3)
+PERCEIVE            SANITIZE                     PLAN                 VALIDATE            EXECUTE
+DOM inventory   →   planner-gate chokepoint  →  local Qwen over  →  schema + binding →  local fill,
++ coarse OCR       analyzer → redact rects →    enums + opaque       + one-use +         no submit
+text-presence      SanitizedContext (Schema     refs (protocol       freshness re-check
+gate               A). Fail CLOSED on any        2 and 3)
+                   analyzer failure.
 ```
+
+The contract: two versioned JSON Schemas in [`contract/`](../contract/) —
+`SanitizedContext` (A, local→planner) and `ActionPlan` (B, planner→local), with
+`assert*` validators on both sides that reject rather than coerce, and a CI
+negative-assertion scan. Planner-agnostic (Qwen now, MCP agents later).
 
 - **Stages that are production-grade in this slice:** DOM understanding, Action validation, the sanitized transport (`/plan`, `/autofill`, `/scan` — all counts/enums/opaque-refs only), and the local Qwen client (bounded, fail-closed).
 - **Stages that exist but only in the local-preview side-branch (nothing they produce leaves the device or affects the fill decision):** OCR recognition, PII regex classification, selective redaction.
