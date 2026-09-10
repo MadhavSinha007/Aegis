@@ -152,6 +152,32 @@ test('real local vision fills the intended field without planner-channel leakage
   await info.attach('local-preview-status', { body: previewText, contentType: 'text/plain' });
 });
 
+test('local preview uses the device-local analyzer when it is running (D2)', async ({ demo, baseURL }) => {
+  const { page, popup } = demo;
+  let sceneBody: { imageBase64?: string; texts?: string[] } | undefined;
+  await demo.context.route('http://localhost:8271/analyze/scene', async route => {
+    sceneBody = JSON.parse(route.request().postData() || '{}');
+    await route.fulfill({ contentType: 'application/json', body: JSON.stringify({
+      protocol: 1, ocrEngine: 'rapidocr-ppocrv4',
+      lines: [{ box: [20, 20, 200, 16], pii: ['STREET_ADDRESS'], secrets: [], redact: true }],
+      textFindings: [{ index: 0, pii: ['STREET_ADDRESS'], secrets: [] }],
+      redactions: [[20, 20, 200, 16]],
+    }) });
+  });
+  await page.goto(`${baseURL}/fixture?variant=preview`);
+  await page.bringToFront();
+  await popup.getByRole('button', { name: 'Run private fill' }).click();
+
+  await expect(popup.locator('#preview-status')).toContainText('masked locally via analyzer', { timeout: 60_000 });
+  await expect(popup.locator('#preview-status')).toContainText('STREET_ADDRESS');
+  await popup.locator('details', { hasText: 'Local sanitized preview' }).locator('summary').click();
+  await expect(popup.locator('#preview-image')).toBeVisible();
+  // the analyzer got the screenshot and the DOM text runs -- and nothing went to the planner
+  expect(sceneBody?.imageBase64).toMatch(/^data:image\/png;base64,/);
+  expect(Array.isArray(sceneBody?.texts)).toBe(true);
+  expect(demo.requests.filter(r => JSON.parse(r).url.endsWith('/plan'))).toHaveLength(1);
+});
+
 test('supported page produces a real nonempty masked preview with opaque GT coverage', async ({ demo, baseURL }, info) => {
   test.setTimeout(180_000); // packaged unthreaded-WASM recognition in the popup is slow
   const { page, popup, requests } = demo;
@@ -169,8 +195,12 @@ test('supported page produces a real nonempty masked preview with opaque GT cove
   const VAULT = '991 Vault Lane, Testville 00000'; // filled locally, must never be on the wire
   const planReqs = () => requests.filter(r => JSON.parse(r).url.endsWith('/plan'));
   expect(planReqs()).toHaveLength(1); // exactly the one gating request; the preview build issues none
-  expect(requests.join('')).not.toContain(SECRET);
-  expect(requests.join('')).not.toContain(VAULT);
+  // The planner channel (:8172 /plan|/scan) must carry no page text. The device-local
+  // analyzer (:8271 /analyze/*) is a different trust tier -- it exists to receive the
+  // screenshot + DOM text FOR redaction, so it is excluded from the planner-leak ledger.
+  const plannerWire = requests.filter(r => !JSON.parse(r).url.includes('/analyze/')).join('');
+  expect(plannerWire).not.toContain(SECRET);
+  expect(plannerWire).not.toContain(VAULT);
 
   // Ground truth measured INDEPENDENTLY of the extension: the TEXT NODE's own rect (a Range
   // over its contents) for both the sensitive address and a benign label -- the same geometry
@@ -243,8 +273,9 @@ test('supported page produces a real nonempty masked preview with opaque GT cove
   await expect(page.getByLabel('Shipping address', { exact: true })).toHaveValue(VAULT);
   expect(planReqs()).toHaveLength(1);
   const serverLog = await readFile('test-results/server.log', 'utf8');
+  const plannerWire2 = requests.filter(r => !JSON.parse(r).url.includes('/analyze/')).join('');
   for (const leak of [SECRET, VAULT]) {
-    expect(requests.join('')).not.toContain(leak);
+    expect(plannerWire2).not.toContain(leak);   // planner channel (:8172) only; analyzer is a device-local tier
     expect(serverLog).not.toContain(leak);
   }
 });

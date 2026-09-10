@@ -1,5 +1,6 @@
 import { inspectScreenshot } from './vision';
 import { buildLocalPreview, type TextRegion } from './preview';
+import { buildAnalyzerPreview } from './preview-analyzer';
 import { KIND_LABEL, type FieldKind } from './autofill-protocol';
 import { scanFeedback, revealScanResult } from './scan-feedback';
 const pageScanFeedback = scanFeedback(document.querySelector<HTMLElement>('#page-scan-feedback')!);
@@ -121,26 +122,39 @@ onBackgroundMessage(message => {
       // dropped as "stale". The captured AbortSignal is the correct liveness check -- only an
       // actual supersede (new run / Cancel / disconnect) aborts it.
       const signal = previewAbort.signal;
-      void buildLocalPreview(message.screenshot, regions, message.textRegions.devicePixelRatio, { signal })
-        .then(preview => {
-          if (signal.aborted) return;
-          if (preview.outcome === 'redacted' && preview.redactedDataUrl) {
-            previewImage.src = preview.redactedDataUrl;
-            previewImage.classList.remove('hidden');
-            previewStatus.textContent = `Not sent. ${preview.maskedRegionCount} region(s) masked locally · ` +
-              `${Math.round(preview.timingMs.total)} ms.`;
-          } else {
-            const reasonText = {
-              'uncertain-region': '(a text region was below the reliable recognition threshold)',
-              'too-many-regions': '(too much text on this page to preview quickly)',
-              'region-too-wide': '(a text region was too wide to read reliably)',
-              'time-budget-exceeded': '(local preview took too long here)',
-              'cancelled': '(run superseded)',
-              'unsupported-structure': '',
-            }[preview.withheldReason ?? 'unsupported-structure'] ?? '';
-            previewStatus.textContent = `Not sent. Preview withheld ${reasonText}.`;
-          }
-        })
+      const dpr = message.textRegions.devicePixelRatio;
+      void (async () => {
+        // D2: prefer the device-local analyzer (OCR + Presidio PII + secret shapes). If it
+        // isn't running it returns 'unavailable' and we fall back to the in-popup OCR + regex.
+        const viaAnalyzer = await buildAnalyzerPreview(message.screenshot, regions, dpr, signal).catch(() => null);
+        if (signal.aborted) return;
+        if (viaAnalyzer && viaAnalyzer.outcome === 'redacted' && viaAnalyzer.redactedDataUrl) {
+          previewImage.src = viaAnalyzer.redactedDataUrl;
+          previewImage.classList.remove('hidden');
+          const kinds = [...viaAnalyzer.piiTypes, ...viaAnalyzer.secretTypes];
+          previewStatus.textContent = `Not sent. ${viaAnalyzer.maskedRegionCount} region(s) masked locally via analyzer` +
+            (kinds.length ? ` [${kinds.slice(0, 6).join(', ')}]` : '') + ` · ${Math.round(viaAnalyzer.timingMs)} ms.`;
+          return;
+        }
+        const preview = await buildLocalPreview(message.screenshot, regions, dpr, { signal });
+        if (signal.aborted) return;
+        if (preview.outcome === 'redacted' && preview.redactedDataUrl) {
+          previewImage.src = preview.redactedDataUrl;
+          previewImage.classList.remove('hidden');
+          previewStatus.textContent = `Not sent. ${preview.maskedRegionCount} region(s) masked locally · ` +
+            `${Math.round(preview.timingMs.total)} ms.`;
+        } else {
+          const reasonText = {
+            'uncertain-region': '(a text region was below the reliable recognition threshold)',
+            'too-many-regions': '(too much text on this page to preview quickly)',
+            'region-too-wide': '(a text region was too wide to read reliably)',
+            'time-budget-exceeded': '(local preview took too long here)',
+            'cancelled': '(run superseded)',
+            'unsupported-structure': '',
+          }[preview.withheldReason ?? 'unsupported-structure'] ?? '';
+          previewStatus.textContent = `Not sent. Preview withheld ${reasonText}.`;
+        }
+      })()
         .catch(() => { if (!signal.aborted) previewStatus.textContent = 'Not sent. Preview unavailable.'; })
         .finally(() => { if (signal === previewAbort.signal) { previewBuilding = false; refreshCancel(); } });
     } else {
