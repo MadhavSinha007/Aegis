@@ -14,7 +14,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-CONTRACT_VERSION = "1.0.0"
+CONTRACT_VERSION = "1.1.0"
 
 _UUID = r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
 _VALUE_REF = r"^[A-Z][A-Z0-9_]*_[0-9]+$"
@@ -30,6 +30,9 @@ ResolutionSource = Literal[
     "autocomplete", "attributes", "accessible_name", "visual", "semantic", "unresolved"
 ]
 ActionType = Literal["fill", "focus", "select", "submit", "none"]
+Necessity = Literal["high", "low"]
+# KEEP or ABSTRACT for a present element. REMOVE is not a value -- a removed element is absent.
+DisclosurePolicy = Literal["keep", "abstract"]
 
 
 class SanitizedField(BaseModel):
@@ -40,13 +43,16 @@ class SanitizedField(BaseModel):
     has_local_value: bool
     confidence: float = Field(ge=0.0, le=1.0)
     resolution_source: ResolutionSource
+    necessity: Necessity
+    necessity_score: float = Field(ge=0.0, le=1.0)
+    disclosure_policy: DisclosurePolicy
 
 
 class SanitizedContext(BaseModel):
     """SCHEMA A -- local -> planner."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
-    schema_version: Literal["1.0.0"]
+    schema_version: Literal["1.1.0"]
     page_id: str = Field(pattern=_UUID)
     origin_class: OriginClass
     fields: list[SanitizedField] = Field(max_length=80)
@@ -65,7 +71,7 @@ class ActionPlan(BaseModel):
     """SCHEMA B -- planner -> local."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
-    schema_version: Literal["1.0.0"]
+    schema_version: Literal["1.1.0"]
     actions: list[PlannedAction] = Field(max_length=80)
 
 

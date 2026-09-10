@@ -2,14 +2,14 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "urn:privacy-agent:contract:sanitized-context",
   "title": "SanitizedContext",
-  "description": "SCHEMA A -- the ONLY structure the local pipeline hands to any planner (local Qwen VLM now; Claude or another MCP agent later). Planner-agnostic: it carries a bounded, enum-only description of the page and nothing a planner could treat as instructions. Every planner input MUST pass through the redaction chokepoint that emits this; see contract/README.md.\n\nNEGATIVE ASSERTIONS (violations are reviewable -- CI + validators reject them):\n  - MUST NOT contain raw page text, DOM dumps, or text runs.\n  - MUST NOT contain pixels, screenshots, image bytes, or data: URIs.\n  - MUST NOT contain actual field values, the user's stored values, or any private capability value.\n  - MUST NOT contain URLs, origins, hostnames, or the real domain (only origin_class).\n  - MUST NOT contain element selectors, XPaths, CSS paths, DOM ids, or frame refs.\n  - MUST NOT contain label strings, placeholder strings, aria-label text, title text, or any human-readable field caption.\n  - page_id is opaque and per-scan; it is NOT derived from and does NOT encode a URL.\n  - ref handles are opaque and stable ONLY within the scan that issued them.",
+  "description": "SCHEMA A -- the ONLY structure the local pipeline hands to any planner (local Qwen VLM now; Claude or another MCP agent later). Planner-agnostic: it carries a bounded, enum-only description of the page and nothing a planner could treat as instructions. Every planner input MUST pass through the redaction chokepoint that emits this; see contract/README.md.\n\nDISCLOSURE POLICY (Contextual Integrity; MINIM local-broker pattern, ICML 2026): each element is scored on two INDEPENDENT axes -- `sensitivity` (inherent, task-independent) and `necessity` (relevance to the current task). Combined: NONE/LOW sensitivity -> KEEP; HIGH + necessary -> ABSTRACT (structure + ref, value stripped); HIGH + unnecessary -> REMOVE. A REMOVEd element does NOT appear in `fields` at all -- its absence is the enforcement, never a 'hidden:true' flag. `disclosure_policy` on a present element is therefore only ever `keep` or `abstract`.\n\nNEGATIVE ASSERTIONS (violations are reviewable -- CI + validators reject them):\n  - MUST NOT contain raw page text, DOM dumps, or text runs.\n  - MUST NOT contain pixels, screenshots, image bytes, or data: URIs.\n  - MUST NOT contain actual field values, the user's stored values, or any private capability value.\n  - MUST NOT contain URLs, origins, hostnames, or the real domain (only origin_class).\n  - MUST NOT contain element selectors, XPaths, CSS paths, DOM ids, or frame refs.\n  - MUST NOT contain label strings, placeholder strings, aria-label text, title text, or any human-readable field caption.\n  - page_id is opaque and per-scan; it is NOT derived from and does NOT encode a URL.\n  - ref handles are opaque and stable ONLY within the scan that issued them.",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema_version", "page_id", "origin_class", "fields", "constraints"],
   "properties": {
     "schema_version": {
-      "description": "Contract version. Bump on any breaking change to this schema.",
-      "const": "1.0.0"
+      "description": "Contract version. Bump on any breaking change to this schema. 1.1.0 adds the per-element disclosure policy (disclosure_policy, necessity, necessity_score).",
+      "const": "1.1.0"
     },
     "page_id": {
       "description": "Opaque per-scan identifier. A fresh random UUID for each scan; never a URL, never a hash of a URL, never reused across scans.",
@@ -27,7 +27,7 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["ref", "kind", "sensitivity", "has_local_value", "confidence", "resolution_source"],
+        "required": ["ref", "kind", "sensitivity", "has_local_value", "confidence", "resolution_source", "necessity", "necessity_score", "disclosure_policy"],
         "properties": {
           "ref": {
             "description": "Opaque handle for this field, stable only within this scan. Not a selector, not a DOM id.",
@@ -59,6 +59,20 @@
           "resolution_source": {
             "description": "Which layer of the resolution cascade produced `kind`.",
             "enum": ["autocomplete", "attributes", "accessible_name", "visual", "semantic", "unresolved"]
+          },
+          "necessity": {
+            "description": "How relevant this element is to the CURRENT task. Deterministic, rule-based -- fields outside the target form's ancestry, or not in the viewport during the interaction, or of a kind the task goal does not call for, are `low`.",
+            "enum": ["high", "low"]
+          },
+          "necessity_score": {
+            "description": "The numeric necessity score the rule produced, 0..1. Inspectable alongside `sensitivity` and `confidence` in the audit panel.",
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "disclosure_policy": {
+            "description": "The Keep/Abstract decision for this present element. `keep`: pass structure + opaque ref through (sensitivity NONE/LOW). `abstract`: structural role only, value stripped (HIGH + necessary). REMOVE is not a value here -- a removed element is simply absent from `fields`.",
+            "enum": ["keep", "abstract"]
           }
         }
       }

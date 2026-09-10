@@ -10,6 +10,8 @@ vi.mock('../extension/redact-canvas', () => ({ redactImage: (...a: unknown[]) =>
 
 const { toPlannerInput, PlannerBlocked } = await import('../extension/planner-gate');
 const { assertSanitizedContext } = await import('../extension/contract');
+type GateInput = Parameters<typeof toPlannerInput>[0];
+type GateField = GateInput['fields'][number];
 
 const UUID = (n: number) => `${String(n).repeat(8)}-${String(n).repeat(4)}-4${String(n).repeat(3)}-8${String(n).repeat(3)}-${String(n).repeat(12)}`.slice(0, 36);
 
@@ -17,10 +19,12 @@ const baseInput = () => ({
   pageId: UUID(1),
   originClass: 'cross_origin_form' as const,
   constraints: ['fill' as const],
+  taskGoal: 'fill-shipping-address' as const,
   fields: [{
     ref: UUID(2), kind: 'email' as const, sensitivity: 'LOW' as const,
     hasLocalValue: true, confidence: 0.9, resolutionSource: 'accessible_name' as const,
     boxes: [{ x: 10, y: 20, width: 100, height: 14 }],
+    inTargetForm: true, inViewport: true,
   }],
   screenshotDataUrl: 'data:image/png;base64,AAAA',
   domText: ['some run of page text'],
@@ -77,7 +81,7 @@ describe('toPlannerInput — success path', () => {
     const out = await toPlannerInput(baseInput());
 
     expect(() => assertSanitizedContext(out.context)).not.toThrow();
-    expect(out.context.schema_version).toBe('1.0.0');
+    expect(out.context.schema_version).toBe('1.1.0');
     expect(out.context.page_id).toBe(UUID(1));
     expect(out.context.fields).toHaveLength(1);
     expect(out.context.fields[0].kind).toBe('email');
@@ -100,5 +104,56 @@ describe('toPlannerInput — success path', () => {
     expect(analyzeScene).toHaveBeenCalledWith(
       'data:image/png;base64,AAAA', ['some run of page text'], 2, expect.anything(),
     );
+  });
+});
+
+describe('toPlannerInput — Keep / Abstract / Remove disclosure policy', () => {
+  const withFields = (fields: GateField[]): GateInput => ({ ...baseInput(), fields });
+  const F = (o: Partial<GateField>): GateField => ({
+    ref: UUID(2), kind: 'email', sensitivity: 'LOW', hasLocalValue: true, confidence: 0.9,
+    resolutionSource: 'accessible_name', boxes: [{ x: 1, y: 1, width: 10, height: 10 }],
+    inTargetForm: true, inViewport: true, ...o,
+  });
+
+  it('LOW sensitivity field -> KEEP (present, policy=keep)', async () => {
+    analyzeScene.mockResolvedValue(scene());
+    const out = await toPlannerInput(withFields([F({ sensitivity: 'LOW' })]));
+    expect(out.context.fields).toHaveLength(1);
+    expect(out.context.fields[0].disclosure_policy).toBe('keep');
+  });
+
+  it('HIGH sensitivity + task-necessary (street_address in the target form, on screen) -> ABSTRACT', async () => {
+    analyzeScene.mockResolvedValue(scene());
+    const out = await toPlannerInput(withFields([F({ kind: 'street_address', sensitivity: 'HIGH' })]));
+    expect(out.context.fields).toHaveLength(1);
+    expect(out.context.fields[0].disclosure_policy).toBe('abstract');
+    expect(out.context.fields[0].necessity).toBe('high');
+  });
+
+  it('HIGH sensitivity + task-unnecessary (outside the target form) -> REMOVE (absent from fields)', async () => {
+    analyzeScene.mockResolvedValue(scene());
+    const out = await toPlannerInput(withFields([
+      F({ ref: UUID(2), kind: 'street_address', sensitivity: 'HIGH', inTargetForm: true }),
+      F({ ref: UUID(3), kind: 'otp', sensitivity: 'HIGH', inTargetForm: false }), // an OTP elsewhere on the page
+    ]));
+    const refs = out.context.fields.map(f => f.ref);
+    expect(refs).toContain(UUID(2));            // the address field stays
+    expect(refs).not.toContain(UUID(3));        // the unrelated OTP is REMOVED, not flagged
+    expect(JSON.stringify(out.context)).not.toContain(UUID(3));
+  });
+
+  it('audit.fieldReasoning shows BOTH scores + the decision for every field, including removed', async () => {
+    analyzeScene.mockResolvedValue(scene());
+    const out = await toPlannerInput(withFields([
+      F({ ref: UUID(2), kind: 'street_address', sensitivity: 'HIGH', inTargetForm: true }),
+      F({ ref: UUID(3), kind: 'otp', sensitivity: 'HIGH', inTargetForm: false }),
+    ]));
+    const removed = out.audit.fieldReasoning.find(r => r.ref === UUID(3));
+    expect(removed).toBeTruthy();
+    expect(removed!.disclosure).toBe('remove');
+    expect(removed!.sensitivity).toBe('HIGH');
+    expect(removed!.necessity).toBe('low');
+    expect(typeof removed!.necessityScore).toBe('number');
+    expect(removed!.why.length).toBeGreaterThan(0);
   });
 });

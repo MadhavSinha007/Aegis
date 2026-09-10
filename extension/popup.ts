@@ -32,7 +32,11 @@ const plannerInputImage = document.querySelector<HTMLImageElement>('#planner-inp
  *  the model received on the last request, or the block reason if none was built. */
 interface PanelAudit {
   redactionCount: number; piiTypes: string[]; secretTypes: string[]; analyzerMs: number;
-  fieldReasoning?: Array<{ ref: string; kind: string; sensitivity: string; contributors: Array<{ signal: string; level: string; why: string }> }>;
+  fieldReasoning?: Array<{
+    ref: string; kind: string; sensitivity: string;
+    necessity?: string; necessityScore?: number; disclosure?: string; why?: string;
+    contributors: Array<{ signal: string; level: string; why: string }>;
+  }>;
 }
 
 function renderPlannerInputPanel(
@@ -51,17 +55,26 @@ function renderPlannerInputPanel(
     return;
   }
   const kinds = [...(audit?.piiTypes ?? []), ...(audit?.secretTypes ?? [])];
+  const removed = audit?.fieldReasoning?.filter(f => f.disclosure === 'remove').length ?? 0;
   plannerInputStatus.textContent =
-    `Sanitized locally: ${context.fields.length} field(s), ${audit?.redactionCount ?? 0} region(s) redacted` +
+    `Sanitized locally: ${context.fields.length} field(s) kept/abstracted` +
+    (removed ? `, ${removed} removed` : '') +
+    `, ${audit?.redactionCount ?? 0} region(s) redacted` +
     (kinds.length ? ` [${kinds.slice(0, 6).join(', ')}]` : '') + ` · ${audit?.analyzerMs ?? 0} ms.`;
-  // The literal context, plus the per-field sensitivity reasoning (which signal(s) decided
-  // and why) -- audit only, never on the wire.
+  // The literal context, plus the two-axis disclosure reasoning per field -- BOTH scores
+  // (sensitivity + necessity) and the Keep/Abstract/Remove decision. Audit only, never on
+  // the wire. Includes REMOVEd fields (absent from the payload) so the tradeoff is visible.
   const reasoning = audit?.fieldReasoning?.length
-    ? '\n\n// sensitivity reasoning (audit only, not sent):\n' +
-      audit.fieldReasoning.map(fr =>
-        `${fr.ref.slice(0, 8)}  ${fr.kind}  -> ${fr.sensitivity.toUpperCase()}\n` +
-        fr.contributors.map(c => `    ${c.signal}: ${c.level}  ${c.why}`).join('\n'),
-      ).join('\n')
+    ? '\n\n// disclosure policy (audit only, not sent) — Contextual Integrity / MINIM:\n' +
+      audit.fieldReasoning.map(fr => {
+        const sens = fr.sensitivity.toUpperCase();
+        const nec = fr.necessity ? `${fr.necessity.toUpperCase()} (${(fr.necessityScore ?? 0).toFixed(2)})` : '?';
+        const pol = (fr.disclosure ?? '?').toUpperCase();
+        const head = `${fr.ref.slice(0, 8)}  ${fr.kind}  sensitivity=${sens}  necessity=${nec}  -> ${pol}`;
+        const why = fr.why ? `\n    ${fr.why}` : '';
+        const sig = fr.contributors.map(c => `\n    ${c.signal}: ${c.level}  ${c.why}`).join('');
+        return head + why + sig;
+      }).join('\n')
     : '';
   plannerInputContext.textContent = JSON.stringify(context, null, 2) + reasoning;
   if (redactedScreenshot) {
@@ -173,6 +186,7 @@ onBackgroundMessage(message => {
           originClass: 'unknown',
           constraints: ['fill'],
           fields: [],
+          taskGoal: 'fill-shipping-address',
           screenshotDataUrl: message.screenshot,
           domText,
           devicePixelRatio: dpr,

@@ -30,7 +30,7 @@ const ctx = (o: Partial<ValidationContext> = {}): ValidationContext => ({
   ...o,
 });
 
-const plan = (actions: PlannedActionLike[]) => ({ schema_version: '1.0.0', actions });
+const plan = (actions: PlannedActionLike[]) => ({ schema_version: '1.1.0', actions });
 const fill = (o: Partial<PlannedActionLike> = {}): PlannedActionLike =>
   ({ type: 'fill', ref: REF, value_ref: 'EMAIL_1', rationale: 'x', ...o });
 
@@ -52,7 +52,7 @@ describe('1. Scope binding', () => {
     const r = validateActionPlan(plan([fill({ ref: UUID(7) })]), SCAN, ctx());
     expect(r.refusals[0].check).toBe('scope-binding');
   });
-  it('refuses a non-v1.0.0 plan wholesale', () => {
+  it('refuses a non-current-version plan wholesale', () => {
     const r = validateActionPlan({ schema_version: '2.0.0', actions: [fill()] } as never, SCAN, ctx());
     expect(r.allow).toHaveLength(0);
     expect(r.refusals[0].check).toBe('schema');

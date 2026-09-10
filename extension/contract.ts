@@ -6,7 +6,7 @@
  */
 import { sanitizedContextValid, actionPlanValid } from './generated/contract-validators.js';
 
-export const CONTRACT_VERSION = '1.0.0' as const;
+export const CONTRACT_VERSION = '1.1.0' as const;
 
 export type OriginClass = 'same_origin_form' | 'cross_origin_form' | 'unknown';
 
@@ -22,6 +22,11 @@ export type ResolutionSource =
 
 export type ActionType = 'fill' | 'focus' | 'select' | 'submit' | 'none';
 
+export type Necessity = 'high' | 'low';
+/** KEEP or ABSTRACT for a present element. REMOVE is not a value -- a removed element is
+ *  simply absent from `fields`. */
+export type DisclosurePolicy = 'keep' | 'abstract';
+
 export interface SanitizedField {
   ref: string;
   kind: FieldKind;
@@ -29,6 +34,9 @@ export interface SanitizedField {
   has_local_value: boolean;
   confidence: number;
   resolution_source: ResolutionSource;
+  necessity: Necessity;
+  necessity_score: number;
+  disclosure_policy: DisclosurePolicy;
 }
 
 /** SCHEMA A -- local -> planner. Enum-only; no page text/pixels/values/URLs/selectors/labels. */

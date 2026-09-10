@@ -20,9 +20,23 @@ import {
   assertSanitizedContext, CONTRACT_VERSION,
   type SanitizedContext, type SanitizedField, type FieldKind, type Sensitivity, type ResolutionSource, type ActionType,
 } from './contract';
+import {
+  scoreNecessity, decideDisclosure,
+  type NecessitySignals, type SensitivityLevel as DPSensitivity,
+} from './disclosure-policy';
 
 export type PlannerBlockReason =
   | 'analyzer-unreachable' | 'analyzer-timeout' | 'analyzer-empty' | 'analyzer-malformed' | 'redaction-failed';
+
+/** The task the planner is being asked to perform -- drives the necessity axis. */
+export type TaskGoal = 'fill-shipping-address' | 'fill-personal-fields' | 'unknown';
+
+/** Which resolved kinds each task goal actually needs. Everything else is low necessity. */
+const KINDS_FOR_GOAL: Record<TaskGoal, Set<FieldKind>> = {
+  'fill-shipping-address': new Set<FieldKind>(['street_address', 'address_line2', 'city', 'region', 'postal_code', 'country', 'full_name', 'given_name', 'family_name']),
+  'fill-personal-fields': new Set<FieldKind>(['given_name', 'family_name', 'full_name', 'email', 'phone', 'street_address', 'address_line2', 'city', 'region', 'postal_code', 'country', 'organization']),
+  unknown: new Set<FieldKind>(),
+};
 
 export class PlannerBlocked extends Error {
   constructor(public reason: PlannerBlockReason, detail = '') {
@@ -42,6 +56,10 @@ export interface GateField {
   resolutionSource: ResolutionSource;
   /** CSS-px boxes for this field, used only to place redaction masks. Never forwarded. */
   boxes: Rect[];
+  /** Necessity inputs (deterministic, rule-based). The field's kind-vs-goal relevance is
+   *  derived from `kind` + the GateInput's `taskGoal`, so only the structural flags are here. */
+  inTargetForm: boolean;
+  inViewport: boolean;
   /** Why this sensitivity was chosen -- {signal, level, why} per contributing signal. Shown
    *  in the audit panel ONLY; never part of the SanitizedContext on the wire. */
   contributors?: Array<{ signal: string; level: string; why: string }>;
@@ -52,6 +70,8 @@ export interface GateInput {
   originClass: SanitizedContext['origin_class'];
   constraints: ActionType[];
   fields: GateField[];
+  /** The task the planner will be asked to perform -- drives the necessity axis. */
+  taskGoal: TaskGoal;
   screenshotDataUrl: string;
   /** DOM text runs -- consumed by the analyzer for redaction, never placed in the context. */
   domText: string[];
@@ -71,8 +91,16 @@ export interface PlannerInput {
     secretTypes: string[];
     ocrEngine: string | null;
     analyzerMs: number;
-    /** Per-field sensitivity reasoning: which signal(s) contributed and why. Panel only. */
-    fieldReasoning: Array<{ ref: string; kind: FieldKind; sensitivity: Sensitivity; contributors: Array<{ signal: string; level: string; why: string }> }>;
+    /** Per-field disclosure reasoning: BOTH scores (sensitivity + necessity) and the
+     *  Keep/Abstract/Remove decision with its why. Includes REMOVEd fields (which are
+     *  absent from `context.fields`) so the panel can show what was dropped and why. */
+    fieldReasoning: Array<{
+      ref: string; kind: FieldKind;
+      sensitivity: Sensitivity; necessity: 'high' | 'low'; necessityScore: number;
+      disclosure: 'keep' | 'abstract' | 'remove';
+      why: string;
+      contributors: Array<{ signal: string; level: string; why: string }>;
+    }>;
   };
 }
 
@@ -102,14 +130,44 @@ function collectRects(scene: SceneAnalysis, fields: GateField[], dpr: number): R
   return rects;
 }
 
-function toSanitizedField(f: GateField): SanitizedField {
+const SENS_DOWN: Record<Sensitivity, DPSensitivity> = { NONE: 'none', LOW: 'low', HIGH: 'high' };
+
+interface FieldDisclosure {
+  field: GateField;
+  necessity: 'high' | 'low';
+  necessityScore: number;
+  necessityWhy: string;
+  policy: 'keep' | 'abstract' | 'remove';
+  policyWhy: string;
+}
+
+/** Run the two-axis Contextual-Integrity / MINIM decision for one field. */
+function discloseField(f: GateField, taskGoal: TaskGoal): FieldDisclosure {
+  const nec = scoreNecessity({
+    inTargetForm: f.inTargetForm,
+    inViewport: f.inViewport,
+    kindservesTaskGoal: KINDS_FOR_GOAL[taskGoal].has(f.kind),
+  } satisfies NecessitySignals);
+  const dec = decideDisclosure(SENS_DOWN[f.sensitivity], nec.level);
   return {
-    ref: f.ref,
-    kind: f.kind,
-    sensitivity: f.sensitivity,
-    has_local_value: f.hasLocalValue,
-    confidence: Math.max(0, Math.min(1, f.confidence)),
-    resolution_source: f.resolutionSource,
+    field: f,
+    necessity: nec.level, necessityScore: nec.score, necessityWhy: nec.why,
+    policy: dec.policy, policyWhy: dec.why,
+  };
+}
+
+function toSanitizedField(d: FieldDisclosure): SanitizedField {
+  // Only KEEP / ABSTRACT reach here -- REMOVE fields are filtered out before this.
+  return {
+    ref: d.field.ref,
+    kind: d.field.kind,
+    sensitivity: d.field.sensitivity,
+    has_local_value: d.field.hasLocalValue,
+    confidence: Math.max(0, Math.min(1, d.field.confidence)),
+    resolution_source: d.field.resolutionSource,
+    necessity: d.necessity,
+    necessity_score: Math.max(0, Math.min(1, d.necessityScore)),
+    disclosure_policy: d.policy === 'abstract' ? 'abstract' : 'keep',
   };
 }
 
@@ -161,11 +219,16 @@ export async function toPlannerInput(input: GateInput): Promise<PlannerInput> {
   for (const l of scene.lines) { l.pii.forEach(t => pii.add(t)); l.secrets.forEach(t => secrets.add(t)); }
   for (const f of scene.textFindings) { f.pii.forEach(t => pii.add(t)); f.secrets.forEach(t => secrets.add(t)); }
 
+  // Two-axis disclosure policy (Contextual Integrity; MINIM local-broker pattern):
+  //   NONE/LOW sensitivity        -> KEEP
+  //   HIGH + task-necessary       -> ABSTRACT (structure + ref, value already stripped)
+  //   HIGH + task-unnecessary     -> REMOVE   (element does NOT appear in `fields` at all)
+  const disclosures = input.fields.map(f => discloseField(f, input.taskGoal));
   const context: SanitizedContext = {
     schema_version: CONTRACT_VERSION,
     page_id: input.pageId,
     origin_class: input.originClass,
-    fields: input.fields.map(toSanitizedField),
+    fields: disclosures.filter(d => d.policy !== 'remove').map(toSanitizedField),
     constraints: [...new Set(input.constraints)],
   };
   // Defence in depth: the object we just built must itself pass the contract validator before
@@ -181,9 +244,19 @@ export async function toPlannerInput(input: GateInput): Promise<PlannerInput> {
       secretTypes: [...secrets].sort(),
       ocrEngine: scene.ocrEngine,
       analyzerMs: Math.round(performance.now() - start),
-      fieldReasoning: input.fields
-        .filter(f => f.contributors && f.contributors.length)
-        .map(f => ({ ref: f.ref, kind: f.kind, sensitivity: f.sensitivity, contributors: f.contributors! })),
+      // Every field, INCLUDING the ones REMOVEd from the payload, with both scores and the
+      // decision -- so the panel can show the sensitivity/necessity tradeoff, not just the
+      // final call.
+      fieldReasoning: disclosures.map(d => ({
+        ref: d.field.ref,
+        kind: d.field.kind,
+        sensitivity: d.field.sensitivity,
+        necessity: d.necessity,
+        necessityScore: d.necessityScore,
+        disclosure: d.policy,
+        why: `${d.necessityWhy}; ${d.policyWhy}`,
+        contributors: d.field.contributors ?? [],
+      })),
     },
   };
 }

@@ -17,7 +17,7 @@ UUID_B = "22222222-2222-4222-8222-222222222222"
 
 def good_context() -> dict:
     return {
-        "schema_version": "1.0.0",
+        "schema_version": "1.1.0",
         "page_id": UUID_A,
         "origin_class": "cross_origin_form",
         "fields": [
@@ -28,6 +28,9 @@ def good_context() -> dict:
                 "has_local_value": True,
                 "confidence": 0.9,
                 "resolution_source": "accessible_name",
+                "necessity": "high",
+                "necessity_score": 0.9,
+                "disclosure_policy": "keep",
             }
         ],
         "constraints": ["fill", "focus"],
@@ -36,7 +39,7 @@ def good_context() -> dict:
 
 def good_plan() -> dict:
     return {
-        "schema_version": "1.0.0",
+        "schema_version": "1.1.0",
         "actions": [
             {
                 "type": "fill",
@@ -145,7 +148,7 @@ def test_plan_rejects_literal_number_run_in_value_ref():
 
 def test_plan_accepts_null_value_ref_for_submit():
     plan = {
-        "schema_version": "1.0.0",
+        "schema_version": "1.1.0",
         "actions": [
             {"type": "submit", "ref": UUID_B, "value_ref": None, "rationale": "all fields filled"}
         ],
