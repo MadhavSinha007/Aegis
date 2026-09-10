@@ -447,7 +447,29 @@ const afCancel = document.querySelector<HTMLButtonElement>('#af-cancel')!;
 const afStatus = document.querySelector<HTMLElement>('#af-status')!;
 const afPayload = document.querySelector<HTMLElement>('#af-payload')!;
 const afMetrics = document.querySelector<HTMLElement>('#af-metrics')!;
+const afRefusals = document.querySelector<HTMLElement>('#af-refusals')!;
+const afRefusalsList = document.querySelector<HTMLElement>('#af-refusals-list')!;
 const afGrid = document.querySelector<HTMLElement>('.af-grid')!;
+
+const CHECK_LABEL: Record<string, string> = {
+  'scope-binding': 'Scope', 'reference-integrity': 'DOM changed', visibility: 'Hidden field',
+  'cross-origin-high': 'Cross-origin', 'kind-mismatch': 'Wrong field type',
+  'sensitivity-ceiling': 'Needs your OK', 'never-autofill': 'Never auto-filled', schema: 'Bad plan',
+};
+
+/** Render the on-device validator's structured refusals so the user sees WHY, not just that. */
+function renderRefusals(refusals: Array<{ check: string; ref: string; reason: string; needsConfirmation?: boolean }>) {
+  afRefusalsList.textContent = '';
+  if (!refusals.length) { afRefusals.hidden = true; return; }
+  for (const r of refusals) {
+    const li = document.createElement('li');
+    const tag = document.createElement('strong');
+    tag.textContent = `${CHECK_LABEL[r.check] ?? r.check}${r.needsConfirmation ? ' (confirm to allow)' : ''}: `;
+    li.append(tag, document.createTextNode(r.reason));
+    afRefusalsList.append(li);
+  }
+  afRefusals.hidden = false;
+}
 const afFieldsNote = document.querySelector<HTMLElement>('#af-fields-note')!;
 const afRows = [...afGrid.querySelectorAll<HTMLElement>('label[data-kind]')];
 const afInputs = [...afGrid.querySelectorAll<HTMLInputElement>('input[data-ref]')];
@@ -500,6 +522,7 @@ afRun.addEventListener('click', () => {
   afStatus.textContent = 'Reading the form locally…';
   afPayload.textContent = 'No request sent.';
   afMetrics.textContent = '';
+  renderRefusals([]);
   const token = afGeneration;
   void chrome.windows.getCurrent().then(w => { if (token === afGeneration) send({ type: 'AUTOFILL_START', windowId: w.id, entries }); })
     .catch(() => { if (token === afGeneration) { afBusy(false); afStatus.textContent = 'Could not access the window. Reopen the extension.'; } });
@@ -548,6 +571,8 @@ onBackgroundMessage(message => {
   } else if (message.type === 'AUTOFILL_PAYLOAD') {
     afPayload.textContent = JSON.stringify(message.payload, null, 2);
     afStatus.textContent = 'Planner receives field references only…';
+  } else if (message.type === 'AUTOFILL_REFUSALS') {
+    renderRefusals(message.refusals as Array<{ check: string; ref: string; reason: string; needsConfirmation?: boolean }>);
   } else if (message.type === 'AUTOFILL_RESULT') {
     afBusy(false);
     afStatus.textContent = AF_RESULT_TEXT[message.reason] ?? 'Done.';

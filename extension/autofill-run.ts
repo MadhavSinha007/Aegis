@@ -136,15 +136,18 @@ export async function autofillVision(run: Run | undefined, msg: { taskId: string
     const fresh2 = await afSend<{ ok: boolean }>(run, { type: 'AF_CHECK', observationId: run.observationId });
     if (!fresh2?.ok) fail('stale');
 
-    const fills: Array<{ target: string; value: string }> = [];
+    const fills: Array<{ target: string; valueRef: string; value: string }> = [];
     for (const a of actions) {
-      try { fills.push({ target: a.target, value: run.vault.resolve(a.valueRef) }); }
+      try { fills.push({ target: a.target, valueRef: a.valueRef, value: run.vault.resolve(a.valueRef) }); }
       catch { fail('planner-rejected'); }
     }
-    const result = await afSend<{ ok: boolean; filled?: number }>(run, {
-      type: 'AF_FILL', observationId: run.observationId, fills,
+    // The content script runs the local validator over these before any DOM write and
+    // reports back which it refused and why.
+    const result = await afSend<{ ok: boolean; filled?: number; refusals?: Array<{ check: string; ref: string; reason: string; needsConfirmation?: boolean }> }>(run, {
+      type: 'AF_FILL', observationId: run.observationId, scanId: run.observationId, fills,
     });
     if (!result?.ok) fail('stale');
+    if (result.refusals?.length) post(run, { type: 'AUTOFILL_REFUSALS', refusals: result.refusals });
     finishAutofill(run, 'success', result.filled ?? 0, actions.length);
   } catch (e) {
     finishAutofill(run, e instanceof RunError ? e.reason : 'stale');

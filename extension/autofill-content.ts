@@ -2,7 +2,10 @@
 // the DOM, and fills values the background hands back. It never calls the network. Separate
 // from content.ts (the single shipping-address flow) so that tested path is untouched.
 import { classifyField, type FieldSignals } from './autofill-discover';
-import type { FieldKind } from './autofill-protocol';
+import { REF_FOR_KIND, type FieldKind } from './autofill-protocol';
+import { fingerprintElement, visibilityReport, formActionOrigin } from './field-fingerprint';
+import { validateActionPlan, type FieldFingerprint, type ValidationContext } from './local-validator';
+import type { SensitivityKind } from './field-signals';
 
 (() => {
   const world = globalThis as typeof globalThis & { __afContentInstalled?: boolean };
@@ -10,10 +13,23 @@ import type { FieldKind } from './autofill-protocol';
   world.__afContentInstalled = true;
 
   type Fillable = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
-  type Field = { target: string; fieldKind: FieldKind; node: Fillable };
+  type Field = { target: string; fieldKind: FieldKind; node: Fillable; fingerprint: FieldFingerprint };
   const documentId = crypto.randomUUID();
   let version = 0;
-  let observation: { observationId: string; href: string; version: number; fields: Field[] } | undefined;
+  let observation: { observationId: string; scanId: string; href: string; version: number; fields: Field[] } | undefined;
+
+  // ValueRef -> the kind it stands for. The validator uses this to enforce kind-match; an
+  // identity handle must never enter a field that resolved to an incompatible kind.
+  const KIND_FOR_REF: Record<string, SensitivityKind> = Object.fromEntries(
+    Object.entries(REF_FOR_KIND).map(([k, v]) => [v, k as SensitivityKind]),
+  );
+  // Extra handles the single-field flow / a future planner may use, mapped to their kind.
+  const EXTRA_REF_KIND: Record<string, SensitivityKind> = {
+    ADDRESS_1: 'address-line1', AADHAAR_1: 'aadhaar', PAN_1: 'pan', PASSPORT_1: 'passport',
+    CARD_1: 'card-number', CVV_1: 'cvv', PASSWORD_1: 'password', OTP_1: 'otp',
+  };
+  const valueRefKind = (vr: string): SensitivityKind | 'unknown' =>
+    KIND_FOR_REF[vr] ?? EXTRA_REF_KIND[vr] ?? 'unknown';
 
   const bump = () => { version++; };
   new MutationObserver(bump).observe(document, { subtree: true, childList: true, attributes: true });
@@ -110,7 +126,8 @@ import type { FieldKind } from './autofill-protocol';
       };
       const fieldKind = classifyField(signals);
       if (!fieldKind) continue;
-      out.push({ target: crypto.randomUUID(), fieldKind, node: el });
+      const target = crypto.randomUUID();
+      out.push({ target, fieldKind, node: el, fingerprint: fingerprintElement(el, target) });
       if (out.length >= 40) break;
     }
     return out;
@@ -149,7 +166,7 @@ import type { FieldKind } from './autofill-protocol';
         if (!['http:', 'https:', 'file:'].includes(location.protocol)) throw new Error('Unsupported page');
         const fields = discover();
         if (!fields.length) { respond({ ok: false, reason: 'no-fields' }); return; }
-        observation = { observationId: message.observationId, href: location.href, version, fields };
+        observation = { observationId: message.observationId, scanId: message.observationId, href: location.href, version, fields };
         respond({
           ok: true, documentId, origin: location.origin, version,
           pageKind: document.querySelector('form') ? 'form' : 'unknown',
@@ -162,9 +179,50 @@ import type { FieldKind } from './autofill-protocol';
       } else if (message.type === 'AF_FILL') {
         if (!observation || observation.observationId !== message.observationId ||
             observation.href !== location.href || observation.version !== version) throw new Error('Stale observation');
-        const byTarget = new Map(observation.fields.map(f => [f.target, f]));
+        const obs = observation;
+        const byTarget = new Map(obs.fields.map(f => [f.target, f]));
+        const fills = message.fills as Array<{ target: string; valueRef: string; value: string }>;
+
+        // --- LOCAL VALIDATOR: every proposed fill passes this on-device gate before any
+        // DOM write. It does not trust the plan; refs, fingerprints, visibility, form
+        // destination, kind and sensitivity are all re-checked here.
+        const fingerprints: Record<string, FieldFingerprint> = {};
+        const live: Record<string, FieldFingerprint | null> = {};
+        const visibility: Record<string, ReturnType<typeof visibilityReport>> = {};
+        const formActionOriginByRef: Record<string, string | null> = {};
+        for (const item of fills) {
+          const field = byTarget.get(item.target);
+          fingerprints[item.target] = field?.fingerprint ?? {
+            ref: item.target, tag: '', type: '', nameAttr: '', formPath: '', rect: [0, 0, 0, 0],
+            kind: 'unknown', sensitivity: 'high',
+          };
+          if (field && field.node.isConnected) {
+            live[item.target] = fingerprintElement(field.node, item.target);
+            visibility[item.target] = visibilityReport(field.node);
+            formActionOriginByRef[item.target] = formActionOrigin(field.node);
+          } else {
+            live[item.target] = null;
+          }
+        }
+        const vctx: ValidationContext = {
+          scanId: message.scanId ?? obs.scanId,
+          pageOrigin: location.origin,
+          fingerprints, live, visibility, formActionOrigin: formActionOriginByRef,
+          valueRefKind,
+          // The content script has no cross-page memory; first HIGH use always needs the
+          // popup's confirmation. (The popup owns confirmedHighOrigins.)
+          confirmedHighOrigins: new Set<string>(message.confirmedHighOrigins ?? []),
+        };
+        const plan = {
+          schema_version: '1.0.0' as const,
+          actions: fills.map(f => ({ type: 'fill' as const, ref: f.target, value_ref: f.valueRef, rationale: '' })),
+        };
+        const verdict = validateActionPlan(plan, vctx.scanId, vctx);
+        const allowedRefs = new Set(verdict.allow.map(a => a.ref));
+
         let filled = 0;
-        for (const item of message.fills as Array<{ target: string; value: string }>) {
+        for (const item of fills) {
+          if (!allowedRefs.has(item.target)) continue;
           const field = byTarget.get(item.target);
           if (!field || !field.node.isConnected) continue;
           if (typeof item.value !== 'string' || item.value.length > 400) continue;
@@ -172,7 +230,7 @@ import type { FieldKind } from './autofill-protocol';
           if (setValue(field.node, item.value)) filled++;
         }
         observation = undefined;                                 // one-use observation
-        respond({ ok: true, filled });
+        respond({ ok: true, filled, refusals: verdict.refusals });
       } else if (message.type === 'AF_CANCEL') {
         observation = undefined;
         respond({ ok: true });
