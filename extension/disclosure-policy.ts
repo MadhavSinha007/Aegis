@@ -25,7 +25,7 @@
  * Every decision reports which inputs drove it, for the "view sanitized payload" panel.
  */
 
-export type SensitivityLevel = 'none' | 'low' | 'high';
+export type SensitivityLevel = 'none' | 'low' | 'high' | 'critical';
 export type DisclosurePolicy = 'keep' | 'abstract' | 'remove';
 export type NecessityLevel = 'high' | 'low';
 
@@ -89,9 +89,11 @@ export function decideDisclosure(
   if (sensitivity === 'none' || sensitivity === 'low') {
     return { policy: 'keep', why: `sensitivity ${sensitivity} -> KEEP (value is an opaque ref; nothing sensitive leaks)` };
   }
-  // sensitivity === 'high'
+  // HIGH and CRITICAL are treated identically for disclosure -- BOTH are withheld from the
+  // planner; only the confirmation friction (local-validator.ts) differs between them.
+  const s = sensitivity.toUpperCase();
   if (necessity === 'high') {
-    return { policy: 'abstract', why: 'sensitivity HIGH + necessity HIGH -> ABSTRACT (structure + ref, value stripped)' };
+    return { policy: 'abstract', why: `sensitivity ${s} + necessity HIGH -> ABSTRACT (structure + ref, value stripped)` };
   }
-  return { policy: 'remove', why: 'sensitivity HIGH + necessity LOW -> REMOVE (element dropped from the sanitized context)' };
+  return { policy: 'remove', why: `sensitivity ${s} + necessity LOW -> REMOVE (element dropped from the sanitized context)` };
 }

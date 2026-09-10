@@ -110,6 +110,39 @@ const groupAcc = (key) => {
   return out;
 };
 
+// Per-type recall + false-negative rate for the core PII types. Grouped by EXPECTED kind
+// (folding given-name/family-name into name, all address-* into address). A strong aggregate
+// can hide one type -- typically name, which has no checksum and rests on label/NER alone.
+const CORE_TYPE_GROUPS = {
+  aadhaar: ['aadhaar'],
+  pan: ['pan'],
+  mobile: ['tel', 'tel-country-code'],
+  email: ['email'],
+  name: ['name', 'given-name', 'family-name'],
+  passport: ['passport'],
+  address: ['address-line1', 'address-line2', 'address-level1', 'address-level2', 'postal-code'],
+};
+const perType = {};
+for (const [type, kinds] of Object.entries(CORE_TYPE_GROUPS)) {
+  const grp = rows.filter(r => kinds.includes(r.expectedKind));
+  if (!grp.length) continue;
+  const kindHit = grp.filter(r => r.expectedKind === r.gotKind).length;
+  const sensHit = grp.filter(r => r.expectedSensitivity === r.gotSensitivity).length;
+  // recall of the TYPE: we resolved it to a kind in the same group (not necessarily exact).
+  const typeRecalled = grp.filter(r => kinds.includes(r.gotKind)).length;
+  // false negative: this type graded LESS sensitive than its ground truth.
+  const RANK2 = { none: 0, low: 1, high: 2, critical: 3 };
+  const fn = grp.filter(r => RANK2[r.gotSensitivity ?? 'none'] < RANK2[r.expectedSensitivity]);
+  perType[type] = {
+    n: grp.length,
+    typeRecall: +(typeRecalled / grp.length).toFixed(3),
+    exactKindAccuracy: +(kindHit / grp.length).toFixed(3),
+    sensitivityAccuracy: +(sensHit / grp.length).toFixed(3),
+    falseNegativeRate: +(fn.length / grp.length).toFixed(3),
+    falseNegatives: fn.map(r => ({ fixture: r.fixture, selector: r.selector, expected: r.expectedSensitivity, got: r.gotSensitivity })),
+  };
+}
+
 const report = {
   set: 'field-resolution',
   note: 'SEPARATE from the frozen 44-sample PII text eval (fixtures/phase2). Do not merge these numbers.',
@@ -119,6 +152,7 @@ const report = {
   falseNegativeRate: +(falseNegatives.length / Math.max(1, sensitiveRows.length)).toFixed(3),
   falseNegatives: falseNegatives.map(r => ({ fixture: r.fixture, selector: r.selector, expected: r.expectedSensitivity, got: r.gotSensitivity })),
   strictFalseNegatives: strictFN.map(r => ({ fixture: r.fixture, selector: r.selector, expected: r.expectedSensitivity, got: r.gotSensitivity })),
+  perCoreType: perType,
   byTier: groupAcc('tier'),
   bySignal: groupAcc('decidedBy'),
   rows,
@@ -134,6 +168,13 @@ if (report.strictFalseNegatives.length) {
   console.log('\n  strict false negatives (sensitive -> none/low):');
   for (const f of report.strictFalseNegatives) console.log(`    ${f.fixture}  ${f.selector}  expected ${f.expected}, got ${f.got}`);
 }
+console.log('\n  PER CORE TYPE  (type recall / exact-kind acc / sensitivity acc / FN rate / n):');
+for (const [type, v] of Object.entries(report.perCoreType)) {
+  const fnFlag = v.falseNegativeRate > 0 ? '  <-- FN!' : '';
+  console.log(`    ${type.padEnd(9)} ${(v.typeRecall * 100).toFixed(0)}% / ${(v.exactKindAccuracy * 100).toFixed(0)}% / ${(v.sensitivityAccuracy * 100).toFixed(0)}% / ${(v.falseNegativeRate * 100).toFixed(0)}% / ${v.n}${fnFlag}`);
+  for (const f of v.falseNegatives) console.log(`        FN  ${f.fixture} ${f.selector}: expected ${f.expected}, got ${f.got}`);
+}
+
 console.log('\n  per tier (kind acc / sens acc / n):');
 for (const [t, v] of Object.entries(report.byTier)) {
   console.log(`    tier ${t}   ${(v.kindAccuracy * 100).toFixed(0)}% / ${(v.sensAccuracy * 100).toFixed(0)}% / ${v.decided}`);

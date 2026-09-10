@@ -6,7 +6,7 @@
  */
 import { sanitizedContextValid, actionPlanValid } from './generated/contract-validators.js';
 
-export const CONTRACT_VERSION = '1.1.0' as const;
+export const CONTRACT_VERSION = '1.2.0' as const;
 
 export type OriginClass = 'same_origin_form' | 'cross_origin_form' | 'unknown';
 
@@ -15,7 +15,7 @@ export type FieldKind =
   | 'street_address' | 'address_line2' | 'city' | 'region' | 'postal_code'
   | 'country' | 'organization' | 'otp' | 'password' | 'unknown';
 
-export type Sensitivity = 'NONE' | 'LOW' | 'HIGH';
+export type Sensitivity = 'NONE' | 'LOW' | 'HIGH' | 'CRITICAL';
 
 export type ResolutionSource =
   | 'autocomplete' | 'attributes' | 'accessible_name' | 'visual' | 'semantic' | 'unresolved';

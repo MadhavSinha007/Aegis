@@ -15,13 +15,17 @@
  *                            zero-sized / offscreen / centre-point covered by another element.
  *                            Hidden-field harvesting is a documented autofill attack.
  *   4. Cross-origin dest   -- if the form's action posts to a different origin than the page,
- *                            any HIGH-sensitivity field needs explicit user confirmation.
+ *                            any HIGH or CRITICAL field needs explicit user confirmation.
  *   5. Kind match          -- the value_ref's kind must be compatible with the field's
  *                            resolved kind. An identity-number handle never enters a field
  *                            resolved as search / comment / message / unknown. Mismatch =>
  *                            refuse, never best-guess.
- *   6. Sensitivity ceiling -- HIGH fills need confirmation on first use per origin. password
- *                            and otp fills are NEVER auto-approved (no confirmation path).
+ *   6. Sensitivity ceiling -- differentiated by tier:
+ *                              CRITICAL (Aadhaar, PAN, passport, voter ID, bank/IFSC, card,
+ *                                CVV) -> confirm EVERY fill, no per-site memory.
+ *                              HIGH (name, email, mobile, DOB, address) -> confirm first use
+ *                                per origin, may be remembered per-origin after approval.
+ *                              password / otp -> NEVER auto-filled, no confirmation path.
  *
  * Every refusal is a structured { check, ref, reason, needsConfirmation? } surfaced in the UI.
  *
@@ -83,7 +87,7 @@ export interface ValidationContext {
 
 export interface Refusal {
   check: 'scope-binding' | 'reference-integrity' | 'visibility' | 'cross-origin-high'
-       | 'kind-mismatch' | 'sensitivity-ceiling' | 'never-autofill' | 'schema';
+       | 'kind-mismatch' | 'sensitivity-ceiling' | 'critical-confirm' | 'never-autofill' | 'schema';
   ref: string;
   reason: string;
   /** True => blocked pending user confirmation, not a hard reject. */
@@ -102,7 +106,7 @@ export interface ValidationResult {
   refusals: Refusal[];
 }
 
-const CONTRACT_VERSION = '1.1.0';
+const CONTRACT_VERSION = '1.2.0';
 
 // Identity-number / credential kinds: a handle for one of these must never enter a field
 // that did not itself resolve to a compatible kind.
@@ -197,21 +201,34 @@ function checkAction(action: PlannedActionLike, planScanId: string, ctx: Validat
     }
   }
 
+  const isSensitive = fieldSensitivity === 'high' || fieldSensitivity === 'critical';
+
   // --- 4. Cross-origin destination ----------------------------------------------------
   const destOrigin = ctx.formActionOrigin[ref];
-  if (isFill && destOrigin && destOrigin !== ctx.pageOrigin && fieldSensitivity === 'high') {
+  if (isFill && destOrigin && destOrigin !== ctx.pageOrigin && isSensitive) {
     out.push({
       check: 'cross-origin-high', ref,
-      reason: `form posts a HIGH-sensitivity field to a different origin (${destOrigin} != ${ctx.pageOrigin})`,
+      reason: `form posts a ${fieldSensitivity.toUpperCase()}-sensitivity field to a different origin (${destOrigin} != ${ctx.pageOrigin})`,
       needsConfirmation: true,
     });
   }
 
-  // --- 6. Sensitivity ceiling -------------------------------------------------------
-  if (isFill && fieldSensitivity === 'high') {
+  // --- 6. Sensitivity ceiling -- CRITICAL and HIGH differ in confirmation friction ------
+  if (isFill && isSensitive) {
     if (NEVER_AUTOFILL.has(fieldKind)) {
+      // password / otp -- hard refuse, no confirmation path at all.
       out.push({ check: 'never-autofill', ref, reason: `${fieldKind} fields are never auto-filled` });
+    } else if (fieldSensitivity === 'critical') {
+      // CRITICAL (Aadhaar, PAN, passport, voter ID, bank/IFSC, card, CVV): confirm EVERY
+      // time. No "remember this site" -- confirmedHighOrigins is deliberately NOT consulted.
+      out.push({
+        check: 'critical-confirm', ref,
+        reason: `CRITICAL field (${fieldKind}) -- explicit confirmation required for every fill, no per-site exception`,
+        needsConfirmation: true,
+      });
     } else if (!ctx.confirmedHighOrigins.has(ctx.pageOrigin)) {
+      // HIGH (name, email, mobile, DOB, address): confirm first use per origin; may be
+      // remembered per-origin after explicit approval.
       out.push({
         check: 'sensitivity-ceiling', ref,
         reason: `HIGH-sensitivity fill needs confirmation on first use for ${ctx.pageOrigin}`,

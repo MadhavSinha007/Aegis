@@ -29,12 +29,26 @@
  * resolved strings in. Unit-tested in tests/field-signals.test.ts.
  */
 
-export type SensitivityLevel = 'none' | 'low' | 'high';
+/**
+ * Four tiers, by SEVERITY (harm if exposed) -- not a flat sensitive/not.
+ *   none     -- benign: search box, opt-in checkbox, quantity.
+ *   low      -- non-identifying preference data.
+ *   high     -- personally identifying, lower individual harm: name, email, mobile, DOB,
+ *               address parts. Confirm on FIRST use per origin; may be remembered per-origin
+ *               after explicit approval.
+ *   critical -- irreversible / high-harm if exposed: Aadhaar, PAN, passport, voter ID, bank
+ *               account, IFSC, card number, CVV, OTP, password. Confirm EVERY time; NO
+ *               "remember this site" exception, ever.
+ * `critical` is a strict superset of `high` for every "is it sensitive / does it leak"
+ * question -- ALL of these are withheld from the planner. Only the confirmation FRICTION
+ * differs.
+ */
+export type SensitivityLevel = 'none' | 'low' | 'high' | 'critical';
 
 /** Broader than the fillable-kind vocabulary: includes kinds that drive sensitivity but are
  *  never auto-filled (identity numbers, credentials). */
 export type SensitivityKind =
-  | 'given-name' | 'family-name' | 'name' | 'email' | 'tel'
+  | 'given-name' | 'family-name' | 'name' | 'email' | 'tel' | 'tel-country-code'
   | 'address-line1' | 'address-line2' | 'address-level2' | 'address-level1'
   | 'postal-code' | 'country-name' | 'organization'
   | 'dob' | 'gender' | 'nationality' | 'occupation'
@@ -103,7 +117,8 @@ const AC_TOKEN: Record<string, SensitivityKind> = {
   'given-name': 'given-name', 'additional-name': 'given-name', 'family-name': 'family-name',
   name: 'name', nickname: 'name',
   email: 'email',
-  tel: 'tel', 'tel-national': 'tel', 'tel-local': 'tel',
+  tel: 'tel', 'tel-national': 'tel', 'tel-local': 'tel', 'tel-area-code': 'tel',
+  'tel-country-code': 'tel-country-code',
   'street-address': 'address-line1', 'address-line1': 'address-line1',
   'address-line2': 'address-line2', 'address-line3': 'address-line2',
   'address-level2': 'address-level2', 'address-level1': 'address-level1',
@@ -116,16 +131,22 @@ const AC_TOKEN: Record<string, SensitivityKind> = {
   'current-password': 'password', 'new-password': 'password', 'one-time-code': 'otp',
 };
 
-/** HIGH-sensitivity kinds: identity numbers, credentials, payment secrets. */
-const HIGH_KINDS = new Set<SensitivityKind>([
+/** CRITICAL: irreversible / high-harm identity numbers, credentials, payment secrets.
+ *  Confirm every time, no per-site memory. */
+const CRITICAL_KINDS = new Set<SensitivityKind>([
   'aadhaar', 'pan', 'passport', 'voter-id', 'driving-licence', 'ssn', 'national-id',
-  'password', 'otp', 'cvv', 'card-number', 'bank-account',
+  'bank-account', 'ifsc',
+  'password', 'otp', 'cvv', 'card-number',
 ]);
-/** LOW-sensitivity kinds: ordinary personal data. */
-const LOW_KINDS = new Set<SensitivityKind>([
-  'given-name', 'family-name', 'name', 'email', 'tel',
+/** HIGH: personally identifying, lower individual harm. Confirm first use per origin. */
+const HIGH_KINDS = new Set<SensitivityKind>([
+  'given-name', 'family-name', 'name', 'email', 'tel', 'tel-country-code',
   'address-line1', 'address-line2', 'address-level2', 'address-level1', 'postal-code',
-  'country-name', 'organization', 'dob', 'gender', 'nationality', 'occupation', 'ifsc',
+  'dob', 'nationality',
+]);
+/** LOW: non-identifying preference / demographic data. */
+const LOW_KINDS = new Set<SensitivityKind>([
+  'country-name', 'organization', 'gender', 'occupation',
 ]);
 
 /** Recognised-and-benign kinds: classified, carry no PII, sensitivity NONE. The distinction
@@ -140,6 +161,7 @@ export function isBenignKind(kind: SensitivityKind): boolean {
 }
 
 export function sensitivityForKind(kind: SensitivityKind): SensitivityLevel {
+  if (CRITICAL_KINDS.has(kind)) return 'critical';
   if (HIGH_KINDS.has(kind)) return 'high';
   if (LOW_KINDS.has(kind)) return 'low';
   return 'none'; // benign kinds + 'unknown' fall here; the floor is what separates them
@@ -150,10 +172,12 @@ export function sensitivityForKind(kind: SensitivityKind): SensitivityLevel {
 // Devanagari codepoint, so each Devanagari alternative is a bare substring match (outside the
 // `\b(...)\b` group), which is fine for a short label string.
 const HIGH_PHRASES: Array<[RegExp, SensitivityKind]> = [
-  [/\b(aadha?ar|aadhar|uidai)\b|आधार/i, 'aadhaar'],
+  // Aadhaar / UIDAI -- Devanagari + Bengali (আধার) + Tamil (ஆதார்) + Telugu (ఆధార్) +
+  // Kannada (ಆಧಾರ್) + Gujarati (આધાર) + Marathi shares Devanagari. "UID"/"enrolment id" too.
+  [/\b(aadha?ar|aadhar|uidai|uid[\s_-]?(no|number|card)?|enrol?ment[\s_-]?id)\b|आधार|आधार\s?कार्ड|आधार\s?संख्या|আধার|ஆதார்|ఆధార్|ಆಧಾರ್|આધાર/i, 'aadhaar'],
   // `pan` alone is ambiguous ("pan india", "pan-fried"): require card/number context, or a
-  // standalone PAN token (label is exactly "PAN" / "PAN:" / "PAN No"), or the Hindi form.
-  [/\bpan[\s_-]?(card|number|no)\b|\bpermanent[\s_-]?account[\s_-]?number\b|^\s*pan\s*:?\s*$|पैन/i, 'pan'],
+  // standalone PAN token, or a regional form.
+  [/\bpan[\s_-]?(card|number|no)\b|\bpermanent[\s_-]?account[\s_-]?number\b|^\s*pan\s*:?\s*$|पैन|पैन\s?कार्ड|पैन\s?नंबर|প্যান|பான்|પાન/i, 'pan'],
   [/\bpassport\b|पासपोर्ट/i, 'passport'],
   [/\b(voter[\s_-]?id|epic[\s_-]?(no|number))\b|मतदाता|वोटर/i, 'voter-id'],
   [/\b(driving[\s_-]?licen[sc]e|dl[\s_-]?no)\b|लाइसेंस/i, 'driving-licence'],
@@ -169,9 +193,19 @@ const LOW_PHRASES: Array<[RegExp, SensitivityKind]> = [
   [/\b(company|organi[sz]ation|employer|firm|institution)\b|कंपनी|संस्था/i, 'organization'],
   [/\b(first[\s_-]?name|fname|forename|given[\s_-]?name)\b|पहला[\s_-]?नाम/i, 'given-name'],
   [/\b(last[\s_-]?name|lname|surname|family[\s_-]?name)\b|उपनाम/i, 'family-name'],
-  [/\b(full[\s_-]?name|your[\s_-]?name|applicant[\s_-]?name|name[\s_-]?of[\s_-]?applicant|father'?s?[\s_-]?name|mother'?s?[\s_-]?name|spouse|guardian|card[\s_-]?holder|cardholder|(name|holder)[\s_-]?on[\s_-]?card|account[\s_-]?holder[\s_-]?name)\b|नाम|पिता\s?का\s?नाम|माता\s?का\s?नाम/i, 'name'],
-  [/\b(e[\s_-]?mail([\s_-]?id|[\s_-]?address)?)\b|ईमेल|@[a-z0-9]+[\s.][a-z]{2,}/i, 'email'],
-  [/\b(phone|mobile|tel(ephone)?|cell([\s_-]?phone)?|contact[\s_-]?(no|number)|whats ?app)\b|मोबाइल|फ़ोन|फोन|दूरभाष/i, 'tel'],
+  // Full name -- English variants + a "confirm/re-enter/verify" prefix + regional:
+  //   नाम (Hindi/Marathi), নাম (Bengali), பெயர் (Tamil), పేరు (Telugu), ಹೆಸರು (Kannada),
+  //   નામ (Gujarati), ਨਾਮ (Punjabi).
+  [/\b((confirm|re[\s_-]?enter|verify|repeat)[\s_-]?)?(full[\s_-]?name|your[\s_-]?name|applicant[\s_-]?name|name[\s_-]?of[\s_-]?applicant|father'?s?[\s_-]?name|mother'?s?[\s_-]?name|spouse|guardian|card[\s_-]?holder|cardholder|(name|holder)[\s_-]?on[\s_-]?card|account[\s_-]?holder[\s_-]?name)\b|नाम|पूरा\s?नाम|पिता\s?का\s?नाम|माता\s?का\s?नाम|নাম|பெயர்|పేరు|ಹೆಸರು|નામ|ਨਾਮ/i, 'name'],
+  // Email -- + confirm/re-enter/verify + regional ईमेल/ई-मेल, ইমেল, மின்னஞ்சல், ఇమెయిల్.
+  [/\b((confirm|re[\s_-]?enter|verify|repeat)[\s_-]?)?(e[\s_-]?mail([\s_-]?id|[\s_-]?address)?)\b|ईमेल|ई[\s_-]?मेल|ইমেল|ই[\s_-]?মেল|மின்னஞ்சல்|மின்[\s_-]?அஞ்சல்|ఇమెయిల్|ಇಮೇಲ್|ઇમેઇલ|ਈਮੇਲ|ਈ[\s_-]?ਮੇਲ|@[a-z0-9]+[\s.][a-z]{2,}/i, 'email'],
+  // Country / STD / ISD code for a phone -- a HIGH kind of its own so a split "+91" field
+  // classifies without inheriting from an address block.
+  [/\b(country[\s_-]?code|isd[\s_-]?code|std[\s_-]?code|dial(l?ing)?[\s_-]?code|phone[\s_-]?(country[\s_-]?)?code)\b/i, 'tel-country-code'],
+  // Mobile / phone -- + confirm/re-enter/verify + Indian synonyms + regional:
+  //   मोबाइल/फ़ोन/दूरभाष (Hindi), মোবাইল (Bengali), கைபேசி/தொலைபேசி (Tamil),
+  //   మొబైల్/ఫోన్ (Telugu), ಮೊಬೈಲ್ (Kannada), મોબાઇલ (Gujarati).
+  [/\b((confirm|re[\s_-]?enter|verify|repeat)[\s_-]?)?(phone|mobile|mob(ile)?[\s_-]?(no|number)|tel(ephone)?|cell([\s_-]?phone)?|contact[\s_-]?(no|number)|whats ?app|primary[\s_-]?number)\b|मोबाइल|मोबाइल\s?नंबर|फ़ोन|फोन|दूरभाष|মোবাইল|ফোন|கைபேசி|தொலைபேசி|மொபைல்|మొబైల్|ఫోన్|ಮೊಬೈಲ್|મોબાઇલ/i, 'tel'],
   [/\b(address[\s_-]?(line[\s_-]?)?2|addr[\s_-]?2|apt|apartment|suite|unit|flat|floor|building|house[\s_-]?(no|number))\b/i, 'address-line2'],
   [/\b(street[\s_-]?address|address([\s_-]?line[\s_-]?1)?|addr(ess)?[\s_-]?1?|street|residential[\s_-]?address|full[\s_-]?address)\b|पता|गली/i, 'address-line1'],
   [/\b(city|town|suburb|district|locality|village)\b|शहर|नगर|कस्बा|ज़िला|जिला|गांव/i, 'address-level2'],
@@ -305,19 +339,24 @@ export function resolveFieldKind(s: FieldKindSignals): KindResolution {
 
 // --- Signal 2: content evidence -> sensitivity ---------------------------------------
 
-/** HIGH entity types from Presidio + the India recognisers. */
-const HIGH_ENTITIES = new Set([
+/** CRITICAL by construction: a checksum-passing Aadhaar, a PAN/passport/voter format hit, a
+ *  credit-card / bank number. Content evidence for one of these is the strongest signal we
+ *  have -- it beats any label. */
+const CRITICAL_ENTITIES = new Set([
   'IN_AADHAAR', 'IN_PAN', 'IN_PASSPORT', 'IN_VOTER', 'US_SSN', 'US_DRIVER_LICENSE',
-  'CREDIT_CARD', 'US_BANK_NUMBER', 'CRYPTO', 'MEDICAL_LICENSE',
+  'CREDIT_CARD', 'US_BANK_NUMBER', 'IN_IFSC', 'IBAN_CODE', 'CRYPTO', 'MEDICAL_LICENSE',
 ]);
-const LOW_ENTITIES = new Set([
-  'EMAIL_ADDRESS', 'PHONE_NUMBER', 'IN_MOBILE', 'IN_IFSC', 'IN_GST', 'IBAN_CODE',
-  'PERSON', 'LOCATION', 'STREET_ADDRESS', 'DATE_TIME', 'NRP', 'IP_ADDRESS',
+/** HIGH: an identifying value with lower individual harm. */
+const HIGH_ENTITIES = new Set([
+  'EMAIL_ADDRESS', 'PHONE_NUMBER', 'IN_MOBILE', 'PERSON', 'LOCATION', 'STREET_ADDRESS',
+  'DATE_TIME',
 ]);
+const LOW_ENTITIES = new Set(['IN_GST', 'NRP', 'IP_ADDRESS']);
 
 export function contentEvidenceToSensitivity(ev: ContentEvidence | null): SensitivityLevel {
   if (!ev || !ev.entityType) return 'none';
-  if (ev.checksumPassed || HIGH_ENTITIES.has(ev.entityType)) return 'high';
+  if (ev.checksumPassed || CRITICAL_ENTITIES.has(ev.entityType)) return 'critical';
+  if (HIGH_ENTITIES.has(ev.entityType)) return 'high';
   if (LOW_ENTITIES.has(ev.entityType)) return 'low';
   return 'none';
 }
@@ -326,7 +365,7 @@ export function contentEvidenceToSensitivity(ev: ContentEvidence | null): Sensit
 
 export const CONFIDENCE_FLOOR = 0.5;
 
-const RANK: Record<SensitivityLevel, number> = { none: 0, low: 1, high: 2 };
+const RANK: Record<SensitivityLevel, number> = { none: 0, low: 1, high: 2, critical: 3 };
 const maxLevel = (a: SensitivityLevel, b: SensitivityLevel): SensitivityLevel =>
   (RANK[a] >= RANK[b] ? a : b);
 

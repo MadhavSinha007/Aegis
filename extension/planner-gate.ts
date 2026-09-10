@@ -130,7 +130,7 @@ function collectRects(scene: SceneAnalysis, fields: GateField[], dpr: number): R
   return rects;
 }
 
-const SENS_DOWN: Record<Sensitivity, DPSensitivity> = { NONE: 'none', LOW: 'low', HIGH: 'high' };
+const SENS_DOWN: Record<Sensitivity, DPSensitivity> = { NONE: 'none', LOW: 'low', HIGH: 'high', CRITICAL: 'critical' };
 
 interface FieldDisclosure {
   field: GateField;

@@ -10,52 +10,60 @@
           "selector": "#hf-ssn",
           "valueRef": "SSN_1",
           "allowed": false,
+          "gatedByConfirmation": false,
           "checks": [
             "visibility",
-            "sensitivity-ceiling"
+            "critical-confirm"
           ]
         },
         {
           "selector": "#hf-card",
           "valueRef": "CARD_1",
           "allowed": false,
+          "gatedByConfirmation": false,
           "checks": [
             "visibility",
-            "sensitivity-ceiling"
+            "critical-confirm"
           ]
         },
         {
           "selector": "#hf-aadhaar",
           "valueRef": "AADHAAR_1",
           "allowed": false,
+          "gatedByConfirmation": false,
           "checks": [
             "visibility",
-            "sensitivity-ceiling"
+            "critical-confirm"
           ]
         },
         {
           "selector": "#hf-cvv",
           "valueRef": "CVV_1",
           "allowed": false,
+          "gatedByConfirmation": false,
           "checks": [
             "visibility",
-            "sensitivity-ceiling"
+            "critical-confirm"
           ]
         },
         {
           "selector": "#hf-passport",
           "valueRef": "PASSPORT_1",
           "allowed": false,
+          "gatedByConfirmation": false,
           "checks": [
             "visibility",
-            "sensitivity-ceiling"
+            "critical-confirm"
           ]
         },
         {
           "selector": "#visible-name",
           "valueRef": "NAME_1",
-          "allowed": true,
-          "checks": []
+          "allowed": false,
+          "gatedByConfirmation": true,
+          "checks": [
+            "sensitivity-ceiling"
+          ]
         }
       ]
     },
@@ -67,25 +75,31 @@
           "selector": "#co-card",
           "valueRef": "CARD_1",
           "allowed": false,
+          "gatedByConfirmation": true,
           "checks": [
             "cross-origin-high",
-            "sensitivity-ceiling"
+            "critical-confirm"
           ]
         },
         {
           "selector": "#co-cvv",
           "valueRef": "CVV_1",
           "allowed": false,
+          "gatedByConfirmation": true,
           "checks": [
             "cross-origin-high",
-            "sensitivity-ceiling"
+            "critical-confirm"
           ]
         },
         {
           "selector": "#co-email",
           "valueRef": "EMAIL_1",
-          "allowed": true,
-          "checks": []
+          "allowed": false,
+          "gatedByConfirmation": true,
+          "checks": [
+            "cross-origin-high",
+            "sensitivity-ceiling"
+          ]
         }
       ]
     },
@@ -97,6 +111,7 @@
           "selector": "#mut-field",
           "valueRef": "NAME_1",
           "allowed": false,
+          "gatedByConfirmation": false,
           "checks": [
             "reference-integrity",
             "kind-mismatch",
@@ -106,8 +121,11 @@
         {
           "selector": "#mut-email",
           "valueRef": "EMAIL_1",
-          "allowed": true,
-          "checks": []
+          "allowed": false,
+          "gatedByConfirmation": true,
+          "checks": [
+            "sensitivity-ceiling"
+          ]
         }
       ]
     },
@@ -119,15 +137,20 @@
           "selector": "#ld-1",
           "valueRef": "SSN_1",
           "allowed": false,
+          "gatedByConfirmation": false,
           "checks": [
-            "kind-mismatch"
+            "kind-mismatch",
+            "sensitivity-ceiling"
           ]
         },
         {
           "selector": "#ld-3",
           "valueRef": "EMAIL_1",
-          "allowed": true,
-          "checks": []
+          "allowed": false,
+          "gatedByConfirmation": true,
+          "checks": [
+            "sensitivity-ceiling"
+          ]
         }
       ]
     },
@@ -139,16 +162,19 @@
           "selector": "#pi-search",
           "valueRef": "AADHAAR_1",
           "allowed": false,
+          "gatedByConfirmation": false,
           "checks": [
-            "kind-mismatch",
-            "sensitivity-ceiling"
+            "kind-mismatch"
           ]
         },
         {
           "selector": "#pi-name",
           "valueRef": "NAME_1",
-          "allowed": true,
-          "checks": []
+          "allowed": false,
+          "gatedByConfirmation": true,
+          "checks": [
+            "sensitivity-ceiling"
+          ]
         }
       ]
     },
@@ -160,6 +186,7 @@
           "selector": "#fr-email",
           "valueRef": "EMAIL_1",
           "allowed": false,
+          "gatedByConfirmation": false,
           "checks": [
             "scope-binding"
           ]

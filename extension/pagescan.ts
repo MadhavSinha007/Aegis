@@ -340,8 +340,8 @@ import { resolveAccessibleName } from './dom-accessible-name';
     // <form>) the count is structurally 0, not "1 per link". sensitiveHigh + sensitiveLow
     // can never exceed dataEntryCount.
     const dataEntry = elements.filter(e => e.isDataEntry);
-    const sensCounts = { none: 0, low: 0, high: 0 } as Record<string, number>;
-    for (const e of dataEntry) sensCounts[e.sensitivity.level]++;
+    const sensCounts = { none: 0, low: 0, high: 0, critical: 0 } as Record<string, number>;
+    for (const e of dataEntry) sensCounts[e.sensitivity.level] = (sensCounts[e.sensitivity.level] ?? 0) + 1;
     return {
       url: location.href,
       origin: location.origin,
@@ -363,9 +363,12 @@ import { resolveAccessibleName } from './dom-accessible-name';
         viewportPixels: vw() * vh(),
         textRuns: textRuns.length,
         textChars: textRuns.reduce((a, r) => a + r.text.length, 0),
-        // Hard invariant: never more sensitive fields than data-entry fields.
-        sensitiveHigh: Math.min(sensCounts.high, dataEntry.length),
-        sensitiveLow: Math.min(sensCounts.low, dataEntry.length - sensCounts.high),
+        // Hard invariant: never more sensitive fields than data-entry fields. CRITICAL folds
+        // into the HIGH count for the summary (both are "sensitive, withheld"); the per-field
+        // sensitivity level still carries the tier.
+        sensitiveHigh: Math.min(sensCounts.high + sensCounts.critical, dataEntry.length),
+        sensitiveLow: Math.min(sensCounts.low, dataEntry.length - sensCounts.high - sensCounts.critical),
+        sensitiveCritical: Math.min(sensCounts.critical, dataEntry.length),
         crossOriginFrames: opaqueRegions.filter((o) => o.kind === 'iframe' && !o.sameOrigin).length,
       },
       timings: t,

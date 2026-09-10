@@ -79,16 +79,18 @@ describe('Signal 2 — content evidence', () => {
   const ev = (o: Partial<ContentEvidence>): ContentEvidence =>
     ({ entityType: null, score: 0, checksumPassed: false, ...o });
 
-  it('checksum-passing entity is HIGH regardless of type', () => {
-    expect(contentEvidenceToSensitivity(ev({ entityType: 'IN_AADHAAR', checksumPassed: true, score: 1 }))).toBe('high');
+  it('a checksum-passing identity number is CRITICAL by construction', () => {
+    expect(contentEvidenceToSensitivity(ev({ entityType: 'IN_AADHAAR', checksumPassed: true, score: 1 }))).toBe('critical');
   });
-  it('identity entities are HIGH', () => {
-    expect(contentEvidenceToSensitivity(ev({ entityType: 'IN_PAN', score: 0.6 }))).toBe('high');
-    expect(contentEvidenceToSensitivity(ev({ entityType: 'CREDIT_CARD', score: 0.9 }))).toBe('high');
+  it('identity / payment entities are CRITICAL', () => {
+    expect(contentEvidenceToSensitivity(ev({ entityType: 'IN_PAN', score: 0.6 }))).toBe('critical');
+    expect(contentEvidenceToSensitivity(ev({ entityType: 'CREDIT_CARD', score: 0.9 }))).toBe('critical');
+    expect(contentEvidenceToSensitivity(ev({ entityType: 'IN_IFSC', score: 0.6 }))).toBe('critical');
   });
-  it('ordinary PII entities are LOW', () => {
-    expect(contentEvidenceToSensitivity(ev({ entityType: 'EMAIL_ADDRESS', score: 0.8 }))).toBe('low');
-    expect(contentEvidenceToSensitivity(ev({ entityType: 'IN_MOBILE', score: 0.5 }))).toBe('low');
+  it('ordinary identifying PII (email, mobile, name, address) is HIGH', () => {
+    expect(contentEvidenceToSensitivity(ev({ entityType: 'EMAIL_ADDRESS', score: 0.8 }))).toBe('high');
+    expect(contentEvidenceToSensitivity(ev({ entityType: 'IN_MOBILE', score: 0.5 }))).toBe('high');
+    expect(contentEvidenceToSensitivity(ev({ entityType: 'PERSON', score: 0.85 }))).toBe('high');
   });
   it('no entity -> none', () => {
     expect(contentEvidenceToSensitivity(null)).toBe('none');
@@ -100,18 +102,18 @@ describe('COMBINE — decideSensitivity', () => {
   const known = (kind: Parameters<typeof sensitivityForKind>[0]) =>
     resolveFieldKind(sig({ autocomplete: kind === 'email' ? 'email' : kind === 'tel' ? 'tel' : 'name' }));
 
-  it('content HIGH overrides a LOW/none kind — never averaged down', () => {
-    const kind = resolveFieldKind(sig({ accessibleName: 'Reference number' })); // ambiguous -> unknown
+  it('content CRITICAL overrides a lower kind — never averaged down', () => {
+    const kind = resolveFieldKind(sig({ accessibleName: 'Reference number' })); // -> reference-number, none
     const content: ContentEvidence = { entityType: 'IN_AADHAAR', checksumPassed: true, score: 1 };
     const d = decideSensitivity(kind, content);
-    expect(d.level).toBe('high');
-    expect(d.contributors.some(c => c.signal === 'content' && c.level === 'high')).toBe(true);
+    expect(d.level).toBe('critical');
+    expect(d.contributors.some(c => c.signal === 'content' && c.level === 'critical')).toBe(true);
   });
 
-  it('a checksum-passing Aadhaar beats a wrong "name" label', () => {
-    const kind = resolveFieldKind(sig({ autocomplete: 'name' })); // says name -> low
+  it('a checksum-passing Aadhaar beats a wrong "name" label -> CRITICAL', () => {
+    const kind = resolveFieldKind(sig({ autocomplete: 'name' })); // says name -> high
     const d = decideSensitivity(kind, { entityType: 'IN_AADHAAR', checksumPassed: true, score: 1 });
-    expect(d.level).toBe('high');
+    expect(d.level).toBe('critical');
   });
 
   it('unknown kind floors to HIGH even with no content signal', () => {
@@ -127,15 +129,20 @@ describe('COMBINE — decideSensitivity', () => {
     expect(d.level).toBe('high');
   });
 
-  it('a confident LOW kind with no content stays LOW', () => {
+  it('email resolves HIGH from its kind alone, no floor', () => {
     const d = decideSensitivity(resolveFieldKind(sig({ autocomplete: 'email' })), null);
-    expect(d.level).toBe('low');
+    expect(d.level).toBe('high');
     expect(d.contributors.some(c => c.signal === 'floor')).toBe(false);
   });
 
-  it('a confident HIGH kind stays HIGH', () => {
+  it('a genuinely LOW kind (country) with no content stays LOW', () => {
+    const d = decideSensitivity(resolveFieldKind(sig({ autocomplete: 'country-name' })), null);
+    expect(d.level).toBe('low');
+  });
+
+  it('a card-number kind is CRITICAL', () => {
     const d = decideSensitivity(resolveFieldKind(sig({ autocomplete: 'cc-number' })), null);
-    expect(d.level).toBe('high');
+    expect(d.level).toBe('critical');
   });
 
   it('every decision reports its contributors with a why', () => {

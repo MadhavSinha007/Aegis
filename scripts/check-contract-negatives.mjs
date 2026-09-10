@@ -20,7 +20,7 @@ const forbidden = [
 // A representative context the pipeline could emit. If a real emitter ever changes shape,
 // update this sample; the point is that a leak in ANY string value is caught.
 const sample = {
-  schema_version: '1.1.0',
+  schema_version: '1.2.0',
   page_id: '11111111-1111-4111-8111-111111111111',
   origin_class: 'cross_origin_form',
   fields: [

@@ -209,20 +209,28 @@ import type { SensitivityKind } from './field-signals';
           pageOrigin: location.origin,
           fingerprints, live, visibility, formActionOrigin: formActionOriginByRef,
           valueRefKind,
-          // The content script has no cross-page memory; first HIGH use always needs the
-          // popup's confirmation. (The popup owns confirmedHighOrigins.)
-          confirmedHighOrigins: new Set<string>(message.confirmedHighOrigins ?? []),
+          // In the AUTOFILL flow the user typed each value into the popup and clicked
+          // "Fill this page" -- that IS the per-field confirmation for HIGH and CRITICAL.
+          // (The single-field /plan flow is different -- there the popup owns this set.)
+          confirmedHighOrigins: new Set<string>([location.origin, ...(message.confirmedHighOrigins ?? [])]),
         };
         const plan = {
-          schema_version: '1.0.0' as const,
+          schema_version: '1.2.0' as const,
           actions: fills.map(f => ({ type: 'fill' as const, ref: f.target, value_ref: f.valueRef, rationale: '' })),
         };
         const verdict = validateActionPlan(plan, vctx.scanId, vctx);
-        const allowedRefs = new Set(verdict.allow.map(a => a.ref));
+        // Allowed outright, OR refused ONLY by a confirmation gate (the user already confirmed
+        // by typing the value + clicking Fill). A hard refusal -- visibility, kind-mismatch,
+        // reference-integrity, scope-binding, never-autofill, cross-origin-high -- still blocks.
+        const CONFIRM_GATES = new Set(['sensitivity-ceiling', 'critical-confirm']);
+        const fillable = new Set(verdict.allow.map(a => a.ref));
+        for (const r of verdict.refuse) {
+          if (r.refusals.every(x => CONFIRM_GATES.has(x.check))) fillable.add(r.action.ref);
+        }
 
         let filled = 0;
         for (const item of fills) {
-          if (!allowedRefs.has(item.target)) continue;
+          if (!fillable.has(item.target)) continue;
           const field = byTarget.get(item.target);
           if (!field || !field.node.isConnected) continue;
           if (typeof item.value !== 'string' || item.value.length > 400) continue;
@@ -230,7 +238,12 @@ import type { SensitivityKind } from './field-signals';
           if (setValue(field.node, item.value)) filled++;
         }
         observation = undefined;                                 // one-use observation
-        respond({ ok: true, filled, refusals: verdict.refusals });
+        // Only surface refusals that ACTUALLY blocked a fill (hard refusals), not the
+        // confirmation gates the user already satisfied.
+        const blocking = verdict.refuse
+          .filter(r => !r.refusals.every(x => CONFIRM_GATES.has(x.check)))
+          .flatMap(r => r.refusals);
+        respond({ ok: true, filled, refusals: blocking });
       } else if (message.type === 'AF_CANCEL') {
         observation = undefined;
         respond({ ok: true });

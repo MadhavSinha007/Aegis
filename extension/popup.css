@@ -150,6 +150,8 @@ tbody td { padding: 6px 8px; border-bottom: 1px solid #f1f0ea; vertical-align: t
 tbody tr:hover { background: #f8f7f3; }
 .idc { font-family: var(--mono); color: var(--blue); }
 tr.high .idc { color: var(--red); font-weight: 500; }
+tr.critical .idc { color: var(--red); font-weight: 700; }
+tr.critical .idc::after { content: ' !'; }
 tr.low .idc { color: var(--amber); }
 /* unscored = floor-only HIGH (kind unresolved). A retry/confirm state, not confirmed HIGH. */
 tr.unscored .idc { color: var(--muted); }

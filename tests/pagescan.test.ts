@@ -31,40 +31,43 @@ describe('pagescan-core', () => {
   describe('sensitivityOf (layered engine)', () => {
     const base = { tag: 'input', type: 'text', autocomplete: '', nameAttr: '', label: '', placeholder: '', authorMarked: false };
 
-    it('flags password inputs HIGH', () => {
+    it('flags password inputs CRITICAL', () => {
       const d = sensitivityOf({ ...base, type: 'password' });
-      expect(d.level).toBe('high');
+      expect(d.level).toBe('critical');
       expect(d.decision.kind.kind).toBe('password');
     });
 
-    it('flags payment autocomplete and credential name attrs HIGH', () => {
-      expect(sensitivityOf({ ...base, autocomplete: 'cc-number' }).level).toBe('high');
-      expect(sensitivityOf({ ...base, nameAttr: 'user_otp' }).level).toBe('high');
-      expect(sensitivityOf({ ...base, authorMarked: true }).level).toBe('high');
+    it('flags payment autocomplete and credential name attrs CRITICAL', () => {
+      expect(sensitivityOf({ ...base, autocomplete: 'cc-number' }).level).toBe('critical');
+      expect(sensitivityOf({ ...base, nameAttr: 'user_otp' }).level).toBe('critical');
+      // author-marked forces HIGH minimum (not necessarily critical)
+      expect(['high', 'critical']).toContain(sensitivityOf({ ...base, authorMarked: true }).level);
     });
 
-    it('flags contact/address autocomplete LOW via Tier 1', () => {
+    it('address autocomplete resolves via Tier 1; address parts are HIGH', () => {
       const s = sensitivityOf({ ...base, autocomplete: 'street-address' });
-      expect(s.level).toBe('low');
+      expect(s.level).toBe('high');
       expect(s.decision.kind.tier).toBe(1);
       expect(s.decision.kind.source).toBe('autocomplete');
-      expect(sensitivityOf({ ...base, type: 'email' }).level).toBe('low');
+      expect(sensitivityOf({ ...base, type: 'email' }).level).toBe('high');
     });
 
-    it('flags a PII field by its visible label / placeholder, no autocomplete needed', () => {
-      expect(sensitivityOf({ ...base, label: 'email address' }).level).toBe('low');
-      expect(sensitivityOf({ ...base, placeholder: 'name@mail.com' }).level).toBe('low');
-      expect(sensitivityOf({ ...base, label: 'mobile number', placeholder: '10-digit number' }).level).toBe('low');
-      expect(sensitivityOf({ ...base, label: "father's name" }).level).toBe('low');
-      expect(sensitivityOf({ ...base, label: 'date of birth' }).level).toBe('low');
-      expect(sensitivityOf({ ...base, nameAttr: 'txtcity' }).level).toBe('low');
+    it('identifying PII fields (email/mobile/name/DOB/city) are HIGH by label', () => {
+      expect(sensitivityOf({ ...base, label: 'email address' }).level).toBe('high');
+      expect(sensitivityOf({ ...base, placeholder: 'name@mail.com' }).level).toBe('high');
+      expect(sensitivityOf({ ...base, label: 'mobile number', placeholder: '10-digit number' }).level).toBe('high');
+      expect(sensitivityOf({ ...base, label: "father's name" }).level).toBe('high');
+      expect(sensitivityOf({ ...base, label: 'date of birth' }).level).toBe('high');
+      expect(sensitivityOf({ ...base, nameAttr: 'txtcity' }).level).toBe('high');
     });
 
-    it('flags identity numbers HIGH by label (English + Hindi)', () => {
-      expect(sensitivityOf({ ...base, label: 'Aadhaar number' }).level).toBe('high');
-      expect(sensitivityOf({ ...base, label: 'PAN Card' }).level).toBe('high');
-      expect(sensitivityOf({ ...base, placeholder: 'Passport No.' }).level).toBe('high');
-      expect(sensitivityOf({ ...base, label: 'आधार संख्या' }).level).toBe('high');
+    it('identity numbers are CRITICAL by label (English + regional)', () => {
+      expect(sensitivityOf({ ...base, label: 'Aadhaar number' }).level).toBe('critical');
+      expect(sensitivityOf({ ...base, label: 'PAN Card' }).level).toBe('critical');
+      expect(sensitivityOf({ ...base, placeholder: 'Passport No.' }).level).toBe('critical');
+      expect(sensitivityOf({ ...base, label: 'आधार संख्या' }).level).toBe('critical');
+      expect(sensitivityOf({ ...base, label: 'ஆதார்' }).level).toBe('critical');       // Tamil
+      expect(sensitivityOf({ ...base, label: 'আধার নম্বর' }).level).toBe('critical');   // Bengali
     });
 
     it('an UNRESOLVED field defaults to HIGH (fail-safe) with a floor contributor', () => {
@@ -91,34 +94,52 @@ describe('pagescan-core', () => {
       expect(d.unscored).toBe(true);
     });
 
-    it('an evidence-backed HIGH (aadhaar label) is NOT unscored', () => {
+    it('an evidence-backed CRITICAL (aadhaar label) is NOT unscored', () => {
       const d = sensitivityOf({ ...base, label: 'Aadhaar Number' });
-      expect(d.level).toBe('high');
+      expect(d.level).toBe('critical');
       expect(d.unscored).toBe(false);
     });
 
-    it('content-driven HIGH on an unknown-kind field is NOT unscored', () => {
+    it('content-driven CRITICAL on an unknown-kind field is NOT unscored', () => {
       const d = sensitivityOf({
         ...base, nameAttr: 'ref1',
         content: { entityType: 'IN_AADHAAR', score: 1, checksumPassed: true },
       });
-      expect(d.level).toBe('high');
+      expect(d.level).toBe('critical');
       expect(d.unscored).toBe(false);
     });
 
-    it('content evidence HIGH overrides an ambiguous/none kind — never averaged down', () => {
+    it('content evidence CRITICAL overrides an ambiguous/none kind — never averaged down', () => {
       const d = sensitivityOf({
         ...base, label: 'Reference number',
         content: { entityType: 'IN_AADHAAR', score: 1, checksumPassed: true },
       });
-      expect(d.level).toBe('high');
-      expect(d.decision.contributors.some(c => c.signal === 'content' && c.level === 'high')).toBe(true);
+      expect(d.level).toBe('critical');
+      expect(d.decision.contributors.some(c => c.signal === 'content' && c.level === 'critical')).toBe(true);
     });
 
-    it('a label that crossed a shadow/iframe boundary is a Tier 3 resolution', () => {
+    it('a card-number field via shadow/iframe boundary is Tier 3 and CRITICAL', () => {
       const d = sensitivityOf({ ...base, label: 'Card number', crossedBoundary: true });
       expect(d.decision.kind.tier).toBe(3);
       expect(d.decision.kind.source).toBe('accessible_name');
+      expect(d.level).toBe('critical');
+    });
+
+    it('a "confirm email" / "re-enter mobile" field classifies as its primary counterpart', () => {
+      expect(sensitivityOf({ ...base, label: 'Confirm Email Address' }).decision.kind.kind).toBe('email');
+      expect(sensitivityOf({ ...base, label: 'Re-enter mobile number' }).decision.kind.kind).toBe('tel');
+      expect(sensitivityOf({ ...base, label: 'Verify full name' }).decision.kind.kind).toBe('name');
+    });
+
+    it('a split "country code" field is its own HIGH kind, not inherited from an address block', () => {
+      const d = sensitivityOf({ ...base, label: 'Country code' });
+      expect(d.decision.kind.kind).toBe('tel-country-code');
+      expect(d.level).toBe('high');
+    });
+
+    it('a bare "pincode" is HIGH (postal-code), NOT critical -- no inheritance from an adjacent Aadhaar', () => {
+      const d = sensitivityOf({ ...base, label: 'PIN code' });
+      expect(d.decision.kind.kind).toBe('postal-code');
       expect(d.level).toBe('high');
     });
 

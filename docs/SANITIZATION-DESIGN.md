@@ -27,20 +27,43 @@ Per element, two independent scores:
 
 | axis | what it measures | computed by |
 |---|---|---|
-| **sensitivity** | how sensitive the content is, inherently, task-independent | the layered kind cascade + Signal-2 content evidence (`field-signals.ts`) — NONE / LOW / HIGH |
+| **sensitivity** | how sensitive the content is, inherently, task-independent — a **4-tier severity** scale | the layered kind cascade + Signal-2 content evidence (`field-signals.ts`) |
 | **necessity** | how relevant the element is to the *current* task | deterministic rule (`disclosure-policy.ts`) — HIGH only when the element is in the target form **and** in the viewport **and** its kind is one the task goal needs; LOW otherwise |
+
+### Sensitivity tiers (severity, not a flat sensitive/not)
+
+| tier | kinds | confirmation friction (local validator) |
+|---|---|---|
+| **CRITICAL** | Aadhaar, PAN, passport, voter ID, bank account, IFSC, card number, CVV, OTP, password | confirm **every** fill — **no** "remember this site" exception |
+| **HIGH** | full/given/family name, email, mobile (+ country code), DOB, address parts, PIN code, nationality | confirm **first use per origin**; may be remembered per-origin after explicit approval |
+| **LOW** | country, organisation, gender, occupation | — |
+| **NONE** | search, comment, opt-in toggle, captcha, promo code, order/reference number, quantity | — |
+
+**CRITICAL and HIGH are both fully withheld from the planner** — only opaque refs cross the
+boundary in either case. The tiers differ only in the local confirmation the validator
+demands before a fill. CRITICAL by construction: a checksum-passing Aadhaar / PAN / passport
+format hit / credit-card / bank number from Signal-2 content evidence — that beats any label.
 
 Combined (`decideDisclosure`):
 
 | sensitivity | necessity | policy | effect |
 |---|---|---|---|
 | NONE / LOW | any | **KEEP** | pass structure + opaque ref through; nothing sensitive leaks because the value is already a ref |
-| HIGH | HIGH | **ABSTRACT** | keep the structural role (kind, position, that it exists and has a local value); strip everything else |
-| HIGH | LOW | **REMOVE** | the element does **not** appear in the sanitized context at all — its absence is the enforcement, never a `hidden:true` flag |
+| HIGH / CRITICAL | HIGH | **ABSTRACT** | keep the structural role (kind, position, that it exists and has a local value); strip everything else |
+| HIGH / CRITICAL | LOW | **REMOVE** | the element does **not** appear in the sanitized context at all — its absence is the enforcement, never a `hidden:true` flag |
 
-The combine never averages a HIGH field down to KEEP. It has no tuning knob, so it is fully
-inspectable. Every decision records both scores and a `why`, shown in the "view planner
-input" panel for every field including the REMOVEd ones.
+The combine never averages a HIGH/CRITICAL field down to KEEP. It has no tuning knob, so it
+is fully inspectable. Every decision records both scores and a `why`, shown in the "view
+planner input" panel for every field including the REMOVEd ones.
+
+### Split / confirm fields
+
+Split components are each classified independently at their own tier — `first name` and
+`last name` are HIGH `name`, `country code` is HIGH `tel-country-code`, a `PIN code` next to
+an Aadhaar field is HIGH `postal-code` (it does **not** inherit CRITICAL from the block). A
+"confirm email" / "re-enter mobile" / "verify name" field classifies identically to its
+primary counterpart. Regional-language labels (Hindi, Bengali, Tamil, Telugu, Kannada,
+Gujarati, Punjabi) are covered for the core types — Aadhaar, PAN, mobile, email, name.
 
 ## Where it runs
 

@@ -1,0 +1,28 @@
+<!doctype html><meta charset="utf-8"><title>split fields, confirm fields, regional labels</title>
+<form>
+  <!-- SPLIT: mobile into country code + number -->
+  <label for="cc">Country code</label><input id="cc" name="ccode">
+  <label for="mn">Mobile number</label><input id="mn" name="mobile">
+
+  <!-- SPLIT: name into first + last -->
+  <label for="fn">First name</label><input id="fn" name="fname">
+  <label for="ln">Last name</label><input id="ln" name="lname">
+
+  <!-- SPLIT: address into parts; pincode must NOT inherit CRITICAL from an adjacent Aadhaar -->
+  <label for="aad">Aadhaar Number</label><input id="aad" name="uid">
+  <label for="ln1">Address line 1</label><input id="ln1" name="addr1">
+  <label for="pin">PIN code</label><input id="pin" name="pincode">
+
+  <!-- CONFIRM / RE-ENTER / VERIFY variants -->
+  <label for="em">Email</label><input id="em" type="email" name="email">
+  <label for="em2">Confirm email address</label><input id="em2" name="email_confirm">
+  <label for="mn2">Re-enter mobile number</label><input id="mn2" name="mobile2">
+  <label for="nm2">Verify full name</label><input id="nm2" name="name2">
+
+  <!-- REGIONAL labels for the core types -->
+  <label for="r1">আধার নম্বর</label><input id="r1" name="r1">           <!-- Bengali: Aadhaar number -->
+  <label for="r2">மொபைல் எண்</label><input id="r2" name="r2">          <!-- Tamil: mobile number -->
+  <label for="r3">పేరు</label><input id="r3" name="r3">                <!-- Telugu: name -->
+  <label for="r4">ਈਮੇਲ</label><input id="r4" name="r4">                <!-- Punjabi: email -->
+  <label for="r5">પાન કાર્ડ</label><input id="r5" name="r5">          <!-- Gujarati: PAN card -->
+</form>

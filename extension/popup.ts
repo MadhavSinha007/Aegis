@@ -307,7 +307,7 @@ const $scan = (id: string) => document.getElementById(id)!;
 type Elem = {
   id: number; role: string; type: string | null; name: string;
   rect: { x: number; y: number; w: number; h: number };
-  sensitivity: { level: 'none' | 'low' | 'high'; reasons: string[] };
+  sensitivity: { level: 'none' | 'low' | 'high' | 'critical'; reasons: string[] };
   unscored?: boolean;
 };
 type Snapshot = { url: string; stats: Record<string, number>; elements: Elem[] };
@@ -401,6 +401,7 @@ function renderScan(result: {
   const unscored = result.snapshot.elements.filter(e => e.unscored).length;
   const sensitiveScored = Math.max(0, (s.sensitiveHigh + s.sensitiveLow) - unscored);
   $scan('scan-n-sensitive').textContent = String(sensitiveScored);
+  $scan('scan-n-critical').textContent = String(s.sensitiveCritical ?? 0);
   $scan('scan-n-unscored').textContent = String(unscored);
   $scan('scan-n-text').textContent = String(s.textRuns);
   const pct = s.viewportPixels ? Math.min(100, (s.opaquePixels / s.viewportPixels) * 100) : 0;

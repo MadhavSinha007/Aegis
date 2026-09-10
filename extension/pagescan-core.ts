@@ -82,7 +82,8 @@ export function sensitivityOf(
   // this as "unknown / unscored" (a retry-or-confirm state), distinct from an evidence-backed
   // HIGH (needs explicit confirmation before any fill).
   const unscored = kind.kind === 'unknown'
-    && !decision.contributors.some(c => (c.signal === 'kind' || c.signal === 'content') && c.level === 'high');
+    && !decision.contributors.some(c =>
+      (c.signal === 'kind' || c.signal === 'content') && (c.level === 'high' || c.level === 'critical'));
   return {
     level: decision.level as SensitivityLevel,
     reasons: decision.contributors.map(c => `${c.signal}:${c.level} ${c.why}`),

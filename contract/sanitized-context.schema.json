@@ -8,8 +8,8 @@
   "required": ["schema_version", "page_id", "origin_class", "fields", "constraints"],
   "properties": {
     "schema_version": {
-      "description": "Contract version. Bump on any breaking change to this schema. 1.1.0 adds the per-element disclosure policy (disclosure_policy, necessity, necessity_score).",
-      "const": "1.1.0"
+      "description": "Contract version. Bump on any breaking change. 1.1.0 added the disclosure policy (disclosure_policy, necessity, necessity_score). 1.2.0 adds a CRITICAL sensitivity tier above HIGH.",
+      "const": "1.2.0"
     },
     "page_id": {
       "description": "Opaque per-scan identifier. A fresh random UUID for each scan; never a URL, never a hash of a URL, never reused across scans.",
@@ -43,8 +43,8 @@
             ]
           },
           "sensitivity": {
-            "description": "Pipeline's sensitivity verdict. HIGH values must never be transmitted in any form.",
-            "enum": ["NONE", "LOW", "HIGH"]
+            "description": "Severity tier. HIGH and CRITICAL values are BOTH withheld from the planner in every form -- they differ only in local confirmation friction (CRITICAL = confirm every time, no per-site memory; HIGH = confirm first use per origin). LOW is non-identifying preference data.",
+            "enum": ["NONE", "LOW", "HIGH", "CRITICAL"]
           },
           "has_local_value": {
             "description": "Whether the extension holds a stored value for this field kind. Boolean only -- never the value.",

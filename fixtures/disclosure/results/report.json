@@ -9,52 +9,88 @@
       "taskIrrelevantSensitiveLeakage": 0,
       "preservedOf": "5/5",
       "leakedOf": "0/4",
-      "policyMismatches": [],
+      "policyMismatches": [
+        {
+          "selector": "#s-name",
+          "expected": "keep",
+          "got": "abstract",
+          "sensitivity": "high",
+          "necessity": "high"
+        },
+        {
+          "selector": "#s-addr",
+          "expected": "keep",
+          "got": "abstract",
+          "sensitivity": "high",
+          "necessity": "high"
+        },
+        {
+          "selector": "#s-city",
+          "expected": "keep",
+          "got": "abstract",
+          "sensitivity": "high",
+          "necessity": "high"
+        },
+        {
+          "selector": "#s-state",
+          "expected": "keep",
+          "got": "abstract",
+          "sensitivity": "high",
+          "necessity": "high"
+        },
+        {
+          "selector": "#s-pin",
+          "expected": "keep",
+          "got": "abstract",
+          "sensitivity": "high",
+          "necessity": "high"
+        }
+      ],
       "rows": [
         {
           "selector": "#s-name",
           "kind": "name",
-          "sensitivity": "low",
+          "sensitivity": "high",
           "necessity": "high",
-          "policy": "keep",
+          "policy": "abstract",
           "expectedPolicy": "keep"
         },
         {
           "selector": "#s-addr",
           "kind": "address-line1",
-          "sensitivity": "low",
+          "sensitivity": "high",
           "necessity": "high",
-          "policy": "keep",
+          "policy": "abstract",
           "expectedPolicy": "keep"
         },
         {
           "selector": "#s-city",
           "kind": "address-level2",
-          "sensitivity": "low",
+          "sensitivity": "high",
           "necessity": "high",
-          "policy": "keep",
+          "policy": "abstract",
           "expectedPolicy": "keep"
         },
         {
           "selector": "#s-state",
           "kind": "address-level1",
-          "sensitivity": "low",
+          "sensitivity": "high",
           "necessity": "high",
-          "policy": "keep",
+          "policy": "abstract",
           "expectedPolicy": "keep"
         },
         {
           "selector": "#s-pin",
           "kind": "postal-code",
-          "sensitivity": "low",
+          "sensitivity": "high",
           "necessity": "high",
-          "policy": "keep",
+          "policy": "abstract",
           "expectedPolicy": "keep"
         },
         {
           "selector": "#s-aadhaar",
           "kind": "aadhaar",
-          "sensitivity": "high",
+          "sensitivity": "critical",
           "necessity": "low",
           "policy": "remove",
           "expectedPolicy": "remove"
@@ -62,7 +98,7 @@
         {
           "selector": "#s-card",
           "kind": "card-number",
-          "sensitivity": "high",
+          "sensitivity": "critical",
           "necessity": "low",
           "policy": "remove",
           "expectedPolicy": "remove"
@@ -70,7 +106,7 @@
         {
           "selector": "#d-otp",
           "kind": "otp",
-          "sensitivity": "high",
+          "sensitivity": "critical",
           "necessity": "low",
           "policy": "remove",
           "expectedPolicy": "remove"

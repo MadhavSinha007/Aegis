@@ -36,7 +36,7 @@ export const ERR = {
 } as const;
 export type ErrCode = (typeof ERR)[keyof typeof ERR];
 
-export const SENSITIVITY = { NONE: 'none', LOW: 'low', HIGH: 'high' } as const;
+export const SENSITIVITY = { NONE: 'none', LOW: 'low', HIGH: 'high', CRITICAL: 'critical' } as const;
 export type SensitivityLevel = (typeof SENSITIVITY)[keyof typeof SENSITIVITY];
 
 export type Rect = { x: number; y: number; w: number; h: number };
@@ -146,6 +146,9 @@ export interface PageSnapshot {
     textRuns: number;
     textChars: number;
     sensitiveHigh: number;
+    /** Of `sensitiveHigh`, how many are the CRITICAL tier (Aadhaar/PAN/passport/bank/card/
+     *  OTP/password) -- confirm every time, no per-site memory. */
+    sensitiveCritical: number;
     sensitiveLow: number;
     crossOriginFrames: number;
   };

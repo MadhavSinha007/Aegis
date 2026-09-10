@@ -30,7 +30,7 @@ const ctx = (o: Partial<ValidationContext> = {}): ValidationContext => ({
   ...o,
 });
 
-const plan = (actions: PlannedActionLike[]) => ({ schema_version: '1.1.0', actions });
+const plan = (actions: PlannedActionLike[]) => ({ schema_version: '1.2.0', actions });
 const fill = (o: Partial<PlannedActionLike> = {}): PlannedActionLike =>
   ({ type: 'fill', ref: REF, value_ref: 'EMAIL_1', rationale: 'x', ...o });
 
@@ -150,31 +150,56 @@ describe('5. Kind match', () => {
   });
 });
 
-describe('6. Sensitivity ceiling', () => {
-  it('a HIGH fill on a fresh origin needs confirmation', () => {
+describe('6. Sensitivity ceiling — CRITICAL vs HIGH differ in confirmation friction', () => {
+  it('a HIGH fill (email) on a fresh origin needs confirmation on FIRST use', () => {
     const c = ctx({
-      fingerprints: { [REF]: fp({ kind: 'aadhaar', sensitivity: 'high' }) },
-      live: { [REF]: fp({ kind: 'aadhaar', sensitivity: 'high' }) },
-      valueRefKind: () => 'aadhaar',
+      fingerprints: { [REF]: fp({ kind: 'email', sensitivity: 'high' }) },
+      live: { [REF]: fp({ kind: 'email', sensitivity: 'high' }) },
     });
-    const r = validateActionPlan(plan([fill({ value_ref: 'AADHAAR_1' })]), SCAN, c);
+    const r = validateActionPlan(plan([fill({ value_ref: 'EMAIL_1' })]), SCAN, c);
     const x = r.refusals.find(y => y.check === 'sensitivity-ceiling');
     expect(x?.needsConfirmation).toBe(true);
   });
-  it('a HIGH fill on a previously-confirmed origin is allowed', () => {
+  it('a HIGH fill (email) on a previously-confirmed origin is allowed (per-site memory)', () => {
     const c = ctx({
-      fingerprints: { [REF]: fp({ kind: 'aadhaar', sensitivity: 'high' }) },
-      live: { [REF]: fp({ kind: 'aadhaar', sensitivity: 'high' }) },
-      valueRefKind: () => 'aadhaar',
+      fingerprints: { [REF]: fp({ kind: 'email', sensitivity: 'high' }) },
+      live: { [REF]: fp({ kind: 'email', sensitivity: 'high' }) },
       confirmedHighOrigins: new Set(['https://shop.example']),
     });
-    const r = validateActionPlan(plan([fill({ value_ref: 'AADHAAR_1' })]), SCAN, c);
+    const r = validateActionPlan(plan([fill({ value_ref: 'EMAIL_1' })]), SCAN, c);
     expect(r.allow).toHaveLength(1);
   });
+
+  it('a CRITICAL fill (Aadhaar) needs confirmation EVERY time — per-site memory does NOT apply', () => {
+    const c = ctx({
+      fingerprints: { [REF]: fp({ kind: 'aadhaar', sensitivity: 'critical' }) },
+      live: { [REF]: fp({ kind: 'aadhaar', sensitivity: 'critical' }) },
+      valueRefKind: () => 'aadhaar',
+      confirmedHighOrigins: new Set(['https://shop.example']), // remembered -- must be ignored
+    });
+    const r = validateActionPlan(plan([fill({ value_ref: 'AADHAAR_1' })]), SCAN, c);
+    expect(r.allow).toHaveLength(0);
+    const x = r.refusals.find(y => y.check === 'critical-confirm');
+    expect(x).toBeTruthy();
+    expect(x!.needsConfirmation).toBe(true);
+    // it did NOT downgrade to the rememberable HIGH ceiling
+    expect(r.refusals.some(y => y.check === 'sensitivity-ceiling')).toBe(false);
+  });
+  it('a CRITICAL fill (PAN) still needs confirmation even after a prior CRITICAL confirm on the site', () => {
+    const c = ctx({
+      fingerprints: { [REF]: fp({ kind: 'pan', sensitivity: 'critical' }) },
+      live: { [REF]: fp({ kind: 'pan', sensitivity: 'critical' }) },
+      valueRefKind: () => 'pan',
+      confirmedHighOrigins: new Set(['https://shop.example']),
+    });
+    const r = validateActionPlan(plan([fill({ value_ref: 'PAN_1' })]), SCAN, c);
+    expect(r.refusals.some(y => y.check === 'critical-confirm')).toBe(true);
+  });
+
   it('password fills are NEVER auto-approved, even with confirmation', () => {
     const c = ctx({
-      fingerprints: { [REF]: fp({ type: 'password', kind: 'password', sensitivity: 'high' }) },
-      live: { [REF]: fp({ type: 'password', kind: 'password', sensitivity: 'high' }) },
+      fingerprints: { [REF]: fp({ type: 'password', kind: 'password', sensitivity: 'critical' }) },
+      live: { [REF]: fp({ type: 'password', kind: 'password', sensitivity: 'critical' }) },
       valueRefKind: () => 'password',
       confirmedHighOrigins: new Set(['https://shop.example']),
     });
@@ -182,11 +207,12 @@ describe('6. Sensitivity ceiling', () => {
     const x = r.refusals.find(y => y.check === 'never-autofill');
     expect(x).toBeTruthy();
     expect(x!.needsConfirmation).toBeUndefined(); // hard refuse, no path
+    expect(r.refusals.some(y => y.check === 'critical-confirm')).toBe(false); // never-autofill wins
   });
   it('otp fills are NEVER auto-approved', () => {
     const c = ctx({
-      fingerprints: { [REF]: fp({ kind: 'otp', sensitivity: 'high' }) },
-      live: { [REF]: fp({ kind: 'otp', sensitivity: 'high' }) },
+      fingerprints: { [REF]: fp({ kind: 'otp', sensitivity: 'critical' }) },
+      live: { [REF]: fp({ kind: 'otp', sensitivity: 'critical' }) },
       valueRefKind: () => 'otp',
       confirmedHighOrigins: new Set(['https://shop.example']),
     });

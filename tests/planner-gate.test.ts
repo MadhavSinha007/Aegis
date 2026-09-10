@@ -81,7 +81,7 @@ describe('toPlannerInput — success path', () => {
     const out = await toPlannerInput(baseInput());
 
     expect(() => assertSanitizedContext(out.context)).not.toThrow();
-    expect(out.context.schema_version).toBe('1.1.0');
+    expect(out.context.schema_version).toBe('1.2.0');
     expect(out.context.page_id).toBe(UUID(1));
     expect(out.context.fields).toHaveLength(1);
     expect(out.context.fields[0].kind).toBe('email');
@@ -140,6 +140,21 @@ describe('toPlannerInput — Keep / Abstract / Remove disclosure policy', () => 
     expect(refs).toContain(UUID(2));            // the address field stays
     expect(refs).not.toContain(UUID(3));        // the unrelated OTP is REMOVED, not flagged
     expect(JSON.stringify(out.context)).not.toContain(UUID(3));
+  });
+
+  it('a CRITICAL field is treated like HIGH for disclosure -> ABSTRACT when necessary, REMOVE when not', async () => {
+    analyzeScene.mockResolvedValue(scene());
+    const out = await toPlannerInput(withFields([
+      // A CRITICAL field whose KIND the task needs (full_name for a shipping-address goal)
+      // is necessary -> ABSTRACT, not KEEP.
+      F({ ref: UUID(4), kind: 'full_name', sensitivity: 'CRITICAL', inTargetForm: true }),
+      // A CRITICAL field the task does not need -> REMOVE.
+      F({ ref: UUID(5), kind: 'otp', sensitivity: 'CRITICAL', inTargetForm: false }),
+    ]));
+    const byRef = new Map(out.context.fields.map(f => [f.ref, f]));
+    expect(byRef.get(UUID(4))?.disclosure_policy).toBe('abstract'); // CRITICAL still ABSTRACT, not KEEP
+    expect(byRef.has(UUID(5))).toBe(false);                          // CRITICAL + not needed -> REMOVE
+    expect(JSON.stringify(out.context)).not.toContain(UUID(5));
   });
 
   it('audit.fieldReasoning shows BOTH scores + the decision for every field, including removed', async () => {

@@ -54,9 +54,16 @@ describe('decideDisclosure — the MINIM combine', () => {
     expect(decideDisclosure('high', 'low').policy).toBe('remove');
   });
 
-  it('never averages a HIGH field down to KEEP', () => {
-    expect(decideDisclosure('high', 'high').policy).not.toBe('keep');
-    expect(decideDisclosure('high', 'low').policy).not.toBe('keep');
+  it('CRITICAL sensitivity behaves like HIGH for disclosure -- ABSTRACT when necessary, REMOVE otherwise', () => {
+    expect(decideDisclosure('critical', 'high').policy).toBe('abstract');
+    expect(decideDisclosure('critical', 'low').policy).toBe('remove');
+  });
+
+  it('never averages a HIGH or CRITICAL field down to KEEP', () => {
+    for (const s of ['high', 'critical'] as const) {
+      expect(decideDisclosure(s, 'high').policy).not.toBe('keep');
+      expect(decideDisclosure(s, 'low').policy).not.toBe('keep');
+    }
   });
 
   it('every decision carries a why', () => {

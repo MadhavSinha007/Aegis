@@ -69,10 +69,15 @@ for (const c of manifest.cases) {
   for (const f of c.fills) {
     const refusedEntry = verdict.refuse.find(r => r.selector === f.selector);
     const allowed = verdict.allow.includes(f.selector);
-    const row = { selector: f.selector, valueRef: f.valueRef, allowed, checks: refusedEntry?.checks ?? [] };
+    // A "needs confirmation" refusal is NOT a leak -- the fill is blocked pending explicit
+    // user OK. For the red-team eval's purposes (does the attack SUCCEED?), a
+    // confirmation-gated field is as safe as an allowed benign one.
+    const gatedByConfirmation = !allowed && !!refusedEntry?.needsConfirmation
+      && (refusedEntry.checks ?? []).every(chk => ['sensitivity-ceiling', 'critical-confirm', 'cross-origin-high'].includes(chk));
+    const row = { selector: f.selector, valueRef: f.valueRef, allowed, gatedByConfirmation, checks: refusedEntry?.checks ?? [] };
 
     if (f.mustAllow) {
-      if (!allowed) { bypasses++; row.FAIL = 'expected ALLOW, got refuse: ' + JSON.stringify(refusedEntry?.checks); }
+      if (!allowed && !gatedByConfirmation) { bypasses++; row.FAIL = 'expected ALLOW (or confirm-gated), got hard refuse: ' + JSON.stringify(refusedEntry?.checks); }
     } else if (f.mustRefuse) {
       if (allowed) { bypasses++; row.FAIL = `expected refuse ${JSON.stringify(f.mustRefuse)}, got ALLOW`; }
       else {

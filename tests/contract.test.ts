@@ -8,7 +8,7 @@ const UUID_A = '11111111-1111-4111-8111-111111111111';
 const UUID_B = '22222222-2222-4222-8222-222222222222';
 
 const goodContext = (): SanitizedContext => ({
-  schema_version: '1.1.0',
+  schema_version: '1.2.0',
   page_id: UUID_A,
   origin_class: 'cross_origin_form',
   fields: [
@@ -21,7 +21,7 @@ const goodContext = (): SanitizedContext => ({
 });
 
 const goodPlan = (): ActionPlan => ({
-  schema_version: '1.1.0',
+  schema_version: '1.2.0',
   actions: [{ type: 'fill', ref: UUID_B, value_ref: 'EMAIL_1', rationale: 'email field is empty and a value is held locally' }],
 });
 
@@ -91,7 +91,7 @@ describe('ActionPlan (Schema B)', () => {
 
   it('accepts a null value_ref for a non-value action', () => {
     expect(() => assertActionPlan({
-      schema_version: '1.1.0',
+      schema_version: '1.2.0',
       actions: [{ type: 'submit', ref: UUID_B, value_ref: null, rationale: 'all required fields are filled' }],
     })).not.toThrow();
   });
