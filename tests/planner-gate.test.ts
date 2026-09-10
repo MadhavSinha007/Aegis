@@ -33,8 +33,11 @@ const baseInput = () => ({
 
 const scene = (over: Partial<Record<string, unknown>> = {}) => ({
   ocrEngine: 'rapidocr-ppocrv4',
+  faceEngine: null,
   lines: [{ box: [10, 20, 120, 14], pii: ['EMAIL_ADDRESS'], secrets: [], redact: true }],
   textFindings: [{ index: 0, pii: ['PERSON'], secrets: [] }],
+  faces: [],
+  faceDetection: 'ok',
   redactions: [[10, 20, 120, 14]],
   ...over,
 });
@@ -155,6 +158,32 @@ describe('toPlannerInput — Keep / Abstract / Remove disclosure policy', () => 
     expect(byRef.get(UUID(4))?.disclosure_policy).toBe('abstract'); // CRITICAL still ABSTRACT, not KEEP
     expect(byRef.has(UUID(5))).toBe(false);                          // CRITICAL + not needed -> REMOVE
     expect(JSON.stringify(out.context)).not.toContain(UUID(5));
+  });
+
+  it('detected faces feed the redaction rects and surface as their own audit category', async () => {
+    analyzeScene.mockResolvedValue(scene({
+      faceEngine: 'yunet-2023mar',
+      faces: [{ box: [200, 40, 60, 60], score: 0.9 }],
+      // the analyzer already merged the face box into `redactions`
+      redactions: [[10, 20, 120, 14], [200, 40, 60, 60]],
+    }));
+    const out = await toPlannerInput(baseInput());
+    expect(out.audit.faceRegionCount).toBe(1);
+    expect(out.audit.faceDetection).toBe('ok');
+    expect(out.audit.faceEngine).toBe('yunet-2023mar');
+    // the redacted-image call must include the face rectangle
+    const [, rects] = redactImage.mock.calls[0] as [string, Array<{ x: number; width: number }>];
+    expect(rects.some(r => r.x === 200 && r.width === 60)).toBe(true);
+  });
+
+  it('a face-detector failure withholds only the face category, does NOT block the planner', async () => {
+    analyzeScene.mockResolvedValue(scene({ faceEngine: null, faces: [], faceDetection: 'unavailable' }));
+    const out = await toPlannerInput(baseInput());
+    expect(out.audit.faceDetection).toBe('unavailable');
+    expect(out.audit.faceRegionCount).toBe(0);
+    // OCR/PII redaction still happened, planner input still produced
+    expect(out.audit.redactionCount).toBeGreaterThan(0);
+    expect(out.context.fields).toHaveLength(1);
   });
 
   it('audit.fieldReasoning shows BOTH scores + the decision for every field, including removed', async () => {

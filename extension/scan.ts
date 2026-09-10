@@ -159,10 +159,13 @@ export async function runScan(opts: { overlay: boolean }): Promise<ScanResult> {
       for (const f of scene.textFindings) { f.pii.forEach(p => pii.add(p)); f.secrets.forEach(s => secrets.add(s)); }
       analysis = {
         ocrEngine: scene.ocrEngine,
+        faceEngine: scene.faceEngine,
         piiTypes: [...pii].sort(),
         secretTypes: [...secrets].sort(),
         redactionCount: scene.redactions.length,
         textFindingCount: scene.textFindings.length,
+        faceRegionCount: scene.faces.length,
+        faceDetection: scene.faceDetection,
       };
     }
   }

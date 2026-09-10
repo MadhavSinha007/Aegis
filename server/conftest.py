@@ -8,6 +8,8 @@ import pytest
 collect_ignore = []
 if importlib.util.find_spec('rapidocr_onnxruntime') is None:
     collect_ignore.append('test_analyzer.py')
+if importlib.util.find_spec('cv2') is None:
+    collect_ignore.append('test_faces.py')
 if importlib.util.find_spec('presidio_analyzer') is None:
     collect_ignore.append('test_pii.py')
     collect_ignore.append('test_pii_eval.py')

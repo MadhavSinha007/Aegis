@@ -63,6 +63,52 @@ def test_image_lines_get_redaction_boxes_for_pii_lines():
     assert 'text' not in body['lines'][0]   # never returns recognised text
 
 
+def _face_png_b64() -> str:
+    import base64
+    from pathlib import Path
+    p = Path(__file__).resolve().parent.parent / 'fixtures' / 'faces' / 'single-face.png'
+    return base64.b64encode(p.read_bytes()).decode()
+
+
+def test_scene_with_a_face_image_adds_face_boxes_to_redactions():
+    r = client.post('/analyze/scene', json={'protocol': 1, 'imageBase64': _face_png_b64()})
+    assert r.status_code == 200
+    body = r.json()
+    assert body['faceDetection'] == 'ok'
+    assert body['faceEngine'] == 'yunet-2023mar'
+    assert len(body['faces']) == 1
+    fbox = tuple(body['faces'][0]['box'])
+    assert len(fbox) == 4
+    # the face box is fed into the SAME redaction list as sensitive OCR lines
+    assert any(tuple(b) == fbox for b in body['redactions'])
+    assert 0.7 <= body['faces'][0]['score'] <= 1.0
+
+
+def test_scene_face_detector_failure_withholds_only_the_face_category(monkeypatch):
+    # PARTIAL FAILURE: YuNet errors while OCR/PII succeed. The scene must still return 200
+    # with faces=[], faceDetection='unavailable' -- the whole scan is NOT failed, but no
+    # face region is silently passed through either.
+    from server import faces as faces_mod
+
+    def _boom(*_a, **_k):
+        raise faces_mod.FacesUnavailable('simulated YuNet crash')
+
+    monkeypatch.setattr(faces_mod, 'detect_faces', _boom)
+    r = client.post('/analyze/scene', json={
+        'protocol': 1,
+        'imageBase64': _png_b64('Order shipped', 'email ada.lovelace@analytical.co'),
+    })
+    assert r.status_code == 200
+    body = r.json()
+    assert body['faceDetection'] == 'unavailable'
+    assert body['faces'] == []
+    assert body['faceEngine'] is None
+    # OCR + PII redaction is unaffected by the face failure
+    assert body['ocrEngine'] == 'rapidocr-ppocrv4'
+    assert any(ln['redact'] for ln in body['lines'])
+    assert body['redactions']
+
+
 def test_requires_image_or_texts():
     assert client.post('/analyze/scene', json={'protocol': 1}).status_code == 422
 

@@ -59,3 +59,21 @@ code is written.
 
 Full details, redaction geometry, coordinate-transform math, and the acceptance gates this
 candidate must clear before any upload changes: [Phase 2 plan](../docs/superpowers/plans/2026-09-08-phase2-detection-redaction.md).
+
+## `face_detection_yunet_2023mar.onnx` — face DETECTION (redaction gate)
+
+- Source: https://github.com/opencv/opencv_zoo/tree/f12e12798e8314f7c074a6656816c048dcc95b7a/models/face_detection_yunet
+  (pinned to the commit that last touched the file; git-LFS media URL)
+- License: **MIT** (OpenCV Zoo). ~227 KB. ~5 ms CPU inference per frame.
+- SHA-256: `8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4`
+- Run via `cv2.FaceDetectorYN` (OpenCV's built-in YuNet wrapper) in `server/faces.py`,
+  `.venv-analyzer` only.
+
+**Scope — this model is a redaction gate, nothing else.** It answers "is there a
+face-shaped region here" and returns bounding boxes. It is **never** used for face
+recognition, identification, embeddings, matching a face to a person, verification, or
+liveness. Its landmark outputs are discarded. A detected face is a **binary** redact/no-redact
+decision — it carries no CRITICAL/HIGH/LOW sensitivity tier, because there is no
+"confirm before revealing a face" step in the UX. It runs only inside `/analyze/scene`, on
+the same screenshot the OCR pass already decodes — no separate endpoint, no separate pass,
+no always-on cost.

@@ -11,6 +11,9 @@ export interface AnalyzerPreviewResult {
   outcome: 'redacted' | 'unavailable' | 'error';
   redactedDataUrl: string | null;
   maskedRegionCount: number;
+  /** Of the masked regions, how many were detected faces (own category, not merged). */
+  faceRegionCount: number;
+  faceDetection: 'ok' | 'unavailable';
   piiTypes: string[];
   secretTypes: string[];
   ocrEngine: string | null;
@@ -25,8 +28,8 @@ export async function buildAnalyzerPreview(
 ): Promise<AnalyzerPreviewResult> {
   const start = performance.now();
   const nil = (outcome: 'unavailable' | 'error'): AnalyzerPreviewResult => ({
-    outcome, redactedDataUrl: null, maskedRegionCount: 0, piiTypes: [], secretTypes: [],
-    ocrEngine: null, timingMs: performance.now() - start,
+    outcome, redactedDataUrl: null, maskedRegionCount: 0, faceRegionCount: 0, faceDetection: 'ok',
+    piiTypes: [], secretTypes: [], ocrEngine: null, timingMs: performance.now() - start,
   });
 
   // A hung/absent analyzer must never stall the preview: cap this call at 10s, on top of the
@@ -69,6 +72,8 @@ export async function buildAnalyzerPreview(
     outcome: 'redacted',
     redactedDataUrl,
     maskedRegionCount: rects.length,
+    faceRegionCount: scene.faces.length,
+    faceDetection: scene.faceDetection,
     piiTypes: [...pii].sort(),
     secretTypes: [...secrets].sort(),
     ocrEngine: scene.ocrEngine,

@@ -32,6 +32,7 @@ const plannerInputImage = document.querySelector<HTMLImageElement>('#planner-inp
  *  the model received on the last request, or the block reason if none was built. */
 interface PanelAudit {
   redactionCount: number; piiTypes: string[]; secretTypes: string[]; analyzerMs: number;
+  faceRegionCount?: number; faceDetection?: 'ok' | 'unavailable';
   fieldReasoning?: Array<{
     ref: string; kind: string; sensitivity: string;
     necessity?: string; necessityScore?: number; disclosure?: string; why?: string;
@@ -56,10 +57,17 @@ function renderPlannerInputPanel(
   }
   const kinds = [...(audit?.piiTypes ?? []), ...(audit?.secretTypes ?? [])];
   const removed = audit?.fieldReasoning?.filter(f => f.disclosure === 'remove').length ?? 0;
+  const faces = audit?.faceRegionCount ?? 0;
+  const textRegions = Math.max(0, (audit?.redactionCount ?? 0) - faces);
+  // Face regions are their own labelled category -- reported alongside, never inside, the
+  // PII text redaction count.
+  const faceNote = audit?.faceDetection === 'unavailable'
+    ? ', face detection unavailable'
+    : faces > 0 ? `, ${faces} face region(s) redacted` : '';
   plannerInputStatus.textContent =
     `Sanitized locally: ${context.fields.length} field(s) kept/abstracted` +
     (removed ? `, ${removed} removed` : '') +
-    `, ${audit?.redactionCount ?? 0} region(s) redacted` +
+    `, ${textRegions} PII text region(s) redacted${faceNote}` +
     (kinds.length ? ` [${kinds.slice(0, 6).join(', ')}]` : '') + ` · ${audit?.analyzerMs ?? 0} ms.`;
   // The literal context, plus the two-axis disclosure reasoning per field -- BOTH scores
   // (sensitivity + necessity) and the Keep/Abstract/Remove decision. Audit only, never on
@@ -387,7 +395,12 @@ function renderScan(result: {
   timings: { inject: number; snapshot: number; capture: number; total: number };
   verdict: { pixelBudgetPct: number; withinBudget: boolean; sensitiveFields: number; note: string } | null;
   verdictError: string | null;
-  analysis?: { ocrEngine: string | null; piiTypes: string[]; secretTypes: string[]; redactionCount: number; textFindingCount: number } | null;
+  analysis?: {
+    ocrEngine: string | null; faceEngine: string | null;
+    piiTypes: string[]; secretTypes: string[];
+    redactionCount: number; textFindingCount: number;
+    faceRegionCount: number; faceDetection: 'ok' | 'unavailable';
+  } | null;
 }) {
   scanSnapshot = result.snapshot;
   const s = result.snapshot.stats;
@@ -421,8 +434,14 @@ function renderScan(result: {
   if (result.analysis) {
     const a = result.analysis;
     const kinds = [...a.piiTypes, ...a.secretTypes];
-    scanShotNote.textContent += kinds.length
-      ? ` · local analyzer: ${a.redactionCount} redaction region(s), ${kinds.length} sensitive type(s) [${kinds.slice(0, 6).join(', ')}]`
+    const textRegions = Math.max(0, a.redactionCount - a.faceRegionCount);
+    // Face regions are reported as their OWN category, never merged into the PII count.
+    const faceNote = a.faceDetection === 'unavailable'
+      ? ', face detection unavailable'
+      : a.faceRegionCount > 0 ? `, ${a.faceRegionCount} face region(s) redacted` : '';
+    scanShotNote.textContent += (kinds.length || a.faceRegionCount || a.faceDetection === 'unavailable')
+      ? ` · local analyzer: ${textRegions} PII text region(s)${faceNote}` +
+        (kinds.length ? `, ${kinds.length} sensitive type(s) [${kinds.slice(0, 6).join(', ')}]` : '')
       : ' · local analyzer: no sensitive content found';
   }
   renderVerdict(result.verdict, result.verdictError);

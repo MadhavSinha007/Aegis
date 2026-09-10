@@ -186,13 +186,19 @@ export interface ScanResult {
   };
   verdict: ServerVerdict | null;
   verdictError: string | null;
-  /** Best-effort output of the device-local analyzer (OCR + PII + secrets -> redaction
+  /** Best-effort output of the device-local analyzer (OCR + PII + secrets + FACES -> redaction
    *  rects). null when the analyzer service is not running. Feeds redaction, not the planner. */
   analysis: {
     ocrEngine: string | null;
+    faceEngine: string | null;
     piiTypes: string[];
     secretTypes: string[];
     redactionCount: number;
     textFindingCount: number;
+    /** How many redaction rects came from detected face regions -- its own category,
+     *  never merged into the PII/secret counts. */
+    faceRegionCount: number;
+    /** 'unavailable' => face detection specifically failed; PII/OCR redaction still ran. */
+    faceDetection: 'ok' | 'unavailable';
   } | null;
 }

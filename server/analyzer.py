@@ -168,13 +168,29 @@ class SceneTextFinding(BaseModel):
     secrets: list[str]
 
 
+class SceneFace(BaseModel):
+    """One detected face-shaped region. DETECTION ONLY -- box + a score. No landmarks, no
+    embedding, no identity. Binary redact target, carries no sensitivity tier."""
+    model_config = ConfigDict(extra='forbid', strict=True)
+    box: tuple[float, float, float, float]
+    score: Annotated[float, Field(ge=0.0, le=1.0)]
+
+
 class SceneResult(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
     protocol: Literal[1]
     ocrEngine: str | None
+    faceEngine: str | None = None
     lines: list[SceneLine]
     textFindings: list[SceneTextFinding]
-    # Boxes (source pixels) the caller should mask before anything is shown/sent.
+    # Detected face regions -- their own labelled category (not merged into `lines`).
+    faces: list[SceneFace] = []
+    # 'ok' when face detection ran; 'unavailable' when the FACE detector specifically failed
+    # (OCR/PII still returned -- partial failure withholds only the face category, not the
+    # whole scene).
+    faceDetection: Literal['ok', 'unavailable'] = 'ok'
+    # Boxes (source pixels) the caller should mask before anything is shown/sent. Populated by
+    # BOTH sensitive OCR lines AND detected faces -- one list, one fail-closed enforcement.
     redactions: list[tuple[float, float, float, float]]
 
 
@@ -264,12 +280,17 @@ def create_analyzer_router() -> APIRouter:
         lines: list[SceneLine] = []
         redactions: list[tuple[float, float, float, float]] = []
         ocr_engine: str | None = None
+        face_engine: str | None = None
+        faces: list[SceneFace] = []
+        face_detection = 'ok'
 
         try:
             if body.imageBase64 is not None:
+                png = _decode_png(body.imageBase64)
+
                 from server.ocr import run_ocr, OcrUnavailable
                 try:
-                    ocr_lines = run_ocr(_decode_png(body.imageBase64), body.devicePixelRatio)
+                    ocr_lines = run_ocr(png, body.devicePixelRatio)
                     ocr_engine = 'rapidocr-ppocrv4'
                 except OcrUnavailable:
                     return JSONResponse(status_code=503, content={'error': 'ocr engine unavailable'})
@@ -280,6 +301,19 @@ def create_analyzer_router() -> APIRouter:
                     if redact:
                         redactions.append(box)
 
+                # Face detection -- runs on the SAME decoded PNG, inside this pipeline, not a
+                # separate pass. PARTIAL FAILURE: if YuNet errors, withhold only the FACE
+                # category (faces=[], faceDetection='unavailable') -- OCR/PII above already
+                # returned. A face box feeds the SAME `redactions` list as a sensitive line.
+                from server.faces import detect_faces, FacesUnavailable
+                try:
+                    for (fx, fy, fw, fh, fscore) in detect_faces(png, body.devicePixelRatio):
+                        faces.append(SceneFace(box=(fx, fy, fw, fh), score=fscore))
+                        redactions.append((fx, fy, fw, fh))
+                    face_engine = 'yunet-2023mar'
+                except FacesUnavailable:
+                    face_detection = 'unavailable'
+
             text_findings: list[SceneTextFinding] = []
             for i, text in enumerate(body.texts):
                 pii, secrets = scan(text)
@@ -288,8 +322,9 @@ def create_analyzer_router() -> APIRouter:
         except PiiUnavailable:
             return JSONResponse(status_code=503, content={'error': 'pii engine unavailable'})
 
-        return SceneResult(protocol=1, ocrEngine=ocr_engine, lines=lines,
-                           textFindings=text_findings, redactions=redactions)
+        return SceneResult(protocol=1, ocrEngine=ocr_engine, faceEngine=face_engine,
+                           lines=lines, textFindings=text_findings,
+                           faces=faces, faceDetection=face_detection, redactions=redactions)
 
     return router
 

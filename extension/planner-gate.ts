@@ -87,9 +87,15 @@ export interface PlannerInput {
   /** For the "view planner input" audit panel. */
   audit: {
     redactionCount: number;
+    /** Of `redactionCount`, how many came from detected FACE regions -- shown as its own
+     *  labelled line ("1 face region redacted"), never merged into the PII text count. */
+    faceRegionCount: number;
+    /** 'unavailable' => YuNet specifically failed; PII/OCR redaction still applied. */
+    faceDetection: 'ok' | 'unavailable';
     piiTypes: string[];
     secretTypes: string[];
     ocrEngine: string | null;
+    faceEngine: string | null;
     analyzerMs: number;
     /** Per-field disclosure reasoning: BOTH scores (sensitivity + necessity) and the
      *  Keep/Abstract/Remove decision with its why. Includes REMOVEd fields (which are
@@ -240,9 +246,12 @@ export async function toPlannerInput(input: GateInput): Promise<PlannerInput> {
     redactedScreenshotDataUrl,
     audit: {
       redactionCount: rects.length,
+      faceRegionCount: Array.isArray(scene.faces) ? scene.faces.length : 0,
+      faceDetection: scene.faceDetection === 'unavailable' ? 'unavailable' : 'ok',
       piiTypes: [...pii].sort(),
       secretTypes: [...secrets].sort(),
       ocrEngine: scene.ocrEngine,
+      faceEngine: scene.faceEngine ?? null,
       analyzerMs: Math.round(performance.now() - start),
       // Every field, INCLUDING the ones REMOVEd from the payload, with both scores and the
       // decision -- so the panel can show the sensitivity/necessity tradeoff, not just the

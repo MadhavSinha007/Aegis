@@ -16,10 +16,19 @@ export interface SceneTextFinding {
   pii: string[];
   secrets: string[];
 }
+export interface SceneFaceFinding {
+  box: [number, number, number, number];
+  score: number;
+}
 export interface SceneAnalysis {
   ocrEngine: string | null;
+  faceEngine: string | null;
   lines: SceneLineFinding[];
   textFindings: SceneTextFinding[];
+  /** Detected face regions -- their own labelled category. Boxes are also in `redactions`. */
+  faces: SceneFaceFinding[];
+  /** 'unavailable' => the FACE detector specifically failed; OCR/PII still returned. */
+  faceDetection: 'ok' | 'unavailable';
   redactions: [number, number, number, number][];
 }
 
@@ -92,8 +101,11 @@ export async function analyzeScene(
     if (json?.protocol !== 1 || !Array.isArray(json.lines) || !Array.isArray(json.redactions)) return null;
     return {
       ocrEngine: typeof json.ocrEngine === 'string' ? json.ocrEngine : null,
+      faceEngine: typeof json.faceEngine === 'string' ? json.faceEngine : null,
       lines: json.lines,
       textFindings: Array.isArray(json.textFindings) ? json.textFindings : [],
+      faces: Array.isArray(json.faces) ? json.faces : [],
+      faceDetection: json.faceDetection === 'unavailable' ? 'unavailable' : 'ok',
       redactions: json.redactions,
     };
   } catch {

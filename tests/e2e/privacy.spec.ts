@@ -1051,3 +1051,48 @@ test('page perception folds in the device-local analyzer result when it is runni
   expect((sceneBody as { imageBase64?: string }).imageBase64).toMatch(/^data:image\/png;base64,/);
   expect(Array.isArray((sceneBody as { texts?: unknown[] }).texts)).toBe(true);
 });
+
+test('page perception reports detected face regions as their own redaction category', async ({ demo }) => {
+  const { page, popup } = demo;
+  await demo.context.route('http://localhost:8271/analyze/scene', async route => {
+    await route.fulfill({ contentType: 'application/json', body: JSON.stringify({
+      protocol: 1, ocrEngine: 'rapidocr-ppocrv4', faceEngine: 'yunet-2023mar',
+      lines: [{ box: [10, 20, 120, 14], pii: ['EMAIL_ADDRESS'], secrets: [], redact: true }],
+      textFindings: [],
+      // one PII text box + two detected face boxes, all in ONE redactions list
+      redactions: [[10, 20, 120, 14], [200, 40, 60, 60], [300, 40, 60, 60]],
+      faces: [{ box: [200, 40, 60, 60], score: 0.9 }, { box: [300, 40, 60, 60], score: 0.87 }],
+      faceDetection: 'ok',
+    }) });
+  });
+  await page.bringToFront();
+  await popup.getByRole('tab', { name: 'Page perception' }).click();
+  await popup.getByRole('button', { name: 'Scan page' }).click();
+
+  await expect(popup.locator('#scan-shot-note')).toContainText('local analyzer:', { timeout: 30_000 });
+  // faces are their OWN labelled category, not merged into the PII text count
+  await expect(popup.locator('#scan-shot-note')).toContainText('1 PII text region');
+  await expect(popup.locator('#scan-shot-note')).toContainText('2 face region(s) redacted');
+});
+
+test('page perception surfaces a face-detector failure without failing the whole scan', async ({ demo }) => {
+  const { page, popup } = demo;
+  await demo.context.route('http://localhost:8271/analyze/scene', async route => {
+    await route.fulfill({ contentType: 'application/json', body: JSON.stringify({
+      protocol: 1, ocrEngine: 'rapidocr-ppocrv4', faceEngine: null,
+      lines: [{ box: [10, 20, 120, 14], pii: ['EMAIL_ADDRESS'], secrets: [], redact: true }],
+      textFindings: [],
+      redactions: [[10, 20, 120, 14]],
+      faces: [],
+      faceDetection: 'unavailable',
+    }) });
+  });
+  await page.bringToFront();
+  await popup.getByRole('tab', { name: 'Page perception' }).click();
+  await popup.getByRole('button', { name: 'Scan page' }).click();
+
+  await expect(popup.locator('#scan-shot-note')).toContainText('local analyzer:', { timeout: 30_000 });
+  // PII redaction still reported; the face category is explicitly flagged unavailable
+  await expect(popup.locator('#scan-shot-note')).toContainText('1 PII text region');
+  await expect(popup.locator('#scan-shot-note')).toContainText('face detection unavailable');
+});
