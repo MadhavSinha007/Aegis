@@ -62,10 +62,16 @@ describe('Signal 1 — resolveFieldKind cascade', () => {
     expect(r).toMatchObject({ kind: 'unknown', tier: 5, confidence: 0, source: 'unresolved' });
   });
 
-  it('NEGATIVE guard: search / captcha / quantity never resolve to a PII kind', () => {
-    expect(resolveFieldKind(sig({ accessibleName: 'Search the site' })).kind).toBe('unknown');
-    expect(resolveFieldKind(sig({ accessibleName: 'Enter CAPTCHA' })).kind).toBe('unknown');
-    expect(resolveFieldKind(sig({ nameId: 'quantity' })).kind).toBe('unknown');
+  it('benign fields are positively classified as benign kinds (NOT unknown -> HIGH floor)', () => {
+    // The debug of "everything defaults to HIGH" traced to this: a search / captcha /
+    // quantity field used to fall through to unresolved and get floored. Now it resolves
+    // to a recognised-and-benign kind at tier 2, sensitivity NONE, no floor.
+    expect(resolveFieldKind(sig({ accessibleName: 'Search the site' })).kind).toBe('search');
+    expect(resolveFieldKind(sig({ accessibleName: 'Enter CAPTCHA' })).kind).toBe('captcha');
+    expect(resolveFieldKind(sig({ nameId: 'quantity' })).kind).toBe('quantity');
+    expect(resolveFieldKind(sig({ accessibleName: 'Coupon code' })).kind).toBe('promo-code');
+    expect(resolveFieldKind(sig({ accessibleName: 'Order Number' })).kind).toBe('reference-number');
+    expect(resolveFieldKind(sig({ accessibleName: 'Subscribe to our newsletter' })).kind).toBe('toggle');
   });
 });
 

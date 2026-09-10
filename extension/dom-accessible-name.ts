@@ -81,9 +81,14 @@ export function resolveAccessibleName(el: Element): ResolvedName {
     return { name: cap(wrapping.textContent), crossedBoundary };
   }
 
-  // Preceding sibling that looks like a label (short text, no nested control).
+  // Preceding sibling that looks like a label (short text, no nested control). A <label>
+  // with a `for` pointing at a DIFFERENT element is explicitly bound elsewhere -- never
+  // borrow it for this field (that misclassifies the next unlabelled input on the page).
+  const ownId = (el as HTMLElement).id;
   const looksLikeLabel = (e: Element): boolean => {
     if (e.querySelector('input, select, textarea, button')) return false;
+    const forAttr = e.tagName === 'LABEL' ? e.getAttribute('for') : null;
+    if (forAttr && forAttr !== ownId) return false;
     const t = (e.textContent || '').trim();
     return t.length > 0 && t.length <= 80;
   };

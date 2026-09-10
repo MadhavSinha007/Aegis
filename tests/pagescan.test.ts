@@ -74,11 +74,19 @@ describe('pagescan-core', () => {
       expect(d.decision.contributors.some(c => c.signal === 'floor')).toBe(true);
     });
 
-    it('a benign-but-unresolvable field (search / captcha / quantity) is still HIGH by floor', () => {
-      // The NEGATIVE guard stops it resolving to a PII kind; the floor then makes it HIGH.
-      // Guessing sensitive on an unknown just costs one confirmation.
-      expect(sensitivityOf({ ...base, label: 'Search', placeholder: 'Enter CAPTCHA' }).level).toBe('high');
-      expect(sensitivityOf({ ...base, label: 'Quantity' }).decision.kind.kind).toBe('unknown');
+    it('a recognised benign field (search / captcha / quantity) is NONE, not HIGH by floor', () => {
+      // Regression guard for the "everything defaults to HIGH" bug: these resolve to a
+      // benign kind at tier 2, so the unknown/low-confidence floor never fires.
+      expect(sensitivityOf({ ...base, label: 'Search' }).level).toBe('none');
+      expect(sensitivityOf({ ...base, label: 'Enter CAPTCHA' }).level).toBe('none');
+      expect(sensitivityOf({ ...base, label: 'Quantity' }).decision.kind.kind).toBe('quantity');
+    });
+
+    it('a genuinely opaque field (no label, generic name) still floors to HIGH', () => {
+      const d = sensitivityOf({ ...base, nameAttr: 'ctl00 tb7' });
+      expect(d.decision.kind.kind).toBe('unknown');
+      expect(d.level).toBe('high');
+      expect(d.decision.contributors.some(c => c.signal === 'floor')).toBe(true);
     });
 
     it('content evidence HIGH overrides an ambiguous/none kind — never averaged down', () => {

@@ -41,6 +41,9 @@ export type SensitivityKind =
   | 'bank-account' | 'ifsc'
   | 'aadhaar' | 'pan' | 'passport' | 'voter-id' | 'driving-licence' | 'ssn' | 'national-id'
   | 'password' | 'otp' | 'cvv' | 'card-number'
+  // Recognised-and-benign: the field IS classified (not "no signal"), and it carries no PII.
+  // These resolve at a real tier so the unknown/low-confidence floor does not fire on them.
+  | 'search' | 'comment' | 'toggle' | 'captcha' | 'promo-code' | 'reference-number' | 'quantity'
   | 'unknown';
 
 export type KindSource = 'autocomplete' | 'attributes' | 'accessible_name' | 'visual' | 'unresolved';
@@ -125,10 +128,21 @@ const LOW_KINDS = new Set<SensitivityKind>([
   'country-name', 'organization', 'dob', 'gender', 'nationality', 'occupation', 'ifsc',
 ]);
 
+/** Recognised-and-benign kinds: classified, carry no PII, sensitivity NONE. The distinction
+ *  from `unknown` matters: the floor treats `unknown` as sensitive-until-proven-otherwise,
+ *  but a field we positively recognised as a search box / comment / toggle is proven benign. */
+const BENIGN_KINDS = new Set<SensitivityKind>([
+  'search', 'comment', 'toggle', 'captcha', 'promo-code', 'reference-number', 'quantity',
+]);
+
+export function isBenignKind(kind: SensitivityKind): boolean {
+  return BENIGN_KINDS.has(kind);
+}
+
 export function sensitivityForKind(kind: SensitivityKind): SensitivityLevel {
   if (HIGH_KINDS.has(kind)) return 'high';
   if (LOW_KINDS.has(kind)) return 'low';
-  return 'none'; // 'unknown' and 'country-name'-ish non-PII fall here; the floor handles unknown
+  return 'none'; // benign kinds + 'unknown' fall here; the floor is what separates them
 }
 
 // Tier-2 phrase tables. Ordered: identity numbers (HIGH) first, then personal data. Keys are
@@ -137,7 +151,9 @@ export function sensitivityForKind(kind: SensitivityKind): SensitivityLevel {
 // `\b(...)\b` group), which is fine for a short label string.
 const HIGH_PHRASES: Array<[RegExp, SensitivityKind]> = [
   [/\b(aadha?ar|aadhar|uidai)\b|आधार/i, 'aadhaar'],
-  [/\b(pan[\s_-]?(card|number|no)?|permanent[\s_-]?account)\b|पैन/i, 'pan'],
+  // `pan` alone is ambiguous ("pan india", "pan-fried"): require card/number context, or a
+  // standalone PAN token (label is exactly "PAN" / "PAN:" / "PAN No"), or the Hindi form.
+  [/\bpan[\s_-]?(card|number|no)\b|\bpermanent[\s_-]?account[\s_-]?number\b|^\s*pan\s*:?\s*$|पैन/i, 'pan'],
   [/\bpassport\b|पासपोर्ट/i, 'passport'],
   [/\b(voter[\s_-]?id|epic[\s_-]?(no|number))\b|मतदाता|वोटर/i, 'voter-id'],
   [/\b(driving[\s_-]?licen[sc]e|dl[\s_-]?no)\b|लाइसेंस/i, 'driving-licence'],
@@ -170,8 +186,32 @@ const LOW_PHRASES: Array<[RegExp, SensitivityKind]> = [
   // Bare "name" -- last, so "company name" already resolved to organization above.
   [/\bname\b/i, 'name'],
 ];
-// Fields that are decidedly NOT personal data even if a weak phrase would catch them.
-const NEGATIVE = /\b(user[\s_-]?name|login|screen[\s_-]?name|search|query|keyword|captcha|coupon|promo|voucher|quantity|qty|referral|otp[\s_-]?resend|subject|comment|message|feedback|website|url)\b/i;
+// Recognised-and-benign phrase table. A match here is a POSITIVE classification into a benign
+// kind (sensitivity NONE, resolved at tier 2) -- NOT a bail-out that drops the field to
+// unresolved and lets the floor make it HIGH. Ordered most-specific first.
+const BENIGN_PHRASES: Array<[RegExp, SensitivityKind]> = [
+  [/\b(search|find|lookup|query)\b/i, 'search'],
+  [/\b(comment|message|feedback|remarks?|note|enquiry|inquiry|question|describe|description|details?|your[\s_-]?message)\b/i, 'comment'],
+  [/\b(captcha|are[\s_-]?you[\s_-]?human|human[\s_-]?verification|i'?m[\s_-]?not[\s_-]?a[\s_-]?robot|security[\s_-]?code[\s_-]?shown|code[\s_-]?shown|enter[\s_-]?the[\s_-]?code)\b/i, 'captcha'],
+  [/\b(coupon|promo([\s_-]?code)?|voucher|discount[\s_-]?code|gift[\s_-]?card[\s_-]?code|referral[\s_-]?code)\b/i, 'promo-code'],
+  [/\b(quantity|qty|how[\s_-]?many|number[\s_-]?of[\s_-]?(items|seats|tickets|guests|nights|rooms))\b/i, 'quantity'],
+  // order / reference / tracking / invoice / ticket / confirmation "number|no|id|ref"
+  [/\b(order|reference|ref|tracking|consignment|awb|invoice|ticket|case|confirmation|booking|pnr|transaction|txn)[\s_-]?(number|no|num|id|ref|code)\b/i, 'reference-number'],
+  [/\b(subscribe|newsletter|opt[\s_-]?in|mailing[\s_-]?list|keep[\s_-]?me[\s_-]?posted|marketing[\s_-]?emails?)\b/i, 'toggle'],
+  [/\b(i[\s_-]?agree|accept[\s_-]?(the[\s_-]?)?terms|terms[\s_-]?(and|&)[\s_-]?conditions|privacy[\s_-]?policy|remember[\s_-]?me|stay[\s_-]?signed[\s_-]?in)\b/i, 'toggle'],
+];
+
+// Fields whose text names an authentication/UI concept -- still NOT personal data, but not a
+// "benign kind" either; these fall through to `unknown` (and the floor). Kept narrow.
+const NEGATIVE = /\b(user[\s_-]?name|login|screen[\s_-]?name|website|url)\b/i;
+
+function matchBenign(text: string): SensitivityKind | null {
+  for (const [re, kind] of BENIGN_PHRASES) if (re.test(text)) return kind;
+  return null;
+}
+
+/** Input types that hold a toggle / trigger, not a free-text value -- nothing to protect. */
+const TOGGLE_TYPES = new Set(['checkbox', 'radio', 'submit', 'button', 'reset', 'image', 'file', 'range', 'color']);
 
 // --- Signal 1: the cascade -------------------------------------------------------------
 
@@ -186,6 +226,7 @@ const NAMEID_FRAGMENTS: Array<[RegExp, SensitivityKind]> = [
   [/pincode|pin$/i, 'postal-code'],
   [/\bdob\b|dateofbirth/i, 'dob'],
   [/aadha?ar|uidai/i, 'aadhaar'],
+  [/\bpan\b|txtpan|pannumber|pancard/i, 'pan'],
   [/passport/i, 'passport'],
   [/mobile|phone/i, 'tel'],
   [/email/i, 'email'],
@@ -218,8 +259,23 @@ export function resolveFieldKind(s: FieldKindSignals): KindResolution {
   if (s.tag.toLowerCase() === 'input' && type === 'password') {
     return { kind: 'password', confidence: 0.95, tier: 2, source: 'attributes' };
   }
+  // A toggle / trigger input holds no free-text value. Positively benign, not "unknown".
+  if (s.tag.toLowerCase() === 'input' && TOGGLE_TYPES.has(type)) {
+    return { kind: 'toggle', confidence: 0.9, tier: 2, source: 'attributes' };
+  }
+  if (type === 'search') {
+    return { kind: 'search', confidence: 0.9, tier: 2, source: 'attributes' };
+  }
+
   const nameId = norm(s.nameId);
   const t2text = `${nameId} ${norm(s.accessibleName)} ${norm(s.placeholder)}`;
+
+  // Recognised-and-benign BEFORE the PII tables: a search / comment / captcha / promo /
+  // order-number / opt-in field is CLASSIFIED here (sensitivity NONE), so the floor never
+  // sees it as "unknown". This is the fix for the mass-unresolved -> mass-HIGH bug.
+  const benignHit = matchBenign(t2text);
+  if (benignHit) return { kind: benignHit, confidence: 0.8, tier: 2, source: 'attributes' };
+
   if (!NEGATIVE.test(t2text)) {
     if (type === 'email') return { kind: 'email', confidence: 0.9, tier: 2, source: 'attributes' };
     if (type === 'tel') return { kind: 'tel', confidence: 0.9, tier: 2, source: 'attributes' };

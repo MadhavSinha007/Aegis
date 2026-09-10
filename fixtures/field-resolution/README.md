@@ -12,7 +12,10 @@ purpose, different numbers — never merge the two.
 - **open shadow DOM** custom widget (Tier 3)
 - **same-origin iframe** payment field (Tier 3)
 - label rendered as a positioned div with no `for`/`aria` link — needs OCR proximity (Tier 4)
-- fields with **no resolvable kind** → must default HIGH (Tier 5 floor)
+- **recognised-and-benign** fields (search, captcha, quantity, coupon, order-number, opt-in
+  checkbox) → classified as a benign kind at Tier 2, sensitivity NONE — NOT floored
+- fields with **genuinely no signal** (no label, generic name like `field_42`,
+  `ctl00_MainContent_tb7`) → Tier 5, default HIGH via the floor
 - a field whose visible label disagrees with its `name` attribute
 - benign fields (search, quantity, captcha) — must NOT resolve to a PII kind
 

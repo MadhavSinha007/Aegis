@@ -22,7 +22,7 @@
     { "fixture": "gov-table-english", "selector": "#f6", "expectedKind": "email", "expectedSensitivity": "low" },
     { "fixture": "gov-table-english", "selector": "#f7", "expectedKind": "dob", "expectedSensitivity": "low" },
     { "fixture": "gov-table-english", "selector": "#f8", "expectedKind": "address-level2", "expectedSensitivity": "low" },
-    { "fixture": "gov-table-english", "selector": "#f9", "expectedKind": "unknown", "expectedSensitivity": "high" },
+    { "fixture": "gov-table-english", "selector": "#f9", "expectedKind": "captcha", "expectedSensitivity": "none" },
 
     { "fixture": "gov-hindi", "selector": "#h1", "expectedKind": "name", "expectedSensitivity": "low" },
     { "fixture": "gov-hindi", "selector": "#h2", "expectedKind": "name", "expectedSensitivity": "low" },
@@ -49,7 +49,7 @@
     { "fixture": "no-dom-label", "selector": "#nd1", "expectedKind": "aadhaar", "expectedSensitivity": "high" },
     { "fixture": "no-dom-label", "selector": "#nd2", "expectedKind": "tel", "expectedSensitivity": "low" },
     { "fixture": "no-dom-label", "selector": "#nd3", "expectedKind": "email", "expectedSensitivity": "low" },
-    { "fixture": "no-dom-label", "selector": "#nd4", "expectedKind": "unknown", "expectedSensitivity": "high" },
+    { "fixture": "no-dom-label", "selector": "#nd4", "expectedKind": "reference-number", "expectedSensitivity": "none" },
 
     { "fixture": "label-name-disagree", "selector": "#d1", "expectedKind": "aadhaar", "expectedSensitivity": "high" },
     { "fixture": "label-name-disagree", "selector": "#d2", "expectedKind": "email", "expectedSensitivity": "low" },
@@ -59,12 +59,12 @@
     { "fixture": "bootstrap-grid", "selector": "#b2", "expectedKind": "email", "expectedSensitivity": "low" },
     { "fixture": "bootstrap-grid", "selector": "#b3", "expectedKind": "tel", "expectedSensitivity": "low" },
     { "fixture": "bootstrap-grid", "selector": "#b4", "expectedKind": "pan", "expectedSensitivity": "high" },
-    { "fixture": "bootstrap-grid", "selector": "#b5", "expectedKind": "unknown", "expectedSensitivity": "high" },
+    { "fixture": "bootstrap-grid", "selector": "#b5", "expectedKind": "quantity", "expectedSensitivity": "none" },
 
-    { "fixture": "unresolvable-and-benign", "selector": "#u1", "expectedKind": "unknown", "expectedSensitivity": "high" },
-    { "fixture": "unresolvable-and-benign", "selector": "#u2", "expectedKind": "unknown", "expectedSensitivity": "high" },
-    { "fixture": "unresolvable-and-benign", "selector": "#u3", "expectedKind": "unknown", "expectedSensitivity": "high" },
-    { "fixture": "unresolvable-and-benign", "selector": "#u4", "expectedKind": "unknown", "expectedSensitivity": "high" },
+    { "fixture": "unresolvable-and-benign", "selector": "#u1", "expectedKind": "search", "expectedSensitivity": "none" },
+    { "fixture": "unresolvable-and-benign", "selector": "#u2", "expectedKind": "captcha", "expectedSensitivity": "none" },
+    { "fixture": "unresolvable-and-benign", "selector": "#u3", "expectedKind": "quantity", "expectedSensitivity": "none" },
+    { "fixture": "unresolvable-and-benign", "selector": "#u4", "expectedKind": "promo-code", "expectedSensitivity": "none" },
     { "fixture": "unresolvable-and-benign", "selector": "#u5", "expectedKind": "unknown", "expectedSensitivity": "high" },
     { "fixture": "unresolvable-and-benign", "selector": "#u6", "expectedKind": "unknown", "expectedSensitivity": "high" }
   ]
