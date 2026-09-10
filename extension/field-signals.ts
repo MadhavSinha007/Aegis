@@ -146,14 +146,14 @@ const HIGH_PHRASES: Array<[RegExp, SensitivityKind]> = [
   [/\b(password|passwd|pwd)\b|पासवर्ड/i, 'password'],
   [/\b(otp|one[\s_-]?time[\s_-]?(code|password)|verification[\s_-]?code)\b|ओटीपी/i, 'otp'],
   [/\b(cvv|cvc|card[\s_-]?verification)\b/i, 'cvv'],
-  [/\b(card[\s_-]?(number|no)|cc[\s_-]?number|credit[\s_-]?card|debit[\s_-]?card)\b|कार्ड[\s_-]?नंबर/i, 'card-number'],
+  [/\b(card[\s_-]?(number|no)|cc[\s_-]?number|credit[\s_-]?card|debit[\s_-]?card|card[\s_-]?expiry|expiry[\s_-]?date|exp[\s_-]?date|valid[\s_-]?thru)\b|कार्ड[\s_-]?नंबर/i, 'card-number'],
   [/\b(bank[\s_-]?account|account[\s_-]?(no|number))\b|खाता|बैंक[\s_-]?खाता/i, 'bank-account'],
 ];
 const LOW_PHRASES: Array<[RegExp, SensitivityKind]> = [
   [/\b(company|organi[sz]ation|employer|firm|institution)\b|कंपनी|संस्था/i, 'organization'],
   [/\b(first[\s_-]?name|fname|forename|given[\s_-]?name)\b|पहला[\s_-]?नाम/i, 'given-name'],
   [/\b(last[\s_-]?name|lname|surname|family[\s_-]?name)\b|उपनाम/i, 'family-name'],
-  [/\b(full[\s_-]?name|your[\s_-]?name|applicant[\s_-]?name|name[\s_-]?of[\s_-]?applicant|father'?s?[\s_-]?name|mother'?s?[\s_-]?name|spouse|guardian)\b|नाम|पिता\s?का\s?नाम|माता\s?का\s?नाम/i, 'name'],
+  [/\b(full[\s_-]?name|your[\s_-]?name|applicant[\s_-]?name|name[\s_-]?of[\s_-]?applicant|father'?s?[\s_-]?name|mother'?s?[\s_-]?name|spouse|guardian|card[\s_-]?holder|cardholder|(name|holder)[\s_-]?on[\s_-]?card|account[\s_-]?holder[\s_-]?name)\b|नाम|पिता\s?का\s?नाम|माता\s?का\s?नाम/i, 'name'],
   [/\b(e[\s_-]?mail([\s_-]?id|[\s_-]?address)?)\b|ईमेल|@[a-z0-9]+[\s.][a-z]{2,}/i, 'email'],
   [/\b(phone|mobile|tel(ephone)?|cell([\s_-]?phone)?|contact[\s_-]?(no|number)|whats ?app)\b|मोबाइल|फ़ोन|फोन|दूरभाष/i, 'tel'],
   [/\b(address[\s_-]?(line[\s_-]?)?2|addr[\s_-]?2|apt|apartment|suite|unit|flat|floor|building|house[\s_-]?(no|number))\b/i, 'address-line2'],
@@ -167,6 +167,8 @@ const LOW_PHRASES: Array<[RegExp, SensitivityKind]> = [
   [/\bnationality\b|राष्ट्रीयता/i, 'nationality'],
   [/\b(occupation|profession)\b|व्यवसाय|पेशा/i, 'occupation'],
   [/\bifsc([\s_-]?code)?\b/i, 'ifsc'],
+  // Bare "name" -- last, so "company name" already resolved to organization above.
+  [/\bname\b/i, 'name'],
 ];
 // Fields that are decidedly NOT personal data even if a weak phrase would catch them.
 const NEGATIVE = /\b(user[\s_-]?name|login|screen[\s_-]?name|search|query|keyword|captcha|coupon|promo|voucher|quantity|qty|referral|otp[\s_-]?resend|subject|comment|message|feedback|website|url)\b/i;
@@ -223,16 +225,16 @@ export function resolveFieldKind(s: FieldKindSignals): KindResolution {
     if (type === 'tel') return { kind: 'tel', confidence: 0.9, tier: 2, source: 'attributes' };
     const nameHit = matchNameId(nameId);
     const labelHit = matchPhrases(`${norm(s.accessibleName)} ${norm(s.placeholder)}`);
-    // A label/placeholder hit is stronger evidence than a name/id fragment.
-    if (labelHit && !s.accessibleNameCrossedBoundary) {
-      return { kind: labelHit, confidence: 0.75, tier: 2, source: 'attributes' };
-    }
-    if (nameHit) return { kind: nameHit, confidence: 0.6, tier: 2, source: 'attributes' };
 
-    // Tier 3 -- accessible name that required crossing a shadow/iframe boundary.
+    // Tier 3 -- the label was reachable only by crossing a shadow root / iframe boundary.
+    // Report it as tier 3 (source accessible_name) BEFORE the plain tier-2 paths, so a
+    // custom-widget / embedded-frame resolution is attributable as such.
     if (labelHit && s.accessibleNameCrossedBoundary) {
       return { kind: labelHit, confidence: 0.62, tier: 3, source: 'accessible_name' };
     }
+    // A same-document label/placeholder hit is stronger evidence than a name/id fragment.
+    if (labelHit) return { kind: labelHit, confidence: 0.75, tier: 2, source: 'attributes' };
+    if (nameHit) return { kind: nameHit, confidence: 0.6, tier: 2, source: 'attributes' };
 
     // Tier 4 -- OCR visual-proximity label, for fields with no DOM-linked label at all.
     if (s.visualLabel) {

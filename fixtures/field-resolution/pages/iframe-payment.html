@@ -1,0 +1,6 @@
+<!doctype html><meta charset="utf-8"><title>iframe payment</title>
+<form>
+  <label>Billing email <input id="host-email" autocomplete="email"></label>
+</form>
+<!-- same-origin: the eval server serves both from the same host:port -->
+<iframe id="pay-frame" src="./iframe-payment-inner.html" title="Payment" width="360" height="200"></iframe>

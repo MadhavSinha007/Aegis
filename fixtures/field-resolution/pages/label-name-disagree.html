@@ -1,0 +1,9 @@
+<!doctype html><meta charset="utf-8"><title>label vs name disagree</title>
+<form>
+  <!-- visible label says one thing, name attr says another. The label should win (tier 2
+       prefers the accessible name over a name/id fragment), but content evidence at fill
+       time can still override. -->
+  <label for="d1">Aadhaar Number</label><input id="d1" name="txtEmail">
+  <label for="d2">Email Address</label><input id="d2" name="txtAadhaar">
+  <label for="d3">Full Name</label><input id="d3" name="txtMobile">
+</form>

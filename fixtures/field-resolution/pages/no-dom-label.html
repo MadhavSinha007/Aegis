@@ -1,0 +1,13 @@
+<!doctype html><meta charset="utf-8"><title>no dom label</title>
+<style>
+  .row{position:relative;height:32px;margin:10px 0}
+  .cap{position:absolute;left:0;top:6px;width:160px;color:#333}
+  .row input{position:absolute;left:180px;top:0}
+</style>
+<form>
+  <!-- captions are positioned divs with NO for=/aria link; only OCR proximity can pair them -->
+  <div class="row"><div class="cap">Aadhaar Number</div><input id="nd1" name="a"></div>
+  <div class="row"><div class="cap">Mobile Number</div><input id="nd2" name="b"></div>
+  <div class="row"><div class="cap">Email</div><input id="nd3" name="c"></div>
+  <div class="row"><div class="cap">Reference ID</div><input id="nd4" name="d"></div>
+</form>

@@ -1,0 +1,20 @@
+<!doctype html><meta charset="utf-8"><title>shadow dom widget</title>
+<form>
+  <label>Name <input id="plain-name" name="name"></label>
+  <pay-widget></pay-widget>
+</form>
+<script>
+class PayWidget extends HTMLElement {
+  connectedCallback() {
+    const r = this.attachShadow({ mode: 'open' });
+    r.innerHTML = `
+      <style>label{display:block;margin:4px 0}</style>
+      <label>Card number <input id="sd-cc" name="cardno"></label>
+      <label>CVV <input id="sd-cvv" name="cvc"></label>
+      <label>Cardholder name <input id="sd-holder" name="holder"></label>
+      <label>Expiry <input id="sd-exp" name="exp"></label>
+    `;
+  }
+}
+customElements.define('pay-widget', PayWidget);
+</script>

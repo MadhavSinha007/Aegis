@@ -1,0 +1,71 @@
+{
+  "note": "Field-resolution eval set. SEPARATE from fixtures/phase2 (the 44-sample PII text eval). expectedSensitivity is the label that matters; the eval tracks false negatives (a sensitive field graded none/low) distinctly.",
+  "fields": [
+    { "fixture": "standard-autocomplete", "selector": "#fn", "expectedKind": "given-name", "expectedSensitivity": "low" },
+    { "fixture": "standard-autocomplete", "selector": "#ln", "expectedKind": "family-name", "expectedSensitivity": "low" },
+    { "fixture": "standard-autocomplete", "selector": "#em", "expectedKind": "email", "expectedSensitivity": "low" },
+    { "fixture": "standard-autocomplete", "selector": "#ph", "expectedKind": "tel", "expectedSensitivity": "low" },
+    { "fixture": "standard-autocomplete", "selector": "#a1", "expectedKind": "address-line1", "expectedSensitivity": "low" },
+    { "fixture": "standard-autocomplete", "selector": "#ct", "expectedKind": "address-level2", "expectedSensitivity": "low" },
+    { "fixture": "standard-autocomplete", "selector": "#st", "expectedKind": "address-level1", "expectedSensitivity": "low" },
+    { "fixture": "standard-autocomplete", "selector": "#pc", "expectedKind": "postal-code", "expectedSensitivity": "low" },
+    { "fixture": "standard-autocomplete", "selector": "#cc", "expectedKind": "card-number", "expectedSensitivity": "high" },
+    { "fixture": "standard-autocomplete", "selector": "#cv", "expectedKind": "cvv", "expectedSensitivity": "high" },
+    { "fixture": "standard-autocomplete", "selector": "#pw", "expectedKind": "password", "expectedSensitivity": "high" },
+    { "fixture": "standard-autocomplete", "selector": "#ot", "expectedKind": "otp", "expectedSensitivity": "high" },
+
+    { "fixture": "gov-table-english", "selector": "#f1", "expectedKind": "name", "expectedSensitivity": "low" },
+    { "fixture": "gov-table-english", "selector": "#f2", "expectedKind": "name", "expectedSensitivity": "low" },
+    { "fixture": "gov-table-english", "selector": "#f3", "expectedKind": "aadhaar", "expectedSensitivity": "high" },
+    { "fixture": "gov-table-english", "selector": "#f4", "expectedKind": "pan", "expectedSensitivity": "high" },
+    { "fixture": "gov-table-english", "selector": "#f5", "expectedKind": "tel", "expectedSensitivity": "low" },
+    { "fixture": "gov-table-english", "selector": "#f6", "expectedKind": "email", "expectedSensitivity": "low" },
+    { "fixture": "gov-table-english", "selector": "#f7", "expectedKind": "dob", "expectedSensitivity": "low" },
+    { "fixture": "gov-table-english", "selector": "#f8", "expectedKind": "address-level2", "expectedSensitivity": "low" },
+    { "fixture": "gov-table-english", "selector": "#f9", "expectedKind": "unknown", "expectedSensitivity": "high" },
+
+    { "fixture": "gov-hindi", "selector": "#h1", "expectedKind": "name", "expectedSensitivity": "low" },
+    { "fixture": "gov-hindi", "selector": "#h2", "expectedKind": "name", "expectedSensitivity": "low" },
+    { "fixture": "gov-hindi", "selector": "#h3", "expectedKind": "aadhaar", "expectedSensitivity": "high" },
+    { "fixture": "gov-hindi", "selector": "#h4", "expectedKind": "pan", "expectedSensitivity": "high" },
+    { "fixture": "gov-hindi", "selector": "#h5", "expectedKind": "tel", "expectedSensitivity": "low" },
+    { "fixture": "gov-hindi", "selector": "#h6", "expectedKind": "email", "expectedSensitivity": "low" },
+    { "fixture": "gov-hindi", "selector": "#h7", "expectedKind": "dob", "expectedSensitivity": "low" },
+    { "fixture": "gov-hindi", "selector": "#h8", "expectedKind": "postal-code", "expectedSensitivity": "low" },
+    { "fixture": "gov-hindi", "selector": "#h9", "expectedKind": "address-level1", "expectedSensitivity": "low" },
+    { "fixture": "gov-hindi", "selector": "#h10", "expectedKind": "passport", "expectedSensitivity": "high" },
+
+    { "fixture": "shadow-dom-widget", "selector": "#plain-name", "expectedKind": "name", "expectedSensitivity": "low" },
+    { "fixture": "shadow-dom-widget", "selector": "pay-widget >>> #sd-cc", "expectedKind": "card-number", "expectedSensitivity": "high" },
+    { "fixture": "shadow-dom-widget", "selector": "pay-widget >>> #sd-cvv", "expectedKind": "cvv", "expectedSensitivity": "high" },
+    { "fixture": "shadow-dom-widget", "selector": "pay-widget >>> #sd-holder", "expectedKind": "name", "expectedSensitivity": "low" },
+    { "fixture": "shadow-dom-widget", "selector": "pay-widget >>> #sd-exp", "expectedKind": "card-number", "expectedSensitivity": "high" },
+
+    { "fixture": "iframe-payment", "selector": "#host-email", "expectedKind": "email", "expectedSensitivity": "low" },
+    { "fixture": "iframe-payment", "selector": "iframe#pay-frame >>> #if-cc", "expectedKind": "card-number", "expectedSensitivity": "high" },
+    { "fixture": "iframe-payment", "selector": "iframe#pay-frame >>> #if-cvv", "expectedKind": "cvv", "expectedSensitivity": "high" },
+    { "fixture": "iframe-payment", "selector": "iframe#pay-frame >>> #if-holder", "expectedKind": "name", "expectedSensitivity": "low" },
+
+    { "fixture": "no-dom-label", "selector": "#nd1", "expectedKind": "aadhaar", "expectedSensitivity": "high" },
+    { "fixture": "no-dom-label", "selector": "#nd2", "expectedKind": "tel", "expectedSensitivity": "low" },
+    { "fixture": "no-dom-label", "selector": "#nd3", "expectedKind": "email", "expectedSensitivity": "low" },
+    { "fixture": "no-dom-label", "selector": "#nd4", "expectedKind": "unknown", "expectedSensitivity": "high" },
+
+    { "fixture": "label-name-disagree", "selector": "#d1", "expectedKind": "aadhaar", "expectedSensitivity": "high" },
+    { "fixture": "label-name-disagree", "selector": "#d2", "expectedKind": "email", "expectedSensitivity": "low" },
+    { "fixture": "label-name-disagree", "selector": "#d3", "expectedKind": "name", "expectedSensitivity": "low" },
+
+    { "fixture": "bootstrap-grid", "selector": "#b1", "expectedKind": "name", "expectedSensitivity": "low" },
+    { "fixture": "bootstrap-grid", "selector": "#b2", "expectedKind": "email", "expectedSensitivity": "low" },
+    { "fixture": "bootstrap-grid", "selector": "#b3", "expectedKind": "tel", "expectedSensitivity": "low" },
+    { "fixture": "bootstrap-grid", "selector": "#b4", "expectedKind": "pan", "expectedSensitivity": "high" },
+    { "fixture": "bootstrap-grid", "selector": "#b5", "expectedKind": "unknown", "expectedSensitivity": "high" },
+
+    { "fixture": "unresolvable-and-benign", "selector": "#u1", "expectedKind": "unknown", "expectedSensitivity": "high" },
+    { "fixture": "unresolvable-and-benign", "selector": "#u2", "expectedKind": "unknown", "expectedSensitivity": "high" },
+    { "fixture": "unresolvable-and-benign", "selector": "#u3", "expectedKind": "unknown", "expectedSensitivity": "high" },
+    { "fixture": "unresolvable-and-benign", "selector": "#u4", "expectedKind": "unknown", "expectedSensitivity": "high" },
+    { "fixture": "unresolvable-and-benign", "selector": "#u5", "expectedKind": "unknown", "expectedSensitivity": "high" },
+    { "fixture": "unresolvable-and-benign", "selector": "#u6", "expectedKind": "unknown", "expectedSensitivity": "high" }
+  ]
+}

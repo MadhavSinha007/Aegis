@@ -26,6 +26,7 @@
     "analyzer:status": "node scripts/analyzer.mjs status",
     "analyzer:down": "node scripts/analyzer.mjs down",
     "model:download": "node scripts/download-model.mjs",
+    "eval:fields": "node scripts/eval-field-resolution.mjs",
     "phase2:fixtures": "node scripts/build-phase2-manifest.mjs && node scripts/generate-phase2-fixtures.mjs && node scripts/measure-phase2-fixtures.mjs && node scripts/freeze-phase2-split.mjs"
   },
   "dependencies": {
