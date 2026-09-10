@@ -42,6 +42,9 @@ export interface GateField {
   resolutionSource: ResolutionSource;
   /** CSS-px boxes for this field, used only to place redaction masks. Never forwarded. */
   boxes: Rect[];
+  /** Why this sensitivity was chosen -- {signal, level, why} per contributing signal. Shown
+   *  in the audit panel ONLY; never part of the SanitizedContext on the wire. */
+  contributors?: Array<{ signal: string; level: string; why: string }>;
 }
 
 export interface GateInput {
@@ -68,6 +71,8 @@ export interface PlannerInput {
     secretTypes: string[];
     ocrEngine: string | null;
     analyzerMs: number;
+    /** Per-field sensitivity reasoning: which signal(s) contributed and why. Panel only. */
+    fieldReasoning: Array<{ ref: string; kind: FieldKind; sensitivity: Sensitivity; contributors: Array<{ signal: string; level: string; why: string }> }>;
   };
 }
 
@@ -176,6 +181,9 @@ export async function toPlannerInput(input: GateInput): Promise<PlannerInput> {
       secretTypes: [...secrets].sort(),
       ocrEngine: scene.ocrEngine,
       analyzerMs: Math.round(performance.now() - start),
+      fieldReasoning: input.fields
+        .filter(f => f.contributors && f.contributors.length)
+        .map(f => ({ ref: f.ref, kind: f.kind, sensitivity: f.sensitivity, contributors: f.contributors! })),
     },
   };
 }

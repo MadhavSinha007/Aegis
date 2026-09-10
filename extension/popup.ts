@@ -30,10 +30,15 @@ const plannerInputImage = document.querySelector<HTMLImageElement>('#planner-inp
 
 /** The "view planner input" audit panel: the literal SanitizedContext + redacted screenshot
  *  the model received on the last request, or the block reason if none was built. */
+interface PanelAudit {
+  redactionCount: number; piiTypes: string[]; secretTypes: string[]; analyzerMs: number;
+  fieldReasoning?: Array<{ ref: string; kind: string; sensitivity: string; contributors: Array<{ signal: string; level: string; why: string }> }>;
+}
+
 function renderPlannerInputPanel(
   context: SanitizedContext | null,
   redactedScreenshot: string | null,
-  audit: { redactionCount: number; piiTypes: string[]; secretTypes: string[]; analyzerMs: number } | null,
+  audit: PanelAudit | null,
   blocked?: string,
 ) {
   if (!context) {
@@ -49,7 +54,16 @@ function renderPlannerInputPanel(
   plannerInputStatus.textContent =
     `Sanitized locally: ${context.fields.length} field(s), ${audit?.redactionCount ?? 0} region(s) redacted` +
     (kinds.length ? ` [${kinds.slice(0, 6).join(', ')}]` : '') + ` · ${audit?.analyzerMs ?? 0} ms.`;
-  plannerInputContext.textContent = JSON.stringify(context, null, 2);
+  // The literal context, plus the per-field sensitivity reasoning (which signal(s) decided
+  // and why) -- audit only, never on the wire.
+  const reasoning = audit?.fieldReasoning?.length
+    ? '\n\n// sensitivity reasoning (audit only, not sent):\n' +
+      audit.fieldReasoning.map(fr =>
+        `${fr.ref.slice(0, 8)}  ${fr.kind}  -> ${fr.sensitivity.toUpperCase()}\n` +
+        fr.contributors.map(c => `    ${c.signal}: ${c.level}  ${c.why}`).join('\n'),
+      ).join('\n')
+    : '';
+  plannerInputContext.textContent = JSON.stringify(context, null, 2) + reasoning;
   if (redactedScreenshot) {
     plannerInputImage.src = redactedScreenshot;
     plannerInputImage.classList.remove('hidden');
