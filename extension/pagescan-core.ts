@@ -4,6 +4,10 @@
  * Ported from the Phase 1 logic in src/content/content.js.
  */
 import type { PageSnapshot, Rect, SensitivityLevel } from './agent-protocol';
+import {
+  resolveFieldKind, decideSensitivity,
+  type FieldKindSignals, type ContentEvidence, type SensitivityDecision,
+} from './field-signals';
 
 export const NAME_CAP = 120;
 export const TEXT_CAP = 240;
@@ -39,45 +43,45 @@ export interface SensitivitySignals {
   /** placeholder + title, lowercased. */
   placeholder: string;
   authorMarked: boolean;
+  /** True when `label` was resolved only by crossing a shadow-root / iframe boundary. */
+  crossedBoundary?: boolean;
+  /** OCR visual-proximity label for a field with no DOM-linked label at all. */
+  visualLabel?: string;
+  /** Signal 2: content evidence for a candidate value, when the caller has one. */
+  content?: ContentEvidence | null;
 }
 
-// Identity numbers -> HIGH. These must never be transmitted in any form.
-const HIGH_PII_TEXT = /\b(aadha?ar|uidai|आधार|pan[\s_-]?(card|number|no)|permanent[\s_-]?account|passport|ssn|social[\s_-]?security|national[\s_-]?id|voter[\s_-]?id|epic[\s_-]?(no|number)|driving[\s_-]?licen[sc]e|dl[\s_-]?no)\b/;
-// Personal-data input fields -> LOW (they hold PII even if the DOM carries no signal).
-// Two arms: (1) whole-word phrases with a leading boundary; (2) fragments that also
-// match inside run-together gov-form ids like `txtcity`/`ddlState`; (3) an email shape.
-const LOW_PII_TEXT = /\b(e[\s]?mail|phone|mobile|tel(ephone)?|contact[\s]?(no|number)|whats ?app|first[\s]?name|last[\s]?name|full[\s]?name|your[\s]?name|father'?s?[\s]?name|mother'?s?[\s]?name|spouse|guardian|surname|street|address[\s]?line|residential[\s]?address|pin[\s]?code|post(al)?[\s]?code|zip[\s]?code|postcode|date[\s]?of[\s]?birth|d\.?o\.?b\.?|birth[\s]?date|gender|sex|nationality|bank[\s]?account|account[\s]?(no|number)|ifsc|occupation)\b|(city|town|district|state|province)\b|@[a-z0-9]+[\s.][a-z]{2,}/;
-
 /**
- * Phase 1 sensitivity: DOM signals only, deliberately conservative. Anything HIGH
- * here must never be transmitted in any form. Unchanged rules from src/.
+ * Field sensitivity via the layered, evidence-ranked engine in field-signals.ts:
+ * Signal 1 (resolveFieldKind cascade: autocomplete -> attrs -> accessible name -> OCR ->
+ * unknown) combined with Signal 2 (content evidence), max never averaged down, HIGH floor
+ * on an unknown kind or low confidence.
+ *
+ * Returns the legacy `{ level, reasons }` shape (reasons = the contributor `why` strings)
+ * plus the full `decision` for the audit panel. Callers that don't pass `content` get a
+ * Signal-1-only decision, which is the DOM-scan path.
  */
-export function sensitivityOf(s: SensitivitySignals): { level: SensitivityLevel; reasons: string[] } {
-  const tag = s.tag.toLowerCase();
-  const type = s.type.toLowerCase();
-  const ac = s.autocomplete.toLowerCase();
-  const nameAttr = s.nameAttr.toLowerCase();
-
-  // name/id + visible label + placeholder, separators normalised so \b lands between tokens.
-  const text = `${nameAttr} ${s.label.toLowerCase()} ${s.placeholder.toLowerCase()}`.replace(/[_.\-]+/g, ' ');
-
-  const high: string[] = [];
-  if (tag === 'input' && type === 'password') high.push('input_type_password');
-  if (/\b(cc-number|cc-csc|cc-exp)\b/.test(ac)) high.push('autocomplete_payment');
-  if (/(password|passwd|pwd|otp|cvv|cvc|secret|token|apikey|api_key)/.test(nameAttr)) high.push('name_attr_credential');
-  if (HIGH_PII_TEXT.test(text)) high.push('identity_number_label');
-  if (s.authorMarked) high.push('author_marked');
-  if (high.length) return { level: 'high', reasons: high };
-
-  const low: string[] = [];
-  if (/\b(email|tel|name|given-name|family-name|street-address|postal-code|bday|sex)\b/.test(ac)) {
-    low.push(`autocomplete_${ac.split(/\s+/).pop()}`);
-  }
-  if (tag === 'input' && ['email', 'tel', 'date'].includes(type)) low.push(`input_type_${type}`);
-  if (LOW_PII_TEXT.test(text)) low.push('personal_data_label');
-  if (low.length) return { level: 'low', reasons: low };
-
-  return { level: 'none', reasons: [] };
+export function sensitivityOf(
+  s: SensitivitySignals,
+): { level: SensitivityLevel; reasons: string[]; decision: SensitivityDecision } {
+  const kindSignals: FieldKindSignals = {
+    tag: s.tag,
+    type: s.type,
+    autocomplete: s.autocomplete,
+    nameId: s.nameAttr,
+    accessibleName: s.label,
+    accessibleNameCrossedBoundary: s.crossedBoundary === true,
+    placeholder: s.placeholder,
+    visualLabel: s.visualLabel ?? '',
+    authorMarked: s.authorMarked,
+  };
+  const kind = resolveFieldKind(kindSignals);
+  const decision = decideSensitivity(kind, s.content ?? null, { authorMarked: s.authorMarked });
+  return {
+    level: decision.level as SensitivityLevel,
+    reasons: decision.contributors.map(c => `${c.signal}:${c.level} ${c.why}`),
+    decision,
+  };
 }
 
 export function cap(text: string, max = NAME_CAP): string {

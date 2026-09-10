@@ -28,30 +28,30 @@ describe('pagescan-core', () => {
     expect(cap('abcdef', 3)).toBe('abc…');
   });
 
-  describe('sensitivityOf', () => {
+  describe('sensitivityOf (layered engine)', () => {
     const base = { tag: 'input', type: 'text', autocomplete: '', nameAttr: '', label: '', placeholder: '', authorMarked: false };
 
-    it('flags password inputs HIGH at zero inference cost', () => {
-      expect(sensitivityOf({ ...base, type: 'password' })).toEqual({
-        level: 'high', reasons: ['input_type_password'],
-      });
+    it('flags password inputs HIGH', () => {
+      const d = sensitivityOf({ ...base, type: 'password' });
+      expect(d.level).toBe('high');
+      expect(d.decision.kind.kind).toBe('password');
     });
 
     it('flags payment autocomplete and credential name attrs HIGH', () => {
       expect(sensitivityOf({ ...base, autocomplete: 'cc-number' }).level).toBe('high');
       expect(sensitivityOf({ ...base, nameAttr: 'user_otp' }).level).toBe('high');
-      expect(sensitivityOf({ ...base, authorMarked: true }).reasons).toContain('author_marked');
+      expect(sensitivityOf({ ...base, authorMarked: true }).level).toBe('high');
     });
 
-    it('flags contact/address autocomplete LOW', () => {
+    it('flags contact/address autocomplete LOW via Tier 1', () => {
       const s = sensitivityOf({ ...base, autocomplete: 'street-address' });
       expect(s.level).toBe('low');
-      expect(s.reasons[0]).toBe('autocomplete_street-address');
+      expect(s.decision.kind.tier).toBe(1);
+      expect(s.decision.kind.source).toBe('autocomplete');
       expect(sensitivityOf({ ...base, type: 'email' }).level).toBe('low');
     });
 
-    it('flags a PII field by its visible label / placeholder, no DOM signal needed', () => {
-      // exactly the Haryana-form case: type=text, no autocomplete, generic name
+    it('flags a PII field by its visible label / placeholder, no autocomplete needed', () => {
       expect(sensitivityOf({ ...base, label: 'email address' }).level).toBe('low');
       expect(sensitivityOf({ ...base, placeholder: 'name@mail.com' }).level).toBe('low');
       expect(sensitivityOf({ ...base, label: 'mobile number', placeholder: '10-digit number' }).level).toBe('low');
@@ -60,16 +60,47 @@ describe('pagescan-core', () => {
       expect(sensitivityOf({ ...base, nameAttr: 'txtcity' }).level).toBe('low');
     });
 
-    it('flags identity numbers HIGH by label', () => {
+    it('flags identity numbers HIGH by label (English + Hindi)', () => {
       expect(sensitivityOf({ ...base, label: 'Aadhaar number' }).level).toBe('high');
       expect(sensitivityOf({ ...base, label: 'PAN Card' }).level).toBe('high');
       expect(sensitivityOf({ ...base, placeholder: 'Passport No.' }).level).toBe('high');
+      expect(sensitivityOf({ ...base, label: 'आधार संख्या' }).level).toBe('high');
     });
 
-    it('leaves a plain non-PII input unflagged', () => {
-      expect(sensitivityOf(base)).toEqual({ level: 'none', reasons: [] });
-      expect(sensitivityOf({ ...base, label: 'Search', placeholder: 'Enter CAPTCHA' })).toEqual({ level: 'none', reasons: [] });
-      expect(sensitivityOf({ ...base, label: 'Quantity' }).level).toBe('none');
+    it('an UNRESOLVED field defaults to HIGH (fail-safe) with a floor contributor', () => {
+      const d = sensitivityOf(base);
+      expect(d.level).toBe('high');
+      expect(d.decision.kind.kind).toBe('unknown');
+      expect(d.decision.contributors.some(c => c.signal === 'floor')).toBe(true);
+    });
+
+    it('a benign-but-unresolvable field (search / captcha / quantity) is still HIGH by floor', () => {
+      // The NEGATIVE guard stops it resolving to a PII kind; the floor then makes it HIGH.
+      // Guessing sensitive on an unknown just costs one confirmation.
+      expect(sensitivityOf({ ...base, label: 'Search', placeholder: 'Enter CAPTCHA' }).level).toBe('high');
+      expect(sensitivityOf({ ...base, label: 'Quantity' }).decision.kind.kind).toBe('unknown');
+    });
+
+    it('content evidence HIGH overrides an ambiguous/none kind — never averaged down', () => {
+      const d = sensitivityOf({
+        ...base, label: 'Reference number',
+        content: { entityType: 'IN_AADHAAR', score: 1, checksumPassed: true },
+      });
+      expect(d.level).toBe('high');
+      expect(d.decision.contributors.some(c => c.signal === 'content' && c.level === 'high')).toBe(true);
+    });
+
+    it('a label that crossed a shadow/iframe boundary is a Tier 3 resolution', () => {
+      const d = sensitivityOf({ ...base, label: 'Card number', crossedBoundary: true });
+      expect(d.decision.kind.tier).toBe(3);
+      expect(d.decision.kind.source).toBe('accessible_name');
+      expect(d.level).toBe('high');
+    });
+
+    it('every decision carries source-attributed contributors', () => {
+      const d = sensitivityOf({ ...base, autocomplete: 'email' });
+      expect(d.decision.contributors.length).toBeGreaterThan(0);
+      for (const c of d.decision.contributors) expect(c.why.length).toBeGreaterThan(0);
     });
   });
 });

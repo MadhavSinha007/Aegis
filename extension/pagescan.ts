@@ -29,6 +29,7 @@ import {
   r2,
   sensitivityOf,
 } from './pagescan-core';
+import { resolveAccessibleName } from './dom-accessible-name';
 
 (() => {
   const world = globalThis as typeof globalThis & { __sihPageScanInstalled?: boolean };
@@ -209,15 +210,19 @@ import {
           required: el.required === true || el.getAttribute('aria-required') === 'true',
           readOnly: el.readOnly === true,
         },
-        sensitivity: sensitivityOf({
-          tag: el.tagName,
-          type: el.getAttribute('type') || '',
-          autocomplete: el.getAttribute('autocomplete') || '',
-          nameAttr: `${el.getAttribute('name') || ''} ${el.id || ''}`,
-          label: accessibleName(el),
-          placeholder: `${el.getAttribute('placeholder') || ''} ${el.getAttribute('title') || ''}`,
-          authorMarked: el.getAttribute('data-sensitive') != null,
-        }),
+        sensitivity: (() => {
+          const resolved = resolveAccessibleName(el);
+          return sensitivityOf({
+            tag: el.tagName,
+            type: el.getAttribute('type') || '',
+            autocomplete: el.getAttribute('autocomplete') || '',
+            nameAttr: `${el.getAttribute('name') || ''} ${el.id || ''}`,
+            label: resolved.name || accessibleName(el),
+            crossedBoundary: resolved.crossedBoundary,
+            placeholder: `${el.getAttribute('placeholder') || ''} ${el.getAttribute('title') || ''}`,
+            authorMarked: el.getAttribute('data-sensitive') != null,
+          });
+        })(),
         inShadow: el.getRootNode() instanceof ShadowRoot,
       });
     }

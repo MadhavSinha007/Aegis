@@ -154,7 +154,7 @@ const LOW_PHRASES: Array<[RegExp, SensitivityKind]> = [
   [/\b(first[\s_-]?name|fname|forename|given[\s_-]?name)\b|पहला[\s_-]?नाम/i, 'given-name'],
   [/\b(last[\s_-]?name|lname|surname|family[\s_-]?name)\b|उपनाम/i, 'family-name'],
   [/\b(full[\s_-]?name|your[\s_-]?name|applicant[\s_-]?name|name[\s_-]?of[\s_-]?applicant|father'?s?[\s_-]?name|mother'?s?[\s_-]?name|spouse|guardian)\b|नाम|पिता\s?का\s?नाम|माता\s?का\s?नाम/i, 'name'],
-  [/\b(e[\s_-]?mail([\s_-]?id|[\s_-]?address)?)\b|ईमेल/i, 'email'],
+  [/\b(e[\s_-]?mail([\s_-]?id|[\s_-]?address)?)\b|ईमेल|@[a-z0-9]+[\s.][a-z]{2,}/i, 'email'],
   [/\b(phone|mobile|tel(ephone)?|cell([\s_-]?phone)?|contact[\s_-]?(no|number)|whats ?app)\b|मोबाइल|फ़ोन|फोन|दूरभाष/i, 'tel'],
   [/\b(address[\s_-]?(line[\s_-]?)?2|addr[\s_-]?2|apt|apartment|suite|unit|flat|floor|building|house[\s_-]?(no|number))\b/i, 'address-line2'],
   [/\b(street[\s_-]?address|address([\s_-]?line[\s_-]?1)?|addr(ess)?[\s_-]?1?|street|residential[\s_-]?address|full[\s_-]?address)\b|पता|गली/i, 'address-line1'],
