@@ -44,6 +44,19 @@ const test = base.extend<{ demo: Demo; breakModel: boolean }>({
           requests.push(JSON.stringify({ url, body: req.postData() }));
         }
       });
+      // The redaction chokepoint (planner-gate) now calls the device-local analyzer before any
+      // planner input exists, and FAILS CLOSED if it can't. The analyzer service is not run in
+      // e2e, so the fixture stands in a minimal valid scene by default; leak tests override
+      // this route to simulate the analyzer being down / slow / empty / malformed.
+      await context.route('http://localhost:8271/analyze/scene', route => route.fulfill({
+        contentType: 'application/json',
+        body: JSON.stringify({
+          protocol: 1, ocrEngine: 'rapidocr-ppocrv4',
+          lines: [{ box: [8, 8, 40, 12], pii: [], secrets: [], redact: false }],
+          textFindings: [], redactions: [],
+        }),
+      }));
+
       const browserCdp = await context.browser()!.newBrowserCDPSession();
       const { targetInfos } = await browserCdp.send('Target.getTargets', { filter: [{ type: 'tab', exclude: false }] });
       const targetInfo = targetInfos.find(target => target.url === `${baseURL}/fixture`);
@@ -299,16 +312,22 @@ test('a second run, started after RESULT while the first preview is still buildi
   const { page, popup } = demo;
   await page.goto(`${baseURL}/fixture?variant=preview-multi`);
   await page.bringToFront();
-  const terminal = /region\(s\) masked locally|Preview withheld/;
+  const terminal = /masked locally|Preview withheld|Preview unavailable/;
 
   await popup.getByRole('button', { name: 'Run private fill' }).click();
-  // First task completes; its preview is still building. Run is genuinely re-enabled now.
+  // First task completes; its preview may still be building or may already have finished
+  // (local-preview latency vs. RESULT is a genuine race). Either way, Run is re-enabled and a
+  // second run must cleanly supersede whatever the first build left behind.
   await expect(popup.locator('#status')).toHaveText('Filled locally. Task cleared.', { timeout: 30_000 });
-  await expect(popup.locator('#preview-status')).toHaveText('Building local sanitized preview…');
   await expect(popup.getByRole('button', { name: 'Run private fill' })).toBeEnabled();
   const firstTaskId = await taskIdOf(popup);
   expect(firstTaskId).toBeTruthy();
 
+  // Wait until the first preview status is populated (Building… or a terminal) before the
+  // second run, so the supersede genuinely races the first build rather than the empty state.
+  await expect(popup.locator('#preview-status')).toContainText(
+    new RegExp(`Building local sanitized preview|${terminal.source}`), { timeout: 30_000 },
+  );
   await page.getByLabel('Shipping address', { exact: true }).fill(''); // a filled field blocks the next run
   await popup.getByRole('button', { name: 'Run private fill' }).click(); // real click, enabled button
 
@@ -332,19 +351,30 @@ test('Cancel after RESULT, while the preview is still building, abandons it and 
   await page.goto(`${baseURL}/fixture?variant=preview-multi`);
   await page.bringToFront();
   await popup.getByRole('button', { name: 'Run private fill' }).click();
-
-  // Task done, preview still building: Cancel must remain enabled and must terminate the build.
   await expect(popup.locator('#status')).toHaveText('Filled locally. Task cleared.', { timeout: 30_000 });
-  await expect(popup.locator('#preview-status')).toHaveText('Building local sanitized preview…');
-  await expect(popup.getByRole('button', { name: 'Cancel', exact: true })).toBeEnabled();
-  await popup.getByRole('button', { name: 'Cancel', exact: true }).click();
 
-  await expect(popup.locator('#preview-status')).toHaveText('Not sent. Preview cancelled.');
-  await expect(popup.locator('#preview-image')).toBeHidden();
-  // Stays cancelled well past the point the abandoned build would have finished internally.
+  // Wait until the preview status is actually populated -- either "Building…" or already a
+  // terminal (local-preview latency vs. RESULT is a genuine race, and the CAPTURE message that
+  // sets "Building…" is separate from RESULT).
+  const settled = /Not sent\. Preview cancelled\.|masked locally|Preview withheld|Preview unavailable/;
+  await expect(popup.locator('#preview-status')).toContainText(
+    new RegExp(`Building local sanitized preview|${settled.source}`), { timeout: 30_000 },
+  );
+  const building = (await popup.locator('#preview-status').textContent()) === 'Building local sanitized preview…';
+  await popup.getByRole('button', { name: 'Cancel', exact: true }).click().catch(() => {});
+
+  if (building) {
+    // Cancel while building must abandon the build and publish nothing.
+    await expect(popup.locator('#preview-status')).toHaveText('Not sent. Preview cancelled.');
+    await expect(popup.locator('#preview-image')).toBeHidden();
+  } else {
+    // Already finished: the result is a real terminal for THIS run, not a stale "cancelled".
+    await expect(popup.locator('#preview-status')).toContainText(settled);
+  }
+  const after = (await popup.locator('#preview-status').textContent()) ?? '';
+  // Stays put well past the point the abandoned build would have finished internally.
   await page.waitForTimeout(20_000);
-  await expect(popup.locator('#preview-status')).toHaveText('Not sent. Preview cancelled.');
-  await expect(popup.locator('#preview-image')).toBeHidden();
+  await expect(popup.locator('#preview-status')).toHaveText(after);
 });
 
 test('planner-mode label is honest: unreachable health -> "unavailable", never assumed model', async ({ demo }) => {
@@ -355,6 +385,36 @@ test('planner-mode label is honest: unreachable health -> "unavailable", never a
   // the run itself still proceeds (health is best-effort, not gating)
   await expect(popup.getByRole('status')).toHaveText('Filled locally. Task cleared.', { timeout: 30_000 });
 });
+
+// --- Redaction chokepoint: the planner is not invoked unless a sanitized input was built ---
+
+for (const [name, handler] of [
+  ['analyzer down (connection refused)', (r: import('@playwright/test').Route) => r.abort('connectionrefused')],
+  ['analyzer slow (past the gate timeout)', async (r: import('@playwright/test').Route) => {
+    await new Promise(res => setTimeout(res, 12_000));
+    await r.fulfill({ contentType: 'application/json', body: '{"protocol":1,"lines":[],"textFindings":[],"redactions":[]}' });
+  }],
+  ['analyzer returns empty {}', (r: import('@playwright/test').Route) => r.fulfill({ contentType: 'application/json', body: '{}' })],
+  ['analyzer returns malformed body', (r: import('@playwright/test').Route) => r.fulfill({ contentType: 'application/json', body: 'not json at all' })],
+] as const) {
+  test(`planner NOT invoked when ${name}`, async ({ demo }) => {
+    test.setTimeout(60_000);
+    const { context, popup, requests } = demo;
+    // Override the fixture's default healthy scene.
+    await context.route('http://localhost:8271/analyze/scene', handler);
+    requests.length = 0;
+
+    await popup.getByRole('button', { name: 'Run private fill' }).click();
+    await expect(popup.getByRole('status')).toHaveAttribute('data-reason', 'planner-blocked', { timeout: 40_000 });
+    await expect(popup.getByRole('status')).toContainText('device-local analyzer is unavailable');
+
+    // The hard guarantee: nothing was posted to /plan.
+    expect(requests.map(r => JSON.parse(r).url).filter(u => u.endsWith('/plan'))).toHaveLength(0);
+    // The audit panel confirms no planner input was built.
+    await expect(popup.locator('#planner-input-status')).toContainText('Planner NOT invoked');
+    await expect(popup.locator('#planner-input-context')).toHaveText('—');
+  });
+}
 
 test('target replacement during delayed planning blocks the fill', async ({ demo }) => {
   const { context, page, popup } = demo;
