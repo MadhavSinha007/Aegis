@@ -2,11 +2,12 @@
 // from background.ts's single shipping-address state machine; rides the same authenticated
 // popup port. The only network call is the one POST to /autofill with buildAutofillPayload's
 // ids/enums/opaque-refs body -- no page text, no screenshot, no value.
-import { buildAutofillPayload, parseAutofillPlan, REF_FOR_KIND, type AutofillControl, type FieldKind, type ValueRef } from './autofill-protocol';
+import { buildAutofillPayload, parseAutofillPlan, REF_FOR_KIND, FIELD_KINDS, type AutofillControl, type FieldKind, type ValueRef } from './autofill-protocol';
 import { AutofillVault } from './autofill-vault';
 import { readCapped } from './planner-io';
 import { ORIGIN } from './config';
 import { showPageScanEffect } from './page-scan-effect';
+import { assertActionPlan, ContractViolation, type ActionPlan, type SanitizedContext } from './contract';
 
 const PLAN_BODY_LIMIT = 16_384;
 const RESTRICTED = /^(chrome|edge|about|moz-extension|chrome-extension|devtools|view-source):/i;
@@ -104,6 +105,79 @@ export async function startAutofill(port: chrome.runtime.Port, windowId: number 
   }
 }
 
+/** Best-effort planner-mode probe (same contract as background.ts). 'vlm' => use the
+ *  Schema A -> Qwen -> Schema B loop; anything else => the deterministic /autofill path. */
+async function plannerModeOf(run: Run): Promise<'vlm' | 'deterministic' | 'other'> {
+  try {
+    const res = await fetch(`${ORIGIN}/health`, {
+      signal: run.abort.signal, redirect: 'error', credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
+    });
+    if (!res.ok) return 'other';
+    const mode = (await res.json())?.plannerMode;
+    return mode === 'vlm' ? 'vlm' : mode === 'deterministic' ? 'deterministic' : 'other';
+  } catch {
+    return 'other';
+  }
+}
+
+/** The Schema A -> /plan-context -> Schema B -> local-validator loop. Returns the list of
+ *  {target, valueRef} the model proposed; every one is a ref the current observation issued
+ *  (the server cross-checks, and assertActionPlan checks the shape / no literal values). The
+ *  content script's AF_FILL then runs all six validator checks against the live DOM.
+ *
+ *  No screenshot is sent: the Schema A context (per-field kind / sensitivity / has_local_value)
+ *  is all the model needs to decide which fields to fill, and the autofill flow's captured
+ *  frame is unredacted -- redacting it is out of scope for this contact-form loop. */
+async function planViaContext(run: Run): Promise<Array<{ target: string; valueRef: string }>> {
+  const built = await afSend<{ ok: boolean; context?: SanitizedContext; reasoning?: unknown }>(run, {
+    type: 'AF_SCHEMA_A', observationId: run.observationId, availableKinds: run.availableKinds,
+  });
+  if (!built?.ok || !built.context) fail('observation-failed');
+  post(run, { type: 'AUTOFILL_SCHEMA_A', context: built.context, reasoning: built.reasoning });
+
+  const response = await fetch(`${ORIGIN}/plan-context`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(built.context),
+    signal: run.abort.signal, redirect: 'error', credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
+  });
+  live(run);
+  if (!response.ok) fail('planner-rejected');
+  const text = await readCapped(response, PLAN_BODY_LIMIT).catch(() => fail('planner-rejected'));
+  live(run);
+
+  let plan: ActionPlan;
+  try {
+    const parsed = JSON.parse(text);
+    assertActionPlan(parsed); // Schema B: shape + NO literal value in any value_ref
+    plan = parsed as ActionPlan;
+  } catch (e) {
+    if (e instanceof ContractViolation || e instanceof SyntaxError) fail('planner-rejected');
+    throw e;
+  }
+
+  const issued = new Set(run.sentControls.map(c => c.target));
+  const contextRefs = new Set(built.context.fields.map(f => f.ref));
+  // Canonical: "<KIND>_1" with hyphens/underscores stripped -> the one ValueRef for that kind.
+  // A small model derives the handle name from the kind ("FULL_NAME_1" for kind full_name)
+  // and the exact token varies; map it back so a correct intent isn't dropped on a quirk.
+  const CANON_TO_REF = new Map<string, ValueRef>(
+    FIELD_KINDS.map(k => [k.replace(/[-_]/g, '').toUpperCase() + '1', REF_FOR_KIND[k]]),
+  );
+  const normRef = (vr: string): string => {
+    if ((Object.values(REF_FOR_KIND) as string[]).includes(vr)) return vr;
+    return CANON_TO_REF.get(vr.replace(/[-_]/g, '').toUpperCase()) ?? vr;
+  };
+  const out: Array<{ target: string; valueRef: string }> = [];
+  for (const a of plan.actions) {
+    if (a.type !== 'fill' || !a.value_ref) continue;
+    // The ref must be one THIS observation issued AND one that survived disclosure into the
+    // context we sent. A ref outside either set is a hallucination -> drop it (the content
+    // validator would refuse it anyway; dropping here keeps the fill list honest).
+    if (!issued.has(a.ref) || !contextRefs.has(a.ref)) continue;
+    out.push({ target: a.ref, valueRef: normRef(a.value_ref) });
+  }
+  return out;
+}
+
 export async function autofillVision(run: Run | undefined, msg: { taskId: string; ok: boolean; textPixels: number }) {
   if (!run || active !== run || run.stage !== 'vision' || msg.taskId !== run.taskId) return;
   try {
@@ -112,43 +186,68 @@ export async function autofillVision(run: Run | undefined, msg: { taskId: string
     const fresh = await afSend<{ ok: boolean; origin?: string }>(run, { type: 'AF_CHECK', observationId: run.observationId });
     if (!fresh?.ok) fail('stale');
 
-    const payload = buildAutofillPayload({
-      taskId: run.taskId, observationId: run.observationId, pageKind: run.pageKind,
-      controls: run.sentControls, availableKinds: run.availableKinds, textPixels: msg.textPixels,
-    });
-    post(run, { type: 'AUTOFILL_PAYLOAD', payload });
-
-    const response = await fetch(`${ORIGIN}/autofill`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
-      signal: run.abort.signal, redirect: 'error', credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
-    });
-    live(run);
-    if (!response.ok) fail('planner-rejected');
-    const text = await readCapped(response, PLAN_BODY_LIMIT).catch(() => fail('planner-rejected'));
+    const mode = await plannerModeOf(run);
     live(run);
 
-    let actions: ReturnType<typeof parseAutofillPlan>;
-    try {
-      actions = parseAutofillPlan(JSON.parse(text), run.sentControls, run.availableKinds);
-    } catch { return fail('planner-rejected'); }
-    if (!actions.length) { finishAutofill(run, 'success', 0, 0); return; }
+    let fills: Array<{ target: string; valueRef: string; value: string }>;
+    let plannedCount: number;
+
+    if (mode === 'vlm') {
+      // Schema A -> Qwen -> Schema B -> (content) local validator.
+      const proposed = await planViaContext(run);
+      if (!proposed.length) { finishAutofill(run, 'success', 0, 0); return; }
+      fills = [];
+      const knownRefs = new Set<string>(Object.values(REF_FOR_KIND));
+      for (const p of proposed) {
+        if (!knownRefs.has(p.valueRef)) continue;             // model named a handle we don't issue
+        try { fills.push({ target: p.target, valueRef: p.valueRef, value: run.vault.resolve(p.valueRef as ValueRef) }); }
+        catch { /* a ref we hold no value for -- skip; not a hard failure */ }
+      }
+      plannedCount = proposed.length;
+    } else {
+      // Deterministic protocol-3 path (unchanged).
+      const payload = buildAutofillPayload({
+        taskId: run.taskId, observationId: run.observationId, pageKind: run.pageKind,
+        controls: run.sentControls, availableKinds: run.availableKinds, textPixels: msg.textPixels,
+      });
+      post(run, { type: 'AUTOFILL_PAYLOAD', payload });
+
+      const response = await fetch(`${ORIGIN}/autofill`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+        signal: run.abort.signal, redirect: 'error', credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
+      });
+      live(run);
+      if (!response.ok) fail('planner-rejected');
+      const text = await readCapped(response, PLAN_BODY_LIMIT).catch(() => fail('planner-rejected'));
+      live(run);
+
+      let actions: ReturnType<typeof parseAutofillPlan>;
+      try {
+        actions = parseAutofillPlan(JSON.parse(text), run.sentControls, run.availableKinds);
+      } catch { return fail('planner-rejected'); }
+      if (!actions.length) { finishAutofill(run, 'success', 0, 0); return; }
+
+      fills = [];
+      for (const a of actions) {
+        try { fills.push({ target: a.target, valueRef: a.valueRef, value: run.vault.resolve(a.valueRef) }); }
+        catch { fail('planner-rejected'); }
+      }
+      plannedCount = actions.length;
+    }
+
+    if (!fills.length) { finishAutofill(run, 'success', 0, plannedCount); return; }
 
     const fresh2 = await afSend<{ ok: boolean }>(run, { type: 'AF_CHECK', observationId: run.observationId });
     if (!fresh2?.ok) fail('stale');
 
-    const fills: Array<{ target: string; valueRef: string; value: string }> = [];
-    for (const a of actions) {
-      try { fills.push({ target: a.target, valueRef: a.valueRef, value: run.vault.resolve(a.valueRef) }); }
-      catch { fail('planner-rejected'); }
-    }
-    // The content script runs the local validator over these before any DOM write and
-    // reports back which it refused and why.
+    // The content script runs the local validator (all 6 checks) over these before any DOM
+    // write and reports back which it refused and why.
     const result = await afSend<{ ok: boolean; filled?: number; refusals?: Array<{ check: string; ref: string; reason: string; needsConfirmation?: boolean }> }>(run, {
       type: 'AF_FILL', observationId: run.observationId, scanId: run.observationId, fills,
     });
     if (!result?.ok) fail('stale');
     if (result.refusals?.length) post(run, { type: 'AUTOFILL_REFUSALS', refusals: result.refusals });
-    finishAutofill(run, 'success', result.filled ?? 0, actions.length);
+    finishAutofill(run, 'success', result.filled ?? 0, plannedCount);
   } catch (e) {
     finishAutofill(run, e instanceof RunError ? e.reason : 'stale');
   }

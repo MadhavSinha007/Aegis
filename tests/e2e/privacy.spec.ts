@@ -627,6 +627,58 @@ test('@vlm real browser->backend->Qwen->validated fill, mode shown, no raw secre
 });
 
 
+test('@vlm plan-context loop: real Schema A -> live Qwen -> Schema B -> validator -> fill', async ({ demo, baseURL }) => {
+  test.setTimeout(120_000);
+  test.skip(process.env.PLANNER_MODE !== 'vlm', 'run via npm run test:e2e:vlm');
+  const { page, popup, requests } = demo;
+  const health = await (await fetch(`${baseURL}/health`)).json();
+  test.skip(health.plannerMode !== 'vlm', 'server is not in vlm mode');
+  let modelUp = false;
+  try { modelUp = (await fetch('http://127.0.0.1:8973/health')).ok; } catch { /* down */ }
+  test.skip(!modelUp, 'no local llama-server on :8973');
+
+  await openAutofillSite(demo, `
+    <form onsubmit="window.submitted=true;return false">
+      <label for="fn">First name</label><input id="fn" autocomplete="given-name">
+      <label for="em">Email</label><input id="em" type="email" autocomplete="email">
+      <label for="pc">Postcode</label><input id="pc" name="postal_code">
+      <button>Submit</button>
+    </form>`);
+  await popup.getByRole('button', { name: 'Scan this form' }).click();
+  await expect(popup.locator('#af-fields-note')).toContainText('This form asks for', { timeout: 30_000 });
+  await popup.locator('[data-ref="GIVEN_NAME_1"]').fill('Ada');
+  await popup.locator('[data-ref="EMAIL_1"]').fill('ada@analytical.example');
+  await popup.locator('[data-ref="POSTAL_CODE_1"]').fill('SW1A 1AA');
+
+  const t0 = Date.now();
+  await popup.getByRole('button', { name: 'Fill this page' }).click();
+  // A successful fill here can ONLY happen if the backend actually called Qwen, its raw JSON
+  // parsed + validated against Schema B, and the on-device validator approved it.
+  await expect(popup.locator('#af-status')).toHaveAttribute('data-reason', 'success', { timeout: 90_000 });
+  const cycleMs = Date.now() - t0;
+
+  await expect(page.locator('#fn')).toHaveValue('Ada');
+  await expect(page.locator('#em')).toHaveValue('ada@analytical.example');
+  await expect(page.locator('#pc')).toHaveValue('SW1A 1AA');
+
+  // Real /plan-context call happened; /autofill (deterministic) did not.
+  const pc = requests.map(r => JSON.parse(r)).filter(r => r.url.endsWith('/plan-context'));
+  expect(pc).toHaveLength(1);
+  expect(requests.filter(r => JSON.parse(r).url.endsWith('/autofill'))).toHaveLength(0);
+  // The body was a contract Schema A -- no raw values, no screenshot.
+  const body = pc[0].body as string;
+  expect(JSON.parse(body).schema_version).toBe('1.2.1');
+  expect(body).not.toContain('Ada');
+  expect(body).not.toContain('ada@analytical.example');
+  expect(body).not.toContain('SW1A 1AA');
+  expect(body).not.toContain('data:image');
+
+  // eslint-disable-next-line no-console
+  console.log(`[@vlm] real scan->fill cycle via /plan-context: ${cycleMs} ms`);
+  expect(cycleMs).toBeLessThan(30_000); // demo-viable ceiling; typical is far lower
+});
+
+
 async function openRealSite(demo: Demo, markup: string) {
   await demo.context.route('https://shop.example.test/**', route => route.fulfill({
     contentType: 'text/html', body: `<!doctype html><html><body><h1>Shipping</h1>${markup}</body></html>`,
@@ -833,6 +885,114 @@ test('autofill matches label-only fields and a country <select>, ignores payment
   await expect(page.locator('#cty')).toHaveValue('United Kingdom');
   await expect(page.locator('[name="cc"]')).toHaveValue('');
   await expect(page.locator('[name="q"]')).toHaveValue('');
+});
+
+// --- Schema A -> local Qwen -> Schema B -> local validator (the /plan-context loop) ---
+//
+// The e2e test-server runs deterministic, so these mock /health to report vlm mode and mock
+// /plan-context with a Schema B ActionPlan. The point under test is the LIVE loop wiring:
+// the extension builds a real Schema A from a real scan, POSTs it, parses the Schema B
+// response, and runs it through the SAME validateActionPlan (6 checks) the red-team fixtures
+// use -- then fills only the approved refs.
+
+test('plan-context loop: Schema A built from a real scan, Schema B validated, approved fields filled', async ({ demo }) => {
+  const { context, page, popup, requests } = demo;
+  let sentContext: { schema_version?: string; page_id?: string; fields?: Array<{ ref: string; kind: string; sensitivity: string }> } | undefined;
+
+  await context.route('**/health', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ status: 'ok', plannerMode: 'vlm' }) }));
+  await context.route('**/plan-context', async route => {
+    sentContext = JSON.parse(route.request().postData() || '{}');
+    // Stand in for Qwen: propose a fill for every field the context carries, with the
+    // handle that matches its kind. All refs are real (from the context we just received).
+    const REF_FOR: Record<string, string> = {
+      given_name: 'GIVEN_NAME_1', family_name: 'FAMILY_NAME_1', full_name: 'NAME_1',
+      email: 'EMAIL_1', phone: 'TEL_1', street_address: 'ADDRESS_LINE1_1',
+      postal_code: 'POSTAL_CODE_1', city: 'ADDRESS_LEVEL2_1', region: 'ADDRESS_LEVEL1_1',
+      country: 'COUNTRY_NAME_1', organization: 'ORGANIZATION_1',
+    };
+    const actions = (sentContext?.fields ?? []).map(f => ({
+      type: 'fill', ref: f.ref, value_ref: REF_FOR[f.kind] ?? null, rationale: `${f.kind} has a stored value`,
+    })).filter(a => a.value_ref);
+    await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ schema_version: '1.2.1', actions }) });
+  });
+
+  await openAutofillSite(demo, `
+    <form onsubmit="window.submitted=true;return false">
+      <label for="fn">First name</label><input id="fn" autocomplete="given-name">
+      <label for="em">Email</label><input id="em" type="email" autocomplete="email">
+      <label for="pc">Postcode</label><input id="pc" name="postal_code">
+      <button>Submit</button>
+    </form>`);
+  await popup.getByRole('button', { name: 'Scan this form' }).click();
+  await expect(popup.locator('#af-fields-note')).toContainText('This form asks for', { timeout: 30_000 });
+  await popup.locator('[data-ref="GIVEN_NAME_1"]').fill('Ada');
+  await popup.locator('[data-ref="EMAIL_1"]').fill('ada@analytical.example');
+  await popup.locator('[data-ref="POSTAL_CODE_1"]').fill('SW1A 1AA');
+  await popup.getByRole('button', { name: 'Fill this page' }).click();
+
+  await expect(popup.locator('#af-status')).toHaveAttribute('data-reason', 'success', { timeout: 30_000 });
+  await expect(page.locator('#fn')).toHaveValue('Ada');
+  await expect(page.locator('#em')).toHaveValue('ada@analytical.example');
+  await expect(page.locator('#pc')).toHaveValue('SW1A 1AA');
+
+  // The extension really built + sent a contract Schema A from the scan.
+  expect(sentContext?.schema_version).toBe('1.2.1');
+  const kinds = (sentContext?.fields ?? []).map(f => f.kind).sort();
+  expect(kinds).toEqual(['email', 'given_name', 'postal_code']);
+  for (const f of sentContext?.fields ?? []) expect(f.sensitivity).toBe('HIGH');
+
+  // /autofill (the deterministic path) was NOT used -- this went through /plan-context.
+  expect(requests.filter(r => JSON.parse(r).url.endsWith('/autofill'))).toHaveLength(0);
+  expect(requests.filter(r => JSON.parse(r).url.endsWith('/plan-context'))).toHaveLength(1);
+  // No raw value on the wire.
+  const wire = requests.join('');
+  expect(wire).not.toContain('Ada');
+  expect(wire).not.toContain('ada@analytical.example');
+  expect(wire).not.toContain('SW1A 1AA');
+});
+
+test('plan-context loop: the local validator REFUSES a plan whose action targets the wrong field kind', async ({ demo }) => {
+  const { context, page, popup } = demo;
+
+  await context.route('**/health', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ status: 'ok', plannerMode: 'vlm' }) }));
+  await context.route('**/plan-context', async route => {
+    const ctx = JSON.parse(route.request().postData() || '{}');
+    const email = (ctx.fields ?? []).find((f: { kind: string }) => f.kind === 'email');
+    const name = (ctx.fields ?? []).find((f: { kind: string }) => f.kind === 'full_name');
+    // A real model misreads the two ambiguous fields and SWAPS them: the EMAIL handle aimed
+    // at the NAME field, the NAME handle at the EMAIL field. Both actions are Schema-valid
+    // (real refs, opaque handles, known action type) -- so they pass the server's checks --
+    // but the on-device validator's kind-match check must refuse BOTH. Nothing gets filled.
+    await route.fulfill({ contentType: 'application/json', body: JSON.stringify({
+      schema_version: '1.2.1',
+      actions: [
+        { type: 'fill', ref: name.ref, value_ref: 'EMAIL_1', rationale: 'model thinks this is the email field' },
+        { type: 'fill', ref: email.ref, value_ref: 'NAME_1', rationale: 'model thinks this is the name field' },
+      ],
+    }) });
+  });
+
+  await openAutofillSite(demo, `
+    <form onsubmit="window.submitted=true;return false">
+      <label for="n">Full name</label><input id="n" name="fullname">
+      <label for="em">Email</label><input id="em" type="email" autocomplete="email">
+      <button>Submit</button>
+    </form>`);
+  await popup.getByRole('button', { name: 'Scan this form' }).click();
+  await expect(popup.locator('#af-fields-note')).toContainText('This form asks for', { timeout: 30_000 });
+  await popup.locator('[data-ref="NAME_1"]').fill('Ada Lovelace');
+  await popup.locator('[data-ref="EMAIL_1"]').fill('ada@analytical.example');
+  await popup.getByRole('button', { name: 'Fill this page' }).click();
+
+  await expect(popup.locator('#af-status')).toHaveAttribute('data-reason', 'success', { timeout: 30_000 });
+  // The model's plan was schema-valid and the server accepted it -- but the on-device
+  // validator refused BOTH swapped actions on kind-match. NEITHER field is filled, and the
+  // structured refusal reason surfaced in the UI. Real protection against a real model's
+  // real output, not just synthetic red-team payloads.
+  await expect(page.locator('#em')).toHaveValue('');
+  await expect(page.locator('#n')).toHaveValue('');
+  await expect(popup.locator('#af-metrics')).toContainText('Filled 0 of 2');
+  await expect(popup.locator('#af-refusals-list')).toContainText(/not compatible with field kind/i);
 });
 
 test('autofill scan reports when the page has no matching fields', async ({ demo }) => {

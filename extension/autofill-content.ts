@@ -6,6 +6,7 @@ import { REF_FOR_KIND, type FieldKind } from './autofill-protocol';
 import { fingerprintElement, visibilityReport, formActionOrigin } from './field-fingerprint';
 import { validateActionPlan, type FieldFingerprint, type ValidationContext } from './local-validator';
 import type { SensitivityKind } from './field-signals';
+import { buildSchemaAFromAutofill, type DiscoveredField } from './schema-a-from-autofill';
 
 (() => {
   const world = globalThis as typeof globalThis & { __afContentInstalled?: boolean };
@@ -176,6 +177,31 @@ import type { SensitivityKind } from './field-signals';
         if (!observation || observation.observationId !== message.observationId ||
             observation.href !== location.href || observation.version !== version) throw new Error('Stale observation');
         respond({ ok: true, version, origin: location.origin });
+      } else if (message.type === 'AF_SCHEMA_A') {
+        // Build the contract Schema A SanitizedContext from the CURRENT observation, keyed by
+        // the same `target` refs the fingerprint map uses -- so a Schema B action's `ref`
+        // resolves to a real element at AF_FILL time. availableKinds says which kinds have a
+        // stored value (has_local_value); it never carries the value.
+        if (!observation || observation.observationId !== message.observationId ||
+            observation.href !== location.href || observation.version !== version) throw new Error('Stale observation');
+        const have = new Set<string>(message.availableKinds ?? []);
+        const targetForm = observation.fields[0]?.node.closest('form') ?? null;
+        const vh = innerHeight, vw = innerWidth;
+        const discovered: DiscoveredField[] = observation.fields.map(f => {
+          const r = f.node.getBoundingClientRect();
+          return {
+            ref: f.target,
+            kind: f.fieldKind,
+            state: stateOf(f.node),
+            hasLocalValue: have.has(f.fieldKind),
+            inTargetForm: !!(targetForm && targetForm.contains(f.node)) || (!targetForm && !!f.node.closest('form')),
+            inViewport: r.bottom > 0 && r.right > 0 && r.top < vh && r.left < vw,
+          };
+        });
+        const built = buildSchemaAFromAutofill(
+          discovered, message.observationId, document.querySelector('form') ? 'same_origin_form' : 'unknown',
+        );
+        respond({ ok: true, context: built.context, reasoning: built.reasoning });
       } else if (message.type === 'AF_FILL') {
         if (!observation || observation.observationId !== message.observationId ||
             observation.href !== location.href || observation.version !== version) throw new Error('Stale observation');

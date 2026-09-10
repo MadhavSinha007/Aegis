@@ -13,6 +13,10 @@ from server.models import (
 )
 from server.vlm_planner import VlmPlanRejected, plan_action
 from server.chat import create_chat_router
+from server.contract import ContractViolation, assert_sanitized_context
+from server.context_planner import (
+    ContextPlanRejected, deterministic_plan_from_context, plan_from_context,
+)
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -90,6 +94,41 @@ async def plan(request: PlannerRequest):
     return FillAction(action='fill', actionId=str(uuid4()), taskId=request.taskId,
                       observationId=request.observationId, target=request.target,
                       valueRef=request.valueRef)
+
+
+@app.post('/plan-context')
+async def plan_context(request: Request):
+    """Schema A -> planner -> Schema B. The body is a contract SanitizedContext plus an
+    OPTIONAL already-redacted screenshot data URL under `redacted_screenshot`. Returns a
+    Schema B ActionPlan the extension then runs through its six on-device validator checks
+    against the live DOM. Fails closed (non-2xx) on any malformed context or model output;
+    never coerces, never returns a partial plan. No request-body logging."""
+    try:
+        body = await request.json()
+    except ValueError:
+        return JSONResponse(status_code=422, content={'error': 'invalid JSON'})
+    if not isinstance(body, dict):
+        return JSONResponse(status_code=422, content={'error': 'invalid planner request'})
+
+    image = body.pop('redacted_screenshot', None)
+    try:
+        ctx = assert_sanitized_context(body)
+    except ContractViolation:
+        return JSONResponse(status_code=422, content={'error': 'context is not a valid SanitizedContext'})
+
+    if PLANNER_MODE == 'vlm':
+        try:
+            plan = await plan_from_context(
+                ctx, base_url=VLM_BASE_URL,
+                redacted_image_data_url=image if isinstance(image, str) else None,
+            )
+        except ContextPlanRejected:
+            # No body detail -- it could echo model text. Extension fails closed.
+            return JSONResponse(status_code=502, content={'error': 'planner unavailable'})
+    else:
+        plan = deterministic_plan_from_context(ctx)
+
+    return plan.model_dump()
 
 
 @app.post('/autofill', response_model=AutofillPlan)
