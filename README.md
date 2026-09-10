@@ -113,16 +113,31 @@ list, and the whole latency budget); `textRuns` (text as line boxes from
 
 ## Privacy boundary (Privacy Agent slice)
 
-| Local extension only | Planner receives |
+Private fill sends `POST /plan` with **protocol 2**: opaque refs plus a strict, enum-only
+`scene`. The synthetic `991 Vault Lane` address is used **only on the bundled local fixture**;
+on a real page the value filled is the street address the user typed into the popup, and it
+never leaves the device.
+
+| Local extension only (never sent) | Planner receives on `/plan` (protocol 2) |
 |---|---|
-| Screenshot, decoded pixels, model tensors | `protocol: 1` |
-| Synthetic vault address | Random task/observation/target UUIDs |
-| DOM node identity, document, tab, origin, version | `fieldKind: "shipping-address"` |
-| Inference timing and text probability statistics | `valueRef: "ADDRESS_1"` |
+| Screenshot, decoded pixels, model tensors | `protocol: 2` |
+| The user's real street address (or the fixture's synthetic one) | Random task / observation / target UUIDs |
+| OCR strings, page text, field labels, DOM node identity | `fieldKind: "shipping-address"`, `valueRef: "ADDRESS_1"` |
+| Document, tab title, origin, URL, extension version | `scene`: bounded enums only — `pageKind` ∈ {checkout, form, unknown}, `goal: "fill-shipping-address"`, one `controls` entry (`target`, `fieldKind`, `state` ∈ {empty, filled}), one `privateCapabilities` entry (`valueRef`, `kind: "address"`, `available`), `allowedActions: ["fill"]` |
+| Inference timing and text-probability statistics | `scene.localVision`: `status: "passed"`, `textPresence` ∈ {detected, not-detected}, `preview: "local-only-best-effort"`, `pixelsShared: false`, `ocrTextShared: false` (fixed assertions, re-checked server-side) |
 
 The worker builds the payload field by field and validates every planner response against
 validators generated from `shared/protocol.schema.json` (generation avoids runtime `eval`
-under MV3 CSP). No raw strings, images, DOM dump, URL, cookies or telemetry cross this channel.
+under MV3 CSP). The server re-runs the same allowlist: `server/models.py` is `extra='forbid'`
++ strict, and a `model_validator` rejects any `scene` that describes a different
+target/value/goal than the request already commits to — before Qwen is called. No raw
+strings, images, DOM dump, URL, cookies or telemetry cross this channel.
+
+The other two channels are narrower still: `POST /scan` (**protocol 1**) is counts only;
+`POST /autofill` (**protocol 3**) carries opaque per-field references and a text-presence
+count, never labels or values. The device-local analyzer on `:8271` does receive the
+screenshot and DOM text, but it is a separate loopback process whose only output is
+redaction rects for the local preview — it is not the planner boundary.
 
 ## Convergence
 
