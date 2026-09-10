@@ -11,6 +11,7 @@ if importlib.util.find_spec('rapidocr_onnxruntime') is None:
 if importlib.util.find_spec('presidio_analyzer') is None:
     collect_ignore.append('test_pii.py')
     collect_ignore.append('test_pii_eval.py')
+    collect_ignore.append('test_field_value.py')
 if importlib.util.find_spec('presidio_analyzer') is None or importlib.util.find_spec('rapidocr_onnxruntime') is None:
     collect_ignore.append('test_analyze_scene.py')
 

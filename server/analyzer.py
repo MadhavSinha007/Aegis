@@ -105,6 +105,30 @@ class PiiResult(BaseModel):
     entities: list[PiiEntity]
 
 
+MAX_FIELD_VALUE_CHARS = 512
+
+
+class FieldValueRequest(BaseModel):
+    """Signal 2 of the layered field-sensitivity system: classify ONE candidate field value
+    (an OCR'd on-page value, or a value about to be filled). Content evidence only -- no
+    label, no page context. The value is not logged and not echoed back."""
+    model_config = ConfigDict(extra='forbid', strict=True)
+    protocol: Literal[1]
+    value: Annotated[str, Field(min_length=1, max_length=MAX_FIELD_VALUE_CHARS)]
+    minScore: Annotated[float, Field(ge=0.0, le=1.0)] = 0.3
+
+
+class FieldValueResult(BaseModel):
+    """The value itself is never returned -- only the winning entity type, its score, and
+    whether a checksum recogniser validated it."""
+    model_config = ConfigDict(extra='forbid', strict=True)
+    protocol: Literal[1]
+    engine: str
+    entityType: str | None
+    score: Annotated[float, Field(ge=0.0, le=1.0)]
+    checksumPassed: bool
+
+
 MAX_SCENE_TEXTS = 2000
 MAX_SCENE_TEXT_LEN = 4000
 
@@ -184,6 +208,36 @@ def create_analyzer_router() -> APIRouter:
             return JSONResponse(status_code=503, content={'error': 'pii engine unavailable'})
         return PiiResult(protocol=1, engine='presidio-spacy-lg',
                          entities=[PiiEntity(type=t, start=s, end=e, score=sc) for t, s, e, sc in spans])
+
+    @router.post('/field-value', response_model=FieldValueResult)
+    def field_value(body: FieldValueRequest, request: Request):
+        blocked = _loopback_only(request)
+        if blocked is not None:
+            return blocked
+        from server.pii import analyze_pii, PiiUnavailable
+
+        try:
+            spans = analyze_pii(body.value, min_score=body.minScore)
+        except PiiUnavailable:
+            return JSONResponse(status_code=503, content={'error': 'pii engine unavailable'})
+
+        # Highest-scoring entity that covers most of the trimmed value -- a field holds one
+        # thing, so the dominant span is the answer.
+        best: tuple[str, int, int, float] | None = None
+        for span in spans:
+            if best is None or span[3] > best[3]:
+                best = span
+        if best is None:
+            return FieldValueResult(protocol=1, engine='presidio-spacy-lg',
+                                    entityType=None, score=0.0, checksumPassed=False)
+
+        entity_type, _, _, score = best
+        checksum_passed = False
+        if entity_type == 'IN_AADHAAR':
+            from server.pii_india import verhoeff_ok
+            checksum_passed = verhoeff_ok(body.value.strip())
+        return FieldValueResult(protocol=1, engine='presidio-spacy-lg',
+                                entityType=entity_type, score=score, checksumPassed=checksum_passed)
 
     @router.post('/scene', response_model=SceneResult)
     def scene(body: SceneRequest, request: Request):

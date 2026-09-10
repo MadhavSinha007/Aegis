@@ -25,6 +25,43 @@ export interface SceneAnalysis {
 
 const MAX_TEXTS = 2000;
 const MAX_TEXT_LEN = 4000;
+const MAX_FIELD_VALUE_LEN = 512;
+
+export interface FieldValueEvidence {
+  entityType: string | null;
+  score: number;
+  checksumPassed: boolean;
+}
+
+/** POST /analyze/field-value -- Signal 2 of layered field sensitivity. Classifies ONE
+ *  candidate value by content (Presidio + India recognisers), never by label. Returns null
+ *  on any failure so the caller can fall back to Signal 1 alone. The value is sent to the
+ *  device-local analyzer only (loopback), never to the planner. */
+export async function analyzeFieldValue(
+  value: string,
+  signal?: AbortSignal,
+): Promise<FieldValueEvidence | null> {
+  const trimmed = String(value).trim();
+  if (!trimmed) return null;
+  try {
+    const res = await fetch(`${ANALYZER_ORIGIN}/analyze/field-value`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ protocol: 1, value: trimmed.slice(0, MAX_FIELD_VALUE_LEN) }),
+      signal, redirect: 'error', credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
+    });
+    if (!res.ok) return null;
+    const json = await res.json();
+    if (json?.protocol !== 1) return null;
+    return {
+      entityType: typeof json.entityType === 'string' ? json.entityType : null,
+      score: typeof json.score === 'number' ? json.score : 0,
+      checksumPassed: json.checksumPassed === true,
+    };
+  } catch {
+    return null;
+  }
+}
 
 /** POST /analyze/scene. `screenshotDataUrl` must be a `data:image/png;base64,` URL (the
  *  captureVisibleTab output). `texts` are DOM text runs. Returns null on any problem. */
