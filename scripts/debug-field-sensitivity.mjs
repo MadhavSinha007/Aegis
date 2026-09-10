@@ -38,7 +38,9 @@ const page = await browser.newPage();
 await page.goto(`${base}/${fixture}.html`, { waitUntil: 'load' });
 await page.addScriptTag({ content: iife });
 
-const rows = await page.evaluate(() => window.Dbg.inspect('fill-shipping-address', '#contact'));
+// Match what pagescan.ts actually scans -- not just form fields.
+const INTERACTIVE = 'a[href], button, input:not([type="hidden"]), select, textarea, summary, [role="button"], [role="link"], [role="tab"], [role="checkbox"], [role="switch"], [contenteditable="true"], [tabindex]:not([tabindex="-1"])';
+const rows = await page.evaluate((sel) => window.Dbg.inspect('fill-shipping-address', '#contact', sel), INTERACTIVE);
 
 await browser.close();
 server.close();
@@ -46,6 +48,7 @@ server.close();
 console.log(`\n=== field sensitivity debug: ${fixture} (task: fill-shipping-address) ===\n`);
 const tierCount = {};
 for (const r of rows) {
+  if (r.tier === 0) continue; // not-a-value-field, not part of the cascade
   tierCount[r.tier] = (tierCount[r.tier] || 0) + 1;
   console.log(`  ${r.selector}`);
   console.log(`    tier ${r.tier} (${r.source})  ->  kind=${r.kind}  conf=${r.confidence.toFixed(2)}`);
@@ -55,16 +58,18 @@ for (const r of rows) {
   console.log('');
 }
 
-const total = rows.length;
-console.log('--- cascade tier distribution ---');
+const valueFields = rows.filter(r => r.tier !== 0);
+const total = valueFields.length;
+const skipped = rows.length - total;
+console.log(`--- cascade tier distribution (${total} value fields; ${skipped} links/buttons skipped -> none) ---`);
 for (const t of [1, 2, 3, 4, 5]) {
   const n = tierCount[t] || 0;
   const label = { 1: 'autocomplete', 2: 'attribute/label', 3: 'accessible-name(boundary)', 4: 'OCR proximity', 5: 'UNRESOLVED' }[t];
-  console.log(`  tier ${t} ${label.padEnd(28)} ${n}/${total}  (${((n / total) * 100).toFixed(0)}%)`);
+  console.log(`  tier ${t} ${label.padEnd(28)} ${n}/${total}  (${((n / Math.max(1,total)) * 100).toFixed(0)}%)`);
 }
 const unresolved = tierCount[5] || 0;
-console.log(`\n  unresolved fraction: ${((unresolved / total) * 100).toFixed(0)}%`);
-const high = rows.filter(r => r.sensitivity === 'high').length;
-console.log(`  fields graded HIGH:  ${high}/${total}  (${((high / total) * 100).toFixed(0)}%)`);
-const removed = rows.filter(r => r.policy === 'remove').length;
+console.log(`\n  unresolved fraction: ${((unresolved / Math.max(1,total)) * 100).toFixed(0)}%`);
+const high = valueFields.filter(r => r.sensitivity === 'high').length;
+console.log(`  fields graded HIGH:  ${high}/${total}  (${((high / Math.max(1,total)) * 100).toFixed(0)}%)`);
+const removed = valueFields.filter(r => r.policy === 'remove').length;
 console.log(`  fields REMOVEd:      ${removed}/${total}\n`);

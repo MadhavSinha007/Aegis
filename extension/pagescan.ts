@@ -96,6 +96,20 @@ import { resolveAccessibleName } from './dom-accessible-name';
     return false;
   }
 
+  // input types that are a trigger/toggle, not a free-text value.
+  const BUTTONISH_INPUT = new Set(['button', 'submit', 'reset', 'image']);
+  /** True when the element holds a user-entered VALUE that could be sensitive -- a text-ish
+   *  input, a textarea, a select, or a contenteditable. Links / buttons / tabs / [tabindex]
+   *  spans do not, so field sensitivity does not apply to them. */
+  function holdsValue(el: Element): boolean {
+    const tag = el.tagName.toLowerCase();
+    if (tag === 'textarea' || tag === 'select') return true;
+    if (el.getAttribute('contenteditable') === 'true' || el.getAttribute('contenteditable') === '') return true;
+    if (tag === 'input') return !BUTTONISH_INPUT.has((el.getAttribute('type') || 'text').toLowerCase());
+    const role = (el.getAttribute('role') || '').toLowerCase();
+    return role === 'textbox' || role === 'searchbox' || role === 'combobox' || role === 'spinbutton';
+  }
+
   function accessibleName(el: Element): string {
     const aria = el.getAttribute('aria-label');
     if (aria && aria.trim()) return aria.trim().slice(0, NAME_CAP);
@@ -211,6 +225,10 @@ import { resolveAccessibleName } from './dom-accessible-name';
           readOnly: el.readOnly === true,
         },
         sensitivity: (() => {
+          // Field sensitivity only applies to controls that hold a USER VALUE. A link,
+          // button, tab, or plain [tabindex] element has nothing to protect -- running the
+          // cascade on it would floor every unlabelled nav link to HIGH. Those are `none`.
+          if (!holdsValue(el)) return { level: 'none' as const, reasons: [] as string[] };
           const resolved = resolveAccessibleName(el);
           return sensitivityOf({
             tag: el.tagName,

@@ -898,6 +898,42 @@ test('page perception flags table-layout PII fields as sensitive (label-only, no
   await expect(popup.locator('#scan-n-sensitive')).toHaveText('3');
 });
 
+test('page perception does NOT flag nav links / buttons as sensitive (only value fields)', async ({ demo }) => {
+  await demo.context.route('https://shop.example.test/**', route => route.fulfill({
+    contentType: 'text/html', body: `<!doctype html><html><body>
+      <nav>
+        <a href="/">Home</a><a href="/account">My Account</a><a href="/help">Help</a>
+        <button type="button">Cart</button>
+      </nav>
+      <form>
+        <label>Email <input type="email" name="email" autocomplete="email"></label>
+        <label>Message <textarea name="message"></textarea></label>
+        <button type="submit">Send</button>
+      </form>
+      <a href="/privacy">Privacy policy</a><a href="/terms">Terms</a>
+    </body></html>`,
+  }));
+  await demo.page.goto('https://shop.example.test/checkout');
+  const worker = demo.context.serviceWorkers()[0];
+  const id = new URL(worker.url()).host;
+  const cdp = await demo.context.browser()!.newBrowserCDPSession();
+  const { targetInfos } = await cdp.send('Target.getTargets', { filter: [{ type: 'tab', exclude: false }] });
+  const target = targetInfos.find(t => t.url === demo.page.url());
+  await cdp.send('Extensions.triggerAction', { id, targetId: target!.targetId });
+  await demo.page.bringToFront();
+
+  const { popup } = demo;
+  await popup.getByRole('tab', { name: 'Page perception' }).click();
+  await popup.getByRole('button', { name: 'Scan page' }).click();
+  await expect(popup.locator('#scan-readout')).toBeVisible({ timeout: 30_000 });
+  // 6 links + 2 buttons + email + message textarea. ONLY the email field is sensitive
+  // (LOW). Not the links, not the buttons, not the message box. Before the fix every
+  // unlabelled link floored to HIGH and this read ~9.
+  await expect(popup.locator('#scan-n-sensitive')).toHaveText('1');
+  // and it is the email (LOW), never HIGH
+  expect(Number(await popup.locator('#scan-n-sensitive').textContent())).toBeLessThan(3);
+});
+
 test('page perception folds in the device-local analyzer result when it is running', async ({ demo }) => {
   const { page, popup } = demo;
   let sceneBody: unknown;

@@ -14,10 +14,33 @@ const inViewport = (el) => {
   return r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth;
 };
 
-export function inspect(taskGoal, targetFormSelector) {
+// Mirror pagescan.ts's holdsValue gate: field sensitivity only applies to controls that
+// hold a user value. Links / buttons / tabs are `none`.
+const BUTTONISH = new Set(['button', 'submit', 'reset', 'image']);
+function holdsValue(el) {
+  const tag = el.tagName.toLowerCase();
+  if (tag === 'textarea' || tag === 'select') return true;
+  const ce = el.getAttribute('contenteditable');
+  if (ce === 'true' || ce === '') return true;
+  if (tag === 'input') return !BUTTONISH.has((el.getAttribute('type') || 'text').toLowerCase());
+  const role = (el.getAttribute('role') || '').toLowerCase();
+  return ['textbox', 'searchbox', 'combobox', 'spinbutton'].includes(role);
+}
+
+export function inspect(taskGoal, targetFormSelector, selector = 'input, textarea, select') {
   const targetForm = targetFormSelector ? document.querySelector(targetFormSelector) : null;
-  const els = [...document.querySelectorAll('input, textarea, select')];
+  const els = [...document.querySelectorAll(selector)];
   return els.map(el => {
+    if (!holdsValue(el)) {
+      return {
+        selector: el.id ? `#${el.id}` : `${el.tagName.toLowerCase()}[no-value]`,
+        tier: 0, source: 'not-a-value-field', kind: 'n/a', confidence: 1,
+        sensitivity: 'none', sensitivitySignal: 'not a value field (link/button/tab)',
+        accessibleName: '', accessibleNameCrossedBoundary: false,
+        necessity: 'low', necessityScore: 0, necessityWhy: 'n/a',
+        policy: 'keep', policyWhy: 'not a value field -- no sensitivity applies',
+      };
+    }
     const sel = el.id ? `#${el.id}` : `${el.tagName.toLowerCase()}[name="${el.getAttribute('name') || ''}"]`;
     const resolved = resolveAccessibleName(el);
     const kindRes = resolveFieldKind({
