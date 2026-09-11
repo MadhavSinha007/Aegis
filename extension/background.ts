@@ -204,9 +204,22 @@ const STATUS: Record<Reason, string> = {
   cancelled: 'Cancelled. Task cleared.',
   navigated: 'Blocked: page navigated. Task cleared.',
 };
+// The side panel is opened from Chrome's side-panel menu (or a bound shortcut). The toolbar
+// action keeps its popup -- the single shipping-address demo flow -- unchanged.
+try { void chrome.sidePanel?.setPanelBehavior?.({ openPanelOnActionClick: false }); } catch { /* no sidePanel */ }
+try {
+  chrome.action?.onClicked?.addListener?.(async (tab) => {
+    // If the action has a popup this never fires; kept for a build that clears default_popup.
+    try { await chrome.sidePanel?.open?.({ windowId: tab.windowId }); } catch { /* no sidePanel */ }
+  });
+} catch { /* no action.onClicked */ }
+
+const SIDEPANEL_PORTS = new Set(['privacy-popup', 'privacy-sidepanel']);
+const SIDEPANEL_URLS = new Set([chrome.runtime.getURL('popup.html'), chrome.runtime.getURL('sidepanel.html')]);
+
 chrome.runtime.onConnect.addListener(port => {
-  if (port.name !== 'privacy-popup' || port.sender?.id !== chrome.runtime.id ||
-      port.sender?.url !== chrome.runtime.getURL('popup.html')) { port.disconnect(); return; }
+  if (!SIDEPANEL_PORTS.has(port.name) || port.sender?.id !== chrome.runtime.id ||
+      !port.sender?.url || !SIDEPANEL_URLS.has(port.sender.url)) { port.disconnect(); return; }
   port.onMessage.addListener(message => {
     if (message.type === 'START') {
       if (active) finish(active, STATUS.cancelled, 'cancelled');
@@ -239,7 +252,17 @@ chrome.runtime.onConnect.addListener(port => {
     } else if (message.type === 'AUTOFILL_DISCOVER') {
       void discoverAutofillFields(port, message.windowId);
     } else if (message.type === 'AUTOFILL_START') {
-      void startAutofill(port, message.windowId, message.entries ?? []);
+      // `instruction` (chat directive) and `tabScope` are optional -- the popup Autofill tab
+      // sends neither; the side panel sends both. Passed straight through to the run.
+      void startAutofill(port, message.windowId, message.entries ?? [], {
+        instruction: typeof message.instruction === 'string' ? message.instruction : undefined,
+        tabScope: message.tabScope,
+        targetTabId: typeof message.targetTabId === 'number' ? message.targetTabId : undefined,
+      });
+    } else if (message.type === 'SIDEPANEL_CHAT') {
+      // Plain conversation with local Qwen -- NO page access, NO scan. Kept so the side
+      // panel's general-chat mode matches the standalone chat window's behaviour.
+      void plainChat(port, message.chatId, message.messages);
     } else if (message.type === 'AUTOFILL_VISION') {
       void autofillVision(getActiveAutofill(), message);
     } else if (message.type === 'AUTOFILL_CANCEL') {
@@ -252,6 +275,36 @@ chrome.runtime.onConnect.addListener(port => {
     if (af?.port === port) finishAutofill(af, 'cancelled');
   });
 });
+/** General chat with local Qwen -- NO page context. Forwards the conversation to the backend
+ *  /api/chat (same endpoint the standalone chat window uses) and streams a single reply back
+ *  on the port. Nothing here scans a tab or touches the pipeline. */
+async function plainChat(port: chrome.runtime.Port, chatId: string, messages: unknown) {
+  const send = (m: unknown) => { try { port.postMessage(m); } catch { /* closed */ } };
+  const list = Array.isArray(messages) ? messages : [];
+  const clean = list
+    .filter((m): m is { role: string; content: string } =>
+      !!m && typeof m === 'object' && typeof (m as { content?: unknown }).content === 'string'
+      && ['user', 'assistant'].includes((m as { role?: string }).role ?? ''))
+    .slice(-12)
+    .map(m => ({ role: m.role, content: m.content.slice(0, 4000) }));
+  if (!clean.length) { send({ type: 'SIDEPANEL_CHAT_RESULT', chatId, ok: false }); return; }
+  try {
+    const res = await fetch(`${ORIGIN}/api/chat`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ messages: clean }),
+      redirect: 'error', credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
+    });
+    if (!res.ok) { send({ type: 'SIDEPANEL_CHAT_RESULT', chatId, ok: false }); return; }
+    const json = await res.json() as { reply?: unknown; provider?: unknown };
+    if (typeof json.reply !== 'string' || json.provider !== 'qwen-local') {
+      send({ type: 'SIDEPANEL_CHAT_RESULT', chatId, ok: false }); return;
+    }
+    send({ type: 'SIDEPANEL_CHAT_RESULT', chatId, ok: true, reply: json.reply });
+  } catch {
+    send({ type: 'SIDEPANEL_CHAT_RESULT', chatId, ok: false });
+  }
+}
+
 chrome.tabs.onUpdated.addListener((tabId, change) => {
   if (active?.tabId === tabId && (change.status === 'loading' || change.url)) {
     finish(active, STATUS.navigated, 'navigated');

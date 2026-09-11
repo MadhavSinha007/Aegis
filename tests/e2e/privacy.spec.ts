@@ -1094,6 +1094,239 @@ test('autofill discovers fields in a Bootstrap-style div grid (label in a siblin
   await expect(page.locator('#d3')).toHaveValue('+1 202 555 0100');
 });
 
+// --- Chat side panel: general chat + "act on the current tab" via the SAME pipeline -------
+
+async function openSidePanel(demo: Demo): Promise<Page> {
+  const worker = demo.context.serviceWorkers()[0];
+  const id = new URL(worker.url()).host;
+  const sp = await demo.context.newPage();
+  sp.on('pageerror', e => console.error('[sidepanel pageerror]', e.message));
+  await sp.goto(`chrome-extension://${id}/sidepanel.html`);
+  await sp.waitForLoadState('domcontentloaded');
+  await sp.waitForFunction(() => (window as unknown as { __spReady?: boolean }).__spReady === true, { timeout: 5000 }).catch(() => {});
+  return sp;
+}
+
+test('side panel: general chat mode reaches local Qwen with NO page access', async ({ demo }) => {
+  const { context } = demo;
+  let chatBody: { messages?: Array<{ role: string; content: string }> } | undefined;
+  await context.route('**/api/chat', async route => {
+    chatBody = JSON.parse(route.request().postData() || '{}');
+    await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ reply: 'Hello from local Qwen.', provider: 'qwen-local' }) });
+  });
+  const sp = await openSidePanel(demo);
+  await expect(sp.locator('#sp-mode')).toHaveAttribute('data-mode', 'general');
+  await sp.locator('#sp-input').fill('hi there');
+  await sp.locator('#sp-send').click();
+  await expect(sp.locator('.sp-msg.assistant').last()).toHaveText('Hello from local Qwen.', { timeout: 15_000 });
+  // no scan, no plan-context -- pure chat
+  expect(demo.requests.filter(r => JSON.parse(r).url.endsWith('/plan-context'))).toHaveLength(0);
+  expect(chatBody?.messages?.some(m => m.role === 'user' && m.content === 'hi there')).toBe(true);
+});
+
+test('side panel: "act on the current tab" runs the full scan -> Schema A -> /plan-context -> validator -> fill', async ({ demo }) => {
+  const { context, page } = demo;
+  await context.route('**/health', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ status: 'ok', plannerMode: 'vlm' }) }));
+  let ctxSent: { schema_version?: string; fields?: Array<{ ref: string; kind: string }>; instruction?: string } | undefined;
+  await context.route('**/plan-context', async route => {
+    ctxSent = JSON.parse(route.request().postData() || '{}');
+    const REF_FOR: Record<string, string> = { given_name: 'GIVEN_NAME_1', email: 'EMAIL_1', postal_code: 'POSTAL_CODE_1' };
+    const actions = (ctxSent?.fields ?? []).map((f) => ({
+      type: 'fill', ref: f.ref, value_ref: REF_FOR[f.kind] ?? null, rationale: 'has a stored value',
+    })).filter(a => a.value_ref);
+    await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ schema_version: '1.2.1', actions }) });
+  });
+  // the analyzer scan of the instruction text -> "clean"
+  await context.route('http://localhost:8271/analyze/scene', route => route.fulfill({
+    contentType: 'application/json',
+    body: JSON.stringify({ protocol: 1, ocrEngine: null, lines: [], textFindings: [], redactions: [], faces: [], faceDetection: 'ok' }),
+  }));
+
+  await context.route('https://shop.example.test/**', route => route.fulfill({
+    contentType: 'text/html', body: `<!doctype html><html><body><h1>Checkout</h1>
+      <form onsubmit="return false">
+        <label for="fn">First name</label><input id="fn" autocomplete="given-name">
+        <label for="em">Email</label><input id="em" type="email" autocomplete="email">
+        <label for="pc">Postcode</label><input id="pc" name="postal_code">
+      </form></body></html>`,
+  }));
+  await page.goto('https://shop.example.test/checkout');
+  await page.bringToFront();
+  demo.requests.length = 0;
+
+  const sp = await openSidePanel(demo);
+  await sp.locator('.sp-details > summary').click();
+  for (const [ref, val] of [['GIVEN_NAME_1', 'Ada'], ['EMAIL_1', 'ada@analytical.example'], ['POSTAL_CODE_1', 'SW1A 1AA']]) {
+    await sp.locator(`#sp-details-grid input[data-ref="${ref}"]`).fill(val);
+  }
+  await sp.locator('#sp-act-on-page').check();
+  await sp.locator('#sp-input').fill('fill my contact details');
+  // In the real product the side panel is not a tab; here it is, so re-focus the target page
+  // so it is the active tab at send-time (the panel still receives the programmatic click).
+  await page.bringToFront();
+  await page.waitForTimeout(150); // let the tab-activation settle before capture
+  await sp.locator('#sp-send').click();
+
+  // filled on the page
+  await expect(page.locator('#fn')).toHaveValue('Ada', { timeout: 30_000 });
+  await expect(page.locator('#em')).toHaveValue('ada@analytical.example');
+  await expect(page.locator('#pc')).toHaveValue('SW1A 1AA');
+  // real Schema A went out, with the (clean) instruction attached, no image/values
+  expect(ctxSent?.schema_version).toBe('1.2.1');
+  expect(ctxSent?.instruction).toBe('fill my contact details');
+  const body = JSON.parse(demo.requests.filter(r => JSON.parse(r).url.endsWith('/plan-context'))[0]).body as string;
+  expect(body).not.toContain('data:image');
+  expect(body).not.toContain('ada@analytical.example');
+  // the inline transparency card is present in the thread
+
+  await expect(sp.locator('.sp-audit')).toContainText('NO screenshot / image');
+  await expect(sp.locator('.sp-audit')).toContainText('validator verdict');
+});
+
+test('side panel: instruction carrying a typed value is scanned and NOT forwarded to the model', async ({ demo }) => {
+  const { context, page } = demo;
+  await context.route('**/health', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ status: 'ok', plannerMode: 'vlm' }) }));
+  let ctxSent: { instruction?: string } | undefined;
+  await context.route('**/plan-context', async route => {
+    ctxSent = JSON.parse(route.request().postData() || '{}');
+    await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ schema_version: '1.2.1', actions: [] }) });
+  });
+  // the analyzer flags the instruction text as carrying an email
+  await context.route('http://localhost:8271/analyze/scene', route => route.fulfill({
+    contentType: 'application/json',
+    body: JSON.stringify({ protocol: 1, ocrEngine: null, lines: [], textFindings: [{ index: 0, pii: ['EMAIL_ADDRESS'], secrets: [] }], redactions: [], faces: [], faceDetection: 'ok' }),
+  }));
+  await context.route('https://shop.example.test/**', route => route.fulfill({
+    contentType: 'text/html', body: `<!doctype html><html><body><form onsubmit="return false"><label for="em">Email</label><input id="em" autocomplete="email"></form></body></html>`,
+  }));
+  await page.goto('https://shop.example.test/checkout');
+  await page.bringToFront();
+  demo.requests.length = 0;
+
+  const sp = await openSidePanel(demo);
+  await sp.locator('.sp-details > summary').click();
+  await sp.locator('#sp-details-grid input[data-ref="EMAIL_1"]').fill('real@user.example');
+  await sp.locator('#sp-act-on-page').check();
+  await sp.locator('#sp-input').fill('use email real@user.example please');
+  await page.bringToFront();
+  await sp.locator('#sp-send').click();
+
+  await expect(sp.locator('.sp-audit')).toContainText('no instruction forwarded', { timeout: 30_000 });
+  expect(ctxSent && 'instruction' in ctxSent).toBe(false);
+  // and the raw value never hit the wire at all
+  expect(demo.requests.join('')).not.toContain('real@user.example');
+});
+
+test('side panel: switching tabs while the plan is in flight still applies ONLY to the pinned scan tab, never the newly-focused one', async ({ demo }) => {
+  const { context, page } = demo;
+  await context.route('**/health', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ status: 'ok', plannerMode: 'vlm' }) }));
+  await context.route('http://localhost:8271/analyze/scene', route => route.fulfill({
+    contentType: 'application/json',
+    body: JSON.stringify({ protocol: 1, ocrEngine: null, lines: [], textFindings: [], redactions: [], faces: [], faceDetection: 'ok' }),
+  }));
+  // Delay the plan so we can switch tabs before it lands, then return a valid plan for the
+  // ORIGINAL scan's fields.
+  await context.route('**/plan-context', async route => {
+    const ctx = JSON.parse(route.request().postData() || '{}') as { fields?: Array<{ ref: string; kind: string }> };
+    const REF_FOR: Record<string, string> = { given_name: 'GIVEN_NAME_1', email: 'EMAIL_1' };
+    const actions = (ctx.fields ?? []).map(f => ({
+      type: 'fill', ref: f.ref, value_ref: REF_FOR[f.kind] ?? null, rationale: 'x',
+    })).filter(a => a.value_ref !== null);
+    await new Promise(r => setTimeout(r, 1500));
+    await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ schema_version: '1.2.1', actions }) });
+  });
+
+  await context.route('https://shop.example.test/**', route => route.fulfill({
+    contentType: 'text/html', body: `<!doctype html><html><body><h1>Tab A</h1><form onsubmit="return false">
+      <label for="fn">First name</label><input id="fn" autocomplete="given-name">
+      <label for="em">Email</label><input id="em" autocomplete="email"></form></body></html>`,
+  }));
+  await context.route('https://other.example.test/**', route => route.fulfill({
+    contentType: 'text/html', body: `<!doctype html><html><body><h1>Tab B</h1><form onsubmit="return false">
+      <label for="fn">First name</label><input id="fn" autocomplete="given-name"></form></body></html>`,
+  }));
+
+  await page.goto('https://shop.example.test/checkout');   // Tab A -- active at send-time
+  await page.bringToFront();
+  const tabB = await context.newPage();
+  await tabB.goto('https://other.example.test/x');
+  demo.requests.length = 0;
+
+  const sp = await openSidePanel(demo);
+  await sp.locator('.sp-details > summary').click();
+  await sp.locator('#sp-details-grid input[data-ref="GIVEN_NAME_1"]').fill('Ada');
+  await sp.locator('#sp-details-grid input[data-ref="EMAIL_1"]').fill('ada@x.example');
+  await sp.locator('#sp-act-on-page').check();
+  await sp.locator('#sp-input').fill('fill the form');
+  await page.bringToFront();
+  await page.waitForTimeout(150);
+  await sp.locator('#sp-send').click();
+
+  // While the plan is in flight (1.5s), the user switches to Tab B -- the run is bound to the
+  // tab id it captured at send-time, not to "whichever tab is now focused".
+  await page.waitForTimeout(300);
+  await tabB.bringToFront();
+
+  await expect(sp.locator('.sp-audit')).toContainText('validator verdict', { timeout: 30_000 });
+  // Tab A (the pinned scan target) got the fill; Tab B (merely focused afterwards) never did,
+  // even though it has a field of the identical kind that COULD have matched.
+  await expect(page.locator('#fn')).toHaveValue('Ada');
+  await expect(page.locator('#em')).toHaveValue('ada@x.example');
+  await expect(tabB.locator('#fn')).toHaveValue('');
+});
+
+test('reference-integrity refuses a plan when the scanned tab\'s DOM changes before the plan lands (DOM-swap race)', async ({ demo }) => {
+  const { context, page } = demo;
+  await context.route('**/health', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ status: 'ok', plannerMode: 'vlm' }) }));
+  await context.route('http://localhost:8271/analyze/scene', route => route.fulfill({
+    contentType: 'application/json',
+    body: JSON.stringify({ protocol: 1, ocrEngine: null, lines: [], textFindings: [], redactions: [], faces: [], faceDetection: 'ok' }),
+  }));
+  await context.route('**/plan-context', async route => {
+    const ctx = JSON.parse(route.request().postData() || '{}') as { fields?: Array<{ ref: string; kind: string }> };
+    const REF_FOR: Record<string, string> = { given_name: 'GIVEN_NAME_1', email: 'EMAIL_1' };
+    const actions = (ctx.fields ?? []).map(f => ({
+      type: 'fill', ref: f.ref, value_ref: REF_FOR[f.kind] ?? null, rationale: 'x',
+    })).filter(a => a.value_ref !== null);
+    await new Promise(r => setTimeout(r, 1200));
+    await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ schema_version: '1.2.1', actions }) });
+  });
+  await context.route('https://shop.example.test/**', route => route.fulfill({
+    contentType: 'text/html', body: `<!doctype html><html><body><form onsubmit="return false">
+      <label for="fn">First name</label><input id="fn" autocomplete="given-name">
+      <label for="em">Email</label><input id="em" autocomplete="email"></form></body></html>`,
+  }));
+  await page.goto('https://shop.example.test/checkout');
+  await page.bringToFront();
+  demo.requests.length = 0;
+
+  const sp = await openSidePanel(demo);
+  await sp.locator('.sp-details > summary').click();
+  await sp.locator('#sp-details-grid input[data-ref="GIVEN_NAME_1"]').fill('Ada');
+  await sp.locator('#sp-details-grid input[data-ref="EMAIL_1"]').fill('ada@x.example');
+  await sp.locator('#sp-act-on-page').check();
+  await sp.locator('#sp-input').fill('fill the form');
+  await page.bringToFront();
+  await page.waitForTimeout(150);
+  await sp.locator('#sp-send').click();
+
+  // While the plan is in flight, the page swaps the #fn element out from under the scan
+  // (classic DOM-swap) -- the fingerprint recomputed at fill time no longer matches.
+  await page.waitForTimeout(400);
+  await page.evaluate(() => {
+    const el = document.getElementById('fn');
+    el?.replaceWith(el.cloneNode(true));
+  });
+
+  // The content script's own freshness gate (AF_CHECK, backed by its MutationObserver) catches
+  // the DOM change and refuses the run BEFORE the plan is even applied -- the same DOM-swap
+  // protection the "field hidden after scan" / mutate-after-scan red-team fixture exercises,
+  // firing one step earlier here. Either way: nothing is filled.
+  await expect(sp.locator('.sp-audit')).toContainText(/Blocked/i, { timeout: 30_000 });
+  await expect(sp.locator('.sp-audit')).toContainText(/page changed|stale|reference-integrity/i);
+  await expect(page.locator('#fn')).toHaveValue('');
+});
+
 // --- Page perception (scan) + counts-only /scan verdict ------------------------------------
 
 test('page perception scans the fixture, decodes the capture, and gets a server verdict', async ({ demo }) => {

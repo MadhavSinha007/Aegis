@@ -74,6 +74,33 @@ export async function analyzeFieldValue(
 
 /** POST /analyze/scene. `screenshotDataUrl` must be a `data:image/png;base64,` URL (the
  *  captureVisibleTab output). `texts` are DOM text runs. Returns null on any problem. */
+/** Scan one free-text string (a chat instruction) for PII / secret shapes via the device-local
+ *  analyzer. Returns:
+ *    'clean'        -- nothing sensitive; safe to forward as task context
+ *    'has-sensitive'-- a redactable entity or secret shape was found; DO NOT forward it
+ *    'unavailable'  -- analyzer down / unreachable; caller should be conservative (drop it)
+ *  Never sends the text anywhere but loopback :ANALYZER_PORT. */
+export async function scanInstructionText(text: string, signal?: AbortSignal): Promise<'clean' | 'has-sensitive' | 'unavailable'> {
+  const t = String(text).trim().slice(0, 400);
+  if (!t) return 'clean';
+  try {
+    const res = await fetch(`${ANALYZER_ORIGIN}/analyze/scene`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ protocol: 1, minScore: 0.4, texts: [t] }),
+      signal, redirect: 'error', credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
+    });
+    if (!res.ok) return 'unavailable';
+    const json = await res.json();
+    if (json?.protocol !== 1 || !Array.isArray(json.textFindings)) return 'unavailable';
+    const f = json.textFindings[0];
+    const hit = !!f && ((Array.isArray(f.pii) && f.pii.length > 0) || (Array.isArray(f.secrets) && f.secrets.length > 0));
+    return hit ? 'has-sensitive' : 'clean';
+  } catch {
+    return 'unavailable';
+  }
+}
+
 export async function analyzeScene(
   screenshotDataUrl: string | undefined,
   texts: string[],

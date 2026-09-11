@@ -47,7 +47,7 @@ await verified('models/text-recognizer.onnx', '48fc40f24f6d2a207a2b1091d3437eb3c
 await verified('models/text-recognizer-dictionary.txt', '28b2362ad4ab2dc38769aa72feb535e3a9ddb3fd2a7585a05920e6393b1dc7f7');
 await mkdir(`${outDir}/vendor`, { recursive: true });
 await mkdir(`${outDir}/models`, { recursive: true });
-for (const file of ['popup.html', 'popup.css']) await copyFile(`extension/${file}`, `${outDir}/${file}`);
+for (const file of ['popup.html', 'popup.css', 'sidepanel.html', 'sidepanel.css']) await copyFile(`extension/${file}`, `${outDir}/${file}`);
 const manifestTemplate = await readFile('extension/manifest.json', 'utf8');
 await writeFile(`${outDir}/manifest.json`, manifestTemplate.replaceAll('__PRIVACY_AGENT_PORT__', String(port)).replaceAll('__ANALYZER_PORT__', String(analyzerPort)));
 for (const file of ['text-detector.onnx', 'text-recognizer.onnx', 'text-recognizer-dictionary.txt', 'LICENSE.apache-2.0', 'README.md']) {
@@ -74,6 +74,9 @@ const configs = [
       builder.onResolve({ filter: /^onnxruntime-web\/wasm$/ }, () => ({ path: './vendor/ort.wasm.min.mjs', external: true }));
     },
   }] },
+  // Chat side panel (chrome.sidePanel). Talks to the background over the authenticated port;
+  // never calls the network itself.
+  { ...common, entryPoints: ['extension/sidepanel.ts'], outfile: `${outDir}/sidepanel.js`, format: 'esm' },
 ];
 for (const config of configs) {
   if (process.argv.includes('--watch')) { const ctx = await context(config); await ctx.watch(); }

@@ -168,3 +168,69 @@ def test_route_ignores_a_redacted_screenshot_field_without_choking():
     body["redacted_screenshot"] = "data:image/png;base64,AAAA"
     r = c.post("/plan-context", json=body)
     assert r.status_code == 200
+
+
+def test_route_accepts_a_benign_instruction(monkeypatch):
+    # deterministic mode ignores the instruction, but it must not be rejected.
+    from server.main import app
+    c = TestClient(app)
+    body = _ctx().model_dump()
+    body["instruction"] = "fill my shipping address"
+    r = c.post("/plan-context", json=body)
+    assert r.status_code == 200
+    assert {a["ref"] for a in r.json()["actions"]} == {REF1, REF2}
+
+
+@pytest.mark.anyio
+async def test_instruction_with_a_value_is_dropped_before_the_model_sees_it(monkeypatch):
+    # If the user types a real value into chat, the /plan-context PII gate strips the whole
+    # instruction -- it never becomes a text path to the model.
+    from server import main as main_mod
+
+    seen: dict = {}
+
+    async def _spy(ctx, *, planner_mode, base_url, instruction=None, redacted_image_data_url=None):
+        seen["instruction"] = instruction
+        from server.context_planner import deterministic_plan_from_context
+        return deterministic_plan_from_context(ctx)
+
+    monkeypatch.setattr(main_mod, "route_planner", _spy)
+    monkeypatch.setattr(main_mod, "PLANNER_MODE", "vlm")
+    from fastapi.testclient import TestClient
+    c = TestClient(main_mod.app)
+
+    for bad in [
+        "my aadhaar is 2341 5678 9012",
+        "use email jane.doe@example.com",
+        "card 4111 1111 1111 1111",
+        "call me on +91 98765 43210",
+    ]:
+        body = _ctx().model_dump()
+        body["instruction"] = bad
+        r = c.post("/plan-context", json=body)
+        assert r.status_code == 200
+        assert seen["instruction"] is None, f"{bad!r} leaked to the model"
+
+    # a clean directive DOES pass through
+    body = _ctx().model_dump()
+    body["instruction"] = "fill only the email field"
+    c.post("/plan-context", json=body)
+    assert seen["instruction"] == "fill only the email field"
+
+
+@pytest.mark.anyio
+async def test_route_planner_is_the_single_seam(monkeypatch):
+    # Every /plan-context request goes through route_planner -- the planner-agnostic seam.
+    from server import main as main_mod
+    called = {"n": 0}
+
+    async def _spy(ctx, **_k):
+        called["n"] += 1
+        from server.context_planner import deterministic_plan_from_context
+        return deterministic_plan_from_context(ctx)
+
+    monkeypatch.setattr(main_mod, "route_planner", _spy)
+    from fastapi.testclient import TestClient
+    c = TestClient(main_mod.app)
+    c.post("/plan-context", json=_ctx().model_dump())
+    assert called["n"] == 1

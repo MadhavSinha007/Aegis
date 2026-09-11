@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Aegis — Chat</title>
+  <link rel="stylesheet" href="sidepanel.css">
+  <script type="module" src="sidepanel.js" defer></script>
+</head>
+<body>
+  <header class="sp-bar">
+    <div>
+      <strong>Aegis Chat</strong>
+      <span id="sp-mode" class="sp-pill" data-mode="general">general chat · no page access</span>
+    </div>
+    <button id="sp-new" type="button" title="New conversation">New</button>
+  </header>
+
+  <div id="sp-thread" class="sp-thread" role="log" aria-live="polite" aria-label="Conversation"></div>
+
+  <form id="sp-form" class="sp-composer" autocomplete="off">
+    <details class="sp-details">
+      <summary>Your details (stored on this device only)</summary>
+      <div class="sp-details-grid" id="sp-details-grid">
+        <label>First name<input data-ref="GIVEN_NAME_1" maxlength="200"></label>
+        <label>Last name<input data-ref="FAMILY_NAME_1" maxlength="200"></label>
+        <label>Full name<input data-ref="NAME_1" maxlength="200"></label>
+        <label>Email<input data-ref="EMAIL_1" maxlength="200"></label>
+        <label>Phone<input data-ref="TEL_1" maxlength="40"></label>
+        <label>Address line 1<input data-ref="ADDRESS_LINE1_1" maxlength="200"></label>
+        <label>Address line 2<input data-ref="ADDRESS_LINE2_1" maxlength="200"></label>
+        <label>City<input data-ref="ADDRESS_LEVEL2_1" maxlength="120"></label>
+        <label>State / region<input data-ref="ADDRESS_LEVEL1_1" maxlength="120"></label>
+        <label>Postal code<input data-ref="POSTAL_CODE_1" maxlength="20"></label>
+        <label>Country<input data-ref="COUNTRY_NAME_1" maxlength="80"></label>
+        <label>Organisation<input data-ref="ORGANIZATION_1" maxlength="200"></label>
+      </div>
+    </details>
+    <label class="sp-actrow">
+      <input type="checkbox" id="sp-act-on-page">
+      Act on the current tab
+      <span class="sp-hint" id="sp-tab-hint"></span>
+    </label>
+    <div class="sp-inputrow">
+      <textarea id="sp-input" rows="1" placeholder="Ask Qwen, or tick “Act on the current tab” and say e.g. “fill my shipping address”" maxlength="4000"></textarea>
+      <button id="sp-send" type="submit">Send</button>
+    </div>
+    <p class="sp-privacy" id="sp-privacy">
+      Plain messages go to your local Qwen with no page access. In “act on the tab” mode the
+      page is scanned locally, only a sanitized field summary (no text, no image, no values)
+      is sent, and every proposed fill passes the on-device validator first.
+    </p>
+  </form>
+</body>
+</html>

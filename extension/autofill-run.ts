@@ -8,6 +8,7 @@ import { readCapped } from './planner-io';
 import { ORIGIN } from './config';
 import { showPageScanEffect } from './page-scan-effect';
 import { assertActionPlan, ContractViolation, type ActionPlan, type SanitizedContext } from './contract';
+import { scanInstructionText } from './analyzer-io';
 
 const PLAN_BODY_LIMIT = 16_384;
 const RESTRICTED = /^(chrome|edge|about|moz-extension|chrome-extension|devtools|view-source):/i;
@@ -17,6 +18,13 @@ type Reason = 'success' | 'no-fields' | 'nothing-to-fill' | 'wrong-tab' | 'permi
 class RunError extends Error { constructor(public reason: Reason) { super(reason); } }
 function fail(r: Reason): never { throw new RunError(r); }
 
+/** Which tab a run is bound to, and HOW that tab came to be the target. Phase 1 only ever
+ *  sets kind:'user-active' (the tab the user had focused when they sent the instruction).
+ *  kind:'agent-opened' is reserved for Phase 2 (model-initiated navigation) -- carrying the
+ *  field now means the scope-binding / reference-integrity checks never need re-touching to
+ *  tell the two apart later. */
+export type TabScope = { kind: 'user-active' | 'agent-opened'; openedByInstructionId?: string };
+
 type Run = {
   port: chrome.runtime.Port; abort: AbortController; timer: ReturnType<typeof setTimeout>;
   stage: 'observe' | 'vision' | 'plan';
@@ -25,6 +33,10 @@ type Run = {
   vault: AutofillVault; availableKinds: FieldKind[];
   sentControls: AutofillControl[];
   pageKind: 'checkout' | 'signup' | 'form' | 'unknown';
+  /** Chat directive from the side panel, PII-scanned server-side before it reaches the model.
+   *  undefined for the popup Autofill tab (no instruction). */
+  instruction?: string;
+  tabScope: TabScope;
 };
 let active: Run | undefined;
 
@@ -52,20 +64,33 @@ async function afSend<T>(run: Run, message: unknown): Promise<T> {
 }
 
 export async function startAutofill(port: chrome.runtime.Port, windowId: number | undefined,
-                                    entries: Array<[ValueRef, string]>) {
+                                    entries: Array<[ValueRef, string]>,
+                                    opts: { instruction?: string; tabScope?: TabScope; targetTabId?: number } = {}) {
   if (active) finishAutofill(active, 'cancelled');
   const vault = new AutofillVault(entries);
   const run: Run = {
     port, abort: new AbortController(), stage: 'observe',
     observationId: crypto.randomUUID(), taskId: crypto.randomUUID(),
     vault, availableKinds: [], sentControls: [], pageKind: 'unknown',
+    instruction: opts.instruction,
+    tabScope: opts.tabScope ?? { kind: 'user-active' },
     timer: setTimeout(() => finishAutofill(run, 'timeout'), 30_000),
   };
   active = run;
   run.availableKinds = vault.availableKinds(r => REF_FOR_KIND_INVERSE(r as ValueRef)) as FieldKind[];
   try {
     if (!run.availableKinds.length) fail('nothing-to-fill');
-    const tab = await activeWebTab(windowId);
+    // Side panel: the caller captured the ACTIVE TAB at send-time and passes its id -- the
+    // side panel's own page is a chrome-extension:// tab, so re-querying the active tab here
+    // would target the panel, not the page. Popup Autofill tab: no targetTabId, falls back
+    // to the active web tab in the window.
+    let tab: chrome.tabs.Tab | undefined;
+    if (opts.targetTabId !== undefined) {
+      tab = await chrome.tabs.get(opts.targetTabId).catch(() => undefined);
+      if (!tab?.id || !tab.url || RESTRICTED.test(tab.url)) fail('wrong-tab');
+    } else {
+      tab = await activeWebTab(windowId);
+    }
     live(run);
     const tabId = tab?.id;
     const tabUrl = tab?.url;
@@ -91,9 +116,14 @@ export async function startAutofill(port: chrome.runtime.Port, windowId: number 
     run.pageKind = (['checkout', 'signup', 'form', 'unknown'] as const).includes(observed.pageKind as never)
       ? observed.pageKind as 'checkout' | 'signup' | 'form' | 'unknown' : 'unknown';
 
+    // Best-effort: a screenshot is useful for the popup's local OCR vision gate, but the
+    // /plan-context path (vlm mode) sends NO image at all (Schema A is structure-only), and
+    // its own vision gate falls back to a text-only analyzer probe. A capture failure must
+    // not block the run -- only the deterministic /autofill path actually needs the frame,
+    // and it degrades to skipping the local OCR pass, not failing closed.
     const screenshot = await chrome.tabs
       .captureVisibleTab(tab!.windowId, { format: 'png' })
-      .catch(() => fail('capture-failed'));
+      .catch(() => null);
     live(run);
     run.stage = 'vision';
     post(run, {
@@ -133,10 +163,24 @@ async function planViaContext(run: Run): Promise<Array<{ target: string; valueRe
     type: 'AF_SCHEMA_A', observationId: run.observationId, availableKinds: run.availableKinds,
   });
   if (!built?.ok || !built.context) fail('observation-failed');
-  post(run, { type: 'AUTOFILL_SCHEMA_A', context: built.context, reasoning: built.reasoning });
 
+  // The chat instruction is scanned for PII / secret shapes by the SAME device-local analyzer
+  // the pipeline uses, BEFORE it leaves the device. If it carries a value the user typed
+  // ("my Aadhaar is ...") -- or the analyzer is unavailable -- it is dropped, and the plan
+  // proceeds on the sanitized Schema A context alone. It never becomes a text path to Qwen.
+  let instruction: string | undefined;
+  if (run.instruction) {
+    const verdict = await scanInstructionText(run.instruction, run.abort.signal).catch(() => 'unavailable' as const);
+    live(run);
+    instruction = verdict === 'clean' ? run.instruction : undefined;
+    post(run, { type: 'AUTOFILL_INSTRUCTION_SCAN', verdict });
+  }
+  post(run, { type: 'AUTOFILL_SCHEMA_A', context: built.context, reasoning: built.reasoning, instruction });
+
+  const body: Record<string, unknown> = { ...built.context };
+  if (instruction) body.instruction = instruction;
   const response = await fetch(`${ORIGIN}/plan-context`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(built.context),
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     signal: run.abort.signal, redirect: 'error', credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
   });
   live(run);
@@ -153,6 +197,9 @@ async function planViaContext(run: Run): Promise<Array<{ target: string; valueRe
     if (e instanceof ContractViolation || e instanceof SyntaxError) fail('planner-rejected');
     throw e;
   }
+  // Surface the model's raw proposal for the side panel's transparency card (opaque refs +
+  // handles only -- assertActionPlan already guaranteed no literal value is present).
+  post(run, { type: 'AUTOFILL_PLAN_B', actions: plan.actions });
 
   const issued = new Set(run.sentControls.map(c => c.target));
   const contextRefs = new Set(built.context.fields.map(f => f.ref));
@@ -196,8 +243,9 @@ async function planViaContext(run: Run): Promise<Array<{ target: string; valueRe
   return out;
 }
 
-export async function autofillVision(run: Run | undefined, msg: { taskId: string; ok: boolean; textPixels: number }) {
+export async function autofillVision(run: Run | undefined, msg: { taskId: string; ok: boolean; textPixels?: number }) {
   if (!run || active !== run || run.stage !== 'vision' || msg.taskId !== run.taskId) return;
+  const textPixels = Number.isFinite(msg.textPixels) ? (msg.textPixels as number) : 0;
   try {
     if (!msg.ok) fail('vision-failed');
     run.stage = 'plan';
@@ -226,7 +274,7 @@ export async function autofillVision(run: Run | undefined, msg: { taskId: string
       // Deterministic protocol-3 path (unchanged).
       const payload = buildAutofillPayload({
         taskId: run.taskId, observationId: run.observationId, pageKind: run.pageKind,
-        controls: run.sentControls, availableKinds: run.availableKinds, textPixels: msg.textPixels,
+        controls: run.sentControls, availableKinds: run.availableKinds, textPixels,
       });
       post(run, { type: 'AUTOFILL_PAYLOAD', payload });
 

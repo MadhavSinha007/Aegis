@@ -1,4 +1,5 @@
 import os
+import re
 from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import uuid4
@@ -14,9 +15,7 @@ from server.models import (
 from server.vlm_planner import VlmPlanRejected, plan_action
 from server.chat import create_chat_router
 from server.contract import ContractViolation, assert_sanitized_context
-from server.context_planner import (
-    ContextPlanRejected, deterministic_plan_from_context, plan_from_context,
-)
+from server.context_planner import ContextPlanRejected, route_planner
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -98,11 +97,15 @@ async def plan(request: PlannerRequest):
 
 @app.post('/plan-context')
 async def plan_context(request: Request):
-    """Schema A -> planner -> Schema B. The body is a contract SanitizedContext plus an
-    OPTIONAL already-redacted screenshot data URL under `redacted_screenshot`. Returns a
-    Schema B ActionPlan the extension then runs through its six on-device validator checks
-    against the live DOM. Fails closed (non-2xx) on any malformed context or model output;
-    never coerces, never returns a partial plan. No request-body logging."""
+    """Schema A -> planner -> Schema B. The body is a contract SanitizedContext plus OPTIONAL
+    `redacted_screenshot` (an already-redacted data URL) and `instruction` (the chat user's
+    short directive, e.g. "fill my shipping address"). Returns a Schema B ActionPlan the
+    extension then runs through its six on-device validator checks against the live DOM.
+
+    The instruction is scanned for PII HERE before it reaches the model -- if the user typed
+    a value into chat ("my Aadhaar is ..."), that string is dropped from what's forwarded, it
+    never becomes a new text path to the model. Fails closed (non-2xx) on any malformed
+    context or model output; never coerces, never returns a partial plan. No body logging."""
     try:
         body = await request.json()
     except ValueError:
@@ -111,22 +114,38 @@ async def plan_context(request: Request):
         return JSONResponse(status_code=422, content={'error': 'invalid planner request'})
 
     image = body.pop('redacted_screenshot', None)
+    raw_instruction = body.pop('instruction', None)
     try:
         ctx = assert_sanitized_context(body)
     except ContractViolation:
         return JSONResponse(status_code=422, content={'error': 'context is not a valid SanitizedContext'})
 
-    if PLANNER_MODE == 'vlm':
-        try:
-            plan = await plan_from_context(
-                ctx, base_url=VLM_BASE_URL,
-                redacted_image_data_url=image if isinstance(image, str) else None,
-            )
-        except ContextPlanRejected:
-            # No body detail -- it could echo model text. Extension fails closed.
-            return JSONResponse(status_code=502, content={'error': 'planner unavailable'})
-    else:
-        plan = deterministic_plan_from_context(ctx)
+    # The chat surface (extension side panel) already scanned this instruction with the
+    # device-local analyzer before sending it -- see extension/analyzer-io.scanInstructionText.
+    # This is a lightweight, dependency-free BACKSTOP for any other caller of /plan-context
+    # (a future MCP agent): if the instruction still looks like it carries a value, drop it.
+    instruction: str | None = None
+    if isinstance(raw_instruction, str) and raw_instruction.strip():
+        s = raw_instruction.strip()[:400]
+        looks_like_value = re.search(
+            r"\b[\w.+-]+@[\w-]+\.\w{2,}\b"          # email
+            r"|\+?\d[\d\s().-]{7,}\d"                # phone / long digit run
+            r"|\b\d{4}\s?\d{4}\s?\d{4}\b"            # aadhaar-ish
+            r"|\b[A-Z]{5}\d{4}[A-Z]\b"              # PAN
+            r"|\b(?:\d[ -]?){13,19}\b",              # card
+            s,
+        )
+        instruction = None if looks_like_value else s
+
+    try:
+        plan = await route_planner(
+            ctx, planner_mode=PLANNER_MODE, base_url=VLM_BASE_URL,
+            instruction=instruction,
+            redacted_image_data_url=image if isinstance(image, str) else None,
+        )
+    except ContextPlanRejected:
+        # No body detail -- it could echo model text. Extension fails closed.
+        return JSONResponse(status_code=502, content={'error': 'planner unavailable'})
 
     return plan.model_dump()
 
