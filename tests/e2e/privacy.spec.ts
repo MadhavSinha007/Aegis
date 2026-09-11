@@ -949,10 +949,31 @@ test('plan-context loop: Schema A built from a real scan, Schema B validated, ap
   expect(wire).not.toContain('Ada');
   expect(wire).not.toContain('ada@analytical.example');
   expect(wire).not.toContain('SW1A 1AA');
+  // The body actually carried NO image field, and the audit panel says so EXPLICITLY.
+  const pcBody = JSON.parse(requests.filter(r => JSON.parse(r).url.endsWith('/plan-context'))[0]).body as string;
+  expect(pcBody).not.toContain('redacted_screenshot');
+  expect(pcBody).not.toContain('data:image');
+  await popup.locator('#tab-autofill details', { hasText: 'What leaves this device?' }).locator('summary').click();
+  await expect(popup.locator('#af-payload')).toContainText('NO screenshot / image');
+  await expect(popup.locator('#af-payload')).toContainText('contract Schema A');
 });
 
 test('plan-context loop: the local validator REFUSES a plan whose action targets the wrong field kind', async ({ demo }) => {
   const { context, page, popup } = demo;
+
+  // OFFLINE: every non-loopback request is aborted and recorded. The whole refuse-case flow
+  // -- scan, Schema A, /plan-context, Schema B parse, on-device validator -- must run and
+  // still refuse both swapped actions with the network fully disabled.
+  const blockedExternal: string[] = [];
+  await context.route('**/*', route => {
+    const u = new URL(route.request().url());
+    const loopback = u.hostname === 'localhost' || u.hostname === '127.0.0.1' || u.hostname === '::1'
+      || u.hostname.startsWith('127.') || u.protocol === 'chrome-extension:' || u.protocol === 'data:'
+      || u.hostname === 'shop.example.test'; // the fixture site, served by context.route
+    if (loopback) return route.fallback();
+    blockedExternal.push(`${route.request().method()} ${u.href}`);
+    return route.abort('blockedbyclient');
+  });
 
   await context.route('**/health', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ status: 'ok', plannerMode: 'vlm' }) }));
   await context.route('**/plan-context', async route => {
@@ -993,6 +1014,8 @@ test('plan-context loop: the local validator REFUSES a plan whose action targets
   await expect(page.locator('#n')).toHaveValue('');
   await expect(popup.locator('#af-metrics')).toContainText('Filled 0 of 2');
   await expect(popup.locator('#af-refusals-list')).toContainText(/not compatible with field kind/i);
+  // ...and it all ran with zero external requests attempted.
+  expect(blockedExternal).toEqual([]);
 });
 
 test('autofill scan reports when the page has no matching fields', async ({ demo }) => {

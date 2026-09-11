@@ -622,6 +622,24 @@ onBackgroundMessage(message => {
   } else if (message.type === 'AUTOFILL_PAYLOAD') {
     afPayload.textContent = JSON.stringify(message.payload, null, 2);
     afStatus.textContent = 'Planner receives field references only…';
+  } else if (message.type === 'AUTOFILL_SCHEMA_A') {
+    // The Schema A -> Qwen -> Schema B loop. Show the LITERAL sanitized context sent to the
+    // planner, with an explicit header stating what is and is NOT in it -- so a viewer sees
+    // "no image / no screenshot" as a stated fact, not an absence they have to notice.
+    const ctx = message.context as SanitizedContext;
+    const reasoning = (message.reasoning ?? []) as Array<{ ref: string; kind: string; sensitivity: string; necessity?: string; disclosure?: string; why?: string }>;
+    const removed = reasoning.filter(r => r.disclosure === 'remove');
+    const header =
+      '// SENT TO THE LOCAL PLANNER (Qwen, 127.0.0.1) — contract Schema A:\n' +
+      `//   ${ctx.fields.length} field descriptor(s), enum-only + opaque refs\n` +
+      '//   NO screenshot / image  ·  NO page text  ·  NO field values  ·  NO URL / labels\n' +
+      `//   (this contact-form flow sends structure only; the face/OCR scene flow sends a REDACTED image)\n`;
+    const removedBlock = removed.length
+      ? '\n\n// REMOVED — NOT sent (sensitive + not needed for this task):\n' +
+        removed.map(r => `//   ${r.ref.slice(0, 8)}  ${r.kind}  sensitivity=${(r.sensitivity || '').toUpperCase()}  -> REMOVE`).join('\n')
+      : '\n\n// REMOVED — NOT sent: none';
+    afPayload.textContent = header + '\n' + JSON.stringify(ctx, null, 2) + removedBlock;
+    afStatus.textContent = 'Local planner reasoning over the sanitized context…';
   } else if (message.type === 'AUTOFILL_REFUSALS') {
     renderRefusals(message.refusals as Array<{ check: string; ref: string; reason: string; needsConfirmation?: boolean }>);
   } else if (message.type === 'AUTOFILL_RESULT') {

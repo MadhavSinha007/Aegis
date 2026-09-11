@@ -2,7 +2,7 @@
 // from background.ts's single shipping-address state machine; rides the same authenticated
 // popup port. The only network call is the one POST to /autofill with buildAutofillPayload's
 // ids/enums/opaque-refs body -- no page text, no screenshot, no value.
-import { buildAutofillPayload, parseAutofillPlan, REF_FOR_KIND, FIELD_KINDS, type AutofillControl, type FieldKind, type ValueRef } from './autofill-protocol';
+import { buildAutofillPayload, parseAutofillPlan, REF_FOR_KIND, type AutofillControl, type FieldKind, type ValueRef } from './autofill-protocol';
 import { AutofillVault } from './autofill-vault';
 import { readCapped } from './planner-io';
 import { ORIGIN } from './config';
@@ -156,15 +156,33 @@ async function planViaContext(run: Run): Promise<Array<{ target: string; valueRe
 
   const issued = new Set(run.sentControls.map(c => c.target));
   const contextRefs = new Set(built.context.fields.map(f => f.ref));
-  // Canonical: "<KIND>_1" with hyphens/underscores stripped -> the one ValueRef for that kind.
-  // A small model derives the handle name from the kind ("FULL_NAME_1" for kind full_name)
-  // and the exact token varies; map it back so a correct intent isn't dropped on a quirk.
-  const CANON_TO_REF = new Map<string, ValueRef>(
-    FIELD_KINDS.map(k => [k.replace(/[-_]/g, '').toUpperCase() + '1', REF_FOR_KIND[k]]),
-  );
+  // The model's `value_ref` is its stated INTENT (which kind's value it thinks belongs in
+  // this field) -- the on-device validator's kind-match check compares that to the field's
+  // real kind and refuses a mismatch. But the exact token the model emits varies with the
+  // vocabulary it saw ("FIRST_NAME_1", "GIVEN_NAME_1", "FIRSTNAME"). Resolve any token to a
+  // canonical FieldKind by keyword, then to the one ValueRef for that kind, so a correct
+  // intent is never dropped on a spelling quirk while a genuine wrong-kind intent still maps
+  // to the wrong handle and gets refused downstream.
+  const kindFromToken = (vr: string): FieldKind | null => {
+    const t = vr.replace(/[-_\s]|(_?1$)|1$/g, '').toUpperCase();
+    if (/GIVEN|FIRSTNAME|FORENAME/.test(t)) return 'given-name';
+    if (/FAMILY|LASTNAME|SURNAME/.test(t)) return 'family-name';
+    if (/FULLNAME|^NAME$/.test(t)) return 'name';
+    if (t === 'EMAIL' || t === 'EMAILADDRESS') return 'email';
+    if (/TEL|PHONE|MOBILE/.test(t)) return 'tel';
+    if (/STREET|ADDRESSLINE1|^ADDRESS1?$/.test(t)) return 'address-line1';
+    if (/ADDRESSLINE2|APARTMENT|SUITE|UNIT/.test(t)) return 'address-line2';
+    if (/CITY|TOWN|ADDRESSLEVEL2/.test(t)) return 'address-level2';
+    if (/STATE|REGION|PROVINCE|ADDRESSLEVEL1/.test(t)) return 'address-level1';
+    if (/POSTAL|POSTCODE|^ZIP|PIN(CODE)?$/.test(t)) return 'postal-code';
+    if (/COUNTRY/.test(t)) return 'country-name';
+    if (/ORG|COMPANY|EMPLOYER/.test(t)) return 'organization';
+    return null;
+  };
   const normRef = (vr: string): string => {
     if ((Object.values(REF_FOR_KIND) as string[]).includes(vr)) return vr;
-    return CANON_TO_REF.get(vr.replace(/[-_]/g, '').toUpperCase()) ?? vr;
+    const k = kindFromToken(vr);
+    return k ? REF_FOR_KIND[k] : vr;
   };
   const out: Array<{ target: string; valueRef: string }> = [];
   for (const a of plan.actions) {
