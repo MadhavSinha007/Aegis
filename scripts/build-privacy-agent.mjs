@@ -1,7 +1,7 @@
 import './generate-contract.mjs';
 import { build, context } from 'esbuild';
 import { mkdir, copyFile, readFile, writeFile } from 'node:fs/promises';
-import { createHash } from 'node:crypto';
+import { createHash, createPrivateKey, createPublicKey } from 'node:crypto'; // createHash still used below for model integrity
 
 // BUILD_OUT_DIR lets a build run into an isolated output directory instead of the shared
 // dist/ -- e.g. while a demo server has dist/ loaded live and shouldn't be overwritten mid-use.
@@ -48,8 +48,42 @@ await verified('models/text-recognizer-dictionary.txt', '28b2362ad4ab2dc38769aa7
 await mkdir(`${outDir}/vendor`, { recursive: true });
 await mkdir(`${outDir}/models`, { recursive: true });
 for (const file of ['popup.html', 'popup.css', 'sidepanel.html', 'sidepanel.css']) await copyFile(`extension/${file}`, `${outDir}/${file}`);
+
+// Pinned unpacked-extension key: makes the extension ID a fixed, known constant across every
+// load (rather than assigned fresh per unpacked install), so the standalone chat page (a
+// plain webpage, no chrome.* APIs) can call chrome.runtime.connect(EXTENSION_ID, ...) via
+// externally_connectable with no manual "paste the ID" step. Dev-only key, never committed
+// (.dev-keys/, gitignored) -- generate with `node scripts/gen-dev-key.mjs`. The backend
+// (server/chat.py GET /api/extension-id) reads the SAME key file and derives the SAME id, so
+// this build step and the running server never disagree about which extension "Connect"
+// should reach.
+const DEV_KEY_PATH = '.dev-keys/extension-dev-key.pem';
+let manifestKeyLine = '';
+let extensionId = '';
+try {
+  const pem = await readFile(DEV_KEY_PATH, 'utf8');
+  const pub = createPublicKey(createPrivateKey(pem)).export({ type: 'spki', format: 'der' });
+  manifestKeyLine = pub.toString('base64');
+  const hash = createHash('sha256').update(pub).digest();
+  extensionId = [...hash.subarray(0, 16)].map(b => String.fromCharCode(97 + (b >> 4)) + String.fromCharCode(97 + (b & 0xf))).join('');
+} catch {
+  console.warn(`\n  ⚠  ${DEV_KEY_PATH} not found — building WITHOUT a pinned extension key.\n` +
+    '     The extension ID will be assigned fresh by Chrome on load, and the standalone\n' +
+    '     chat window\'s "Connect to extension" will report "extension not found" until the\n' +
+    '     key is generated (node scripts/gen-dev-key.mjs) and both sides are rebuilt/restarted.\n');
+}
+// The backend (server/chat.py GET /api/extension-id) serves this to the standalone page --
+// write it next to the key so both stay in sync without duplicating the derivation in Python.
+await writeFile('.dev-keys/extension-id.txt', extensionId);
+
 const manifestTemplate = await readFile('extension/manifest.json', 'utf8');
-await writeFile(`${outDir}/manifest.json`, manifestTemplate.replaceAll('__PRIVACY_AGENT_PORT__', String(port)).replaceAll('__ANALYZER_PORT__', String(analyzerPort)));
+const manifestOut = manifestTemplate
+  .replaceAll('__PRIVACY_AGENT_PORT__', String(port))
+  .replaceAll('__ANALYZER_PORT__', String(analyzerPort));
+const manifestFinal = manifestKeyLine
+  ? manifestOut.replace('__EXTENSION_PUBLIC_KEY__', manifestKeyLine)
+  : manifestOut.replace(/\s*"key": "__EXTENSION_PUBLIC_KEY__",\n/, '\n'); // no key -> Chrome assigns an ID
+await writeFile(`${outDir}/manifest.json`, manifestFinal);
 for (const file of ['text-detector.onnx', 'text-recognizer.onnx', 'text-recognizer-dictionary.txt', 'LICENSE.apache-2.0', 'README.md']) {
   await copyFile(`models/${file}`, `${outDir}/models/${file}`);
 }

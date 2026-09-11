@@ -586,6 +586,18 @@
           </div>
         </div>
 
+        <!-- Extension connect/disconnect control. Not connected (default): general chat only,
+             unchanged. Connecting: handshake in progress. Connected: page-aware, scoped to one
+             pinned browser tab -- shows that tab's host. Extension not found: the extension
+             isn't installed/reachable; never silently falls back without saying so. -->
+        <div id="connect-widget" class="connect-widget" data-state="not-connected">
+          <button id="connect-btn" type="button" class="connect-btn" title="Connect this chat to a browser tab" aria-label="Connect to extension">
+            <span id="connect-dot" class="status-dot" data-state="off"></span>
+            <span id="connect-label">Connect to extension</span>
+          </button>
+          <button id="disconnect-btn" type="button" class="disconnect-btn" hidden title="Disconnect from the browser tab" aria-label="Disconnect">Disconnect</button>
+        </div>
+
         <div class="topbar-actions">
           <button id="open-settings" type="button" class="topbar-icon-btn" title="Agent Settings & Preferences" aria-label="Agent Settings & Preferences">
             <span aria-hidden="true">⚙</span>
@@ -693,7 +705,7 @@
             </div>
           </div>
         </form>
-        <p class="privacy-note">Typed messages go to your local Qwen model without automatic redaction. Chat cannot act on browser pages.<br>Your recent messages are held in this tab and sent to local Qwen with each reply; this app does not save them.</p>
+        <p class="privacy-note" id="privacy-note">Typed messages go to your local Qwen model without automatic redaction. <span id="privacy-note-connect-state">Not connected to a browser tab — this chat cannot act on any page right now.</span><br>Your recent messages are held in this tab and sent to local Qwen with each reply; this app does not save them.</p>
       </footer>
     </main>
   </div>
@@ -742,6 +754,25 @@
             <input type="checkbox" id="set-sound-cues">
             <span class="slider"></span>
           </label>
+        </div>
+
+        <div class="setting-section-divider">
+          <strong>Your details</strong>
+          <p>Stored on this device only. Used ONLY when connected — the local planner picks which of these to propose for a page's fields; the on-device validator gates every fill against the live page before anything is written.</p>
+        </div>
+        <div class="setting-profile-grid">
+          <label>First name<input data-ref="GIVEN_NAME_1" maxlength="200"></label>
+          <label>Last name<input data-ref="FAMILY_NAME_1" maxlength="200"></label>
+          <label>Full name<input data-ref="NAME_1" maxlength="200"></label>
+          <label>Email<input data-ref="EMAIL_1" maxlength="200"></label>
+          <label>Phone<input data-ref="TEL_1" maxlength="40"></label>
+          <label>Address line 1<input data-ref="ADDRESS_LINE1_1" maxlength="200"></label>
+          <label>Address line 2<input data-ref="ADDRESS_LINE2_1" maxlength="200"></label>
+          <label>City<input data-ref="ADDRESS_LEVEL2_1" maxlength="120"></label>
+          <label>State / region<input data-ref="ADDRESS_LEVEL1_1" maxlength="120"></label>
+          <label>Postal code<input data-ref="POSTAL_CODE_1" maxlength="20"></label>
+          <label>Country<input data-ref="COUNTRY_NAME_1" maxlength="80"></label>
+          <label>Organisation<input data-ref="ORGANIZATION_1" maxlength="200"></label>
         </div>
       </div>
       <div class="modal-footer">

@@ -3,7 +3,7 @@ import { Task, type Binding } from './task';
 import { readCapped } from './planner-io';
 import { ORIGIN, FIXTURE_URL as FIXTURE, PLANNER_URL as PLANNER } from './config';
 import { runScan, toggleOverlay, ScanError } from './scan';
-import { startAutofill, autofillVision, finishAutofill, getActiveAutofill, discoverAutofillFields } from './autofill-run';
+import { startAutofill, autofillVision, finishAutofill, getActiveAutofill, discoverAutofillFields, activeWebTab } from './autofill-run';
 
 const PLANNER_BODY_LIMIT = 4096;
 // Trims a trailing slash or an accidental ?query/#hash before the exact-match check below --
@@ -216,10 +216,18 @@ try {
 
 const SIDEPANEL_PORTS = new Set(['privacy-popup', 'privacy-sidepanel']);
 const SIDEPANEL_URLS = new Set([chrome.runtime.getURL('popup.html'), chrome.runtime.getURL('sidepanel.html')]);
+// The one other allowed caller: the standalone chat page's "Connect to extension" flow,
+// reached via externally_connectable (see manifest.json). Same port name as the side panel --
+// it drives the EXACT SAME AUTOFILL_START / SIDEPANEL_CHAT messages through the ONE handler
+// below, so the two surfaces can never drift out of sync with each other.
+const STANDALONE_PORT_NAME = 'privacy-standalone';
 
-chrome.runtime.onConnect.addListener(port => {
-  if (!SIDEPANEL_PORTS.has(port.name) || port.sender?.id !== chrome.runtime.id ||
-      !port.sender?.url || !SIDEPANEL_URLS.has(port.sender.url)) { port.disconnect(); return; }
+/** The ONE message router for every internal caller (popup, side panel) AND the standalone
+ *  page's externally_connectable port. Nothing about the pipeline (startAutofill,
+ *  autofillVision, route_planner downstream, the validator) is duplicated per-caller -- this
+ *  function IS the shared entry point; only the connect-time origin check above it differs
+ *  between chrome.runtime.onConnect and chrome.runtime.onConnectExternal. */
+function handlePrivacyPort(port: chrome.runtime.Port) {
   port.onMessage.addListener(message => {
     if (message.type === 'START') {
       if (active) finish(active, STATUS.cancelled, 'cancelled');
@@ -251,17 +259,35 @@ chrome.runtime.onConnect.addListener(port => {
       void toggleOverlay(!!message.on);
     } else if (message.type === 'AUTOFILL_DISCOVER') {
       void discoverAutofillFields(port, message.windowId);
+    } else if (message.type === 'STANDALONE_HANDSHAKE') {
+      // The standalone page's "Connect" flow: resolve which tab a page-aware turn would
+      // target, WITHOUT starting a run (no scan, no vault, no network call) -- just a
+      // liveness + tab-scope check so the page can show an honest connected/not-found state
+      // before the user sends anything. Never runs for the side panel (it targets a tab it
+      // resolves itself at send-time; this message only exists for the external port).
+      void activeWebTab(undefined).then(tab => {
+        try {
+          port.postMessage({
+            type: 'STANDALONE_HANDSHAKE_RESULT',
+            ok: !!tab?.id,
+            tab: tab?.id !== undefined && tab.url ? { id: tab.id, host: new URL(tab.url).host || tab.url } : null,
+          });
+        } catch { /* port closed */ }
+      }).catch(() => {
+        try { port.postMessage({ type: 'STANDALONE_HANDSHAKE_RESULT', ok: false, tab: null }); } catch { /* closed */ }
+      });
     } else if (message.type === 'AUTOFILL_START') {
-      // `instruction` (chat directive) and `tabScope` are optional -- the popup Autofill tab
-      // sends neither; the side panel sends both. Passed straight through to the run.
+      // `instruction` / `tabScope` / `targetTabId` are optional -- the popup Autofill tab
+      // sends none of them; the side panel AND the standalone page's connect flow send all
+      // three. Passed straight through to the run, unchanged from Phase 1.
       void startAutofill(port, message.windowId, message.entries ?? [], {
         instruction: typeof message.instruction === 'string' ? message.instruction : undefined,
         tabScope: message.tabScope,
         targetTabId: typeof message.targetTabId === 'number' ? message.targetTabId : undefined,
       });
     } else if (message.type === 'SIDEPANEL_CHAT') {
-      // Plain conversation with local Qwen -- NO page access, NO scan. Kept so the side
-      // panel's general-chat mode matches the standalone chat window's behaviour.
+      // Plain conversation with local Qwen -- NO page access, NO scan. Shared by the side
+      // panel's general-chat mode and (when NOT connected) the standalone page.
       void plainChat(port, message.chatId, message.messages);
     } else if (message.type === 'AUTOFILL_VISION') {
       void autofillVision(getActiveAutofill(), message);
@@ -274,7 +300,24 @@ chrome.runtime.onConnect.addListener(port => {
     const af = getActiveAutofill();
     if (af?.port === port) finishAutofill(af, 'cancelled');
   });
+}
+
+chrome.runtime.onConnect.addListener(port => {
+  if (!SIDEPANEL_PORTS.has(port.name) || port.sender?.id !== chrome.runtime.id ||
+      !port.sender?.url || !SIDEPANEL_URLS.has(port.sender.url)) { port.disconnect(); return; }
+  handlePrivacyPort(port);
 });
+
+// externally_connectable: only a page whose origin matches manifest.json's
+// externally_connectable.matches (http://localhost/*) can reach this at all -- Chrome enforces
+// that before the port is ever handed to this listener. The extra name check keeps it to the
+// one channel the standalone page's connect flow actually uses.
+try {
+  chrome.runtime.onConnectExternal?.addListener(port => {
+    if (port.name !== STANDALONE_PORT_NAME) { port.disconnect(); return; }
+    handlePrivacyPort(port);
+  });
+} catch { /* no onConnectExternal (older Chrome) -- standalone Connect will report unavailable */ }
 /** General chat with local Qwen -- NO page context. Forwards the conversation to the backend
  *  /api/chat (same endpoint the standalone chat window uses) and streams a single reply back
  *  on the port. Nothing here scans a tab or touches the pipeline. */

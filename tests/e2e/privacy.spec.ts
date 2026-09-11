@@ -1096,6 +1096,20 @@ test('autofill discovers fields in a Bootstrap-style div grid (label in a siblin
 
 // --- Chat side panel: general chat + "act on the current tab" via the SAME pipeline -------
 
+/** Opens the STANDALONE chat window (the plain http://localhost page, not an extension
+ *  surface) in the same browser context as the loaded extension, so its "Connect to
+ *  extension" flow (externally_connectable, GET /api/extension-id) can actually find it. */
+async function openStandaloneChat(demo: Demo, baseURL: string | undefined): Promise<Page> {
+  const p = await demo.context.newPage();
+  p.on('pageerror', e => console.error('[standalone pageerror]', e.message));
+  await p.goto(`${baseURL}/`);
+  await p.waitForLoadState('domcontentloaded');
+  // Skip the onboarding overlay (first-load animation) -- go straight to chat.
+  await p.locator('#onboarding-skip').click({ timeout: 5000 }).catch(() => {});
+  await p.locator('#connect-widget').waitFor({ state: 'visible', timeout: 5000 }).catch(() => {});
+  return p;
+}
+
 async function openSidePanel(demo: Demo): Promise<Page> {
   const worker = demo.context.serviceWorkers()[0];
   const id = new URL(worker.url()).host;
@@ -1324,6 +1338,211 @@ test('reference-integrity refuses a plan when the scanned tab\'s DOM changes bef
   // firing one step earlier here. Either way: nothing is filled.
   await expect(sp.locator('.sp-audit')).toContainText(/Blocked/i, { timeout: 30_000 });
   await expect(sp.locator('.sp-audit')).toContainText(/page changed|stale|reference-integrity/i);
+  await expect(page.locator('#fn')).toHaveValue('');
+});
+
+// --- Standalone chat window: "Connect to extension" reuses the SAME pipeline as the side
+// panel (externally_connectable -> the shared handlePrivacyPort router in background.ts).
+// No pipeline logic here; these tests confirm the bridge wiring and the connect/disconnect
+// UI state, then re-run the exact race scenarios already proven for the side panel against
+// this new entry point.
+
+test('standalone: not connected by default -- general chat only, honest state, no page access', async ({ demo, baseURL }) => {
+  let chatBody: { messages?: Array<{ role: string; content: string }>; connectedTab?: string | null } | undefined;
+  await demo.context.route('**/api/chat', async route => {
+    chatBody = JSON.parse(route.request().postData() || '{}');
+    await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ reply: 'Hello, no page access here.', provider: 'qwen-local' }) });
+  });
+  const p = await openStandaloneChat(demo, baseURL);
+  await expect(p.locator('#connect-widget')).toHaveAttribute('data-state', 'not-connected');
+  await expect(p.locator('#privacy-note-connect-state')).toContainText('Not connected');
+  await expect(p.locator('#privacy-note-connect-state')).toContainText('cannot act on any page right now');
+
+  await p.locator('#prompt').fill('hi there');
+  await p.locator('#send').click();
+  await expect(p.locator('.message.assistant').last()).toContainText('Hello, no page access here.', { timeout: 15_000 });
+  expect(chatBody?.connectedTab ?? null).toBeNull();
+  expect(demo.requests.filter(r => JSON.parse(r).url.endsWith('/plan-context'))).toHaveLength(0);
+});
+
+test('standalone: Connect handshakes via externally_connectable, shows the connected tab, then Disconnect returns to general chat', async ({ demo, baseURL }) => {
+  const { context, page } = demo;
+  await context.route('https://shop.example.test/**', route => route.fulfill({
+    contentType: 'text/html', body: '<!doctype html><html><body><h1>Checkout</h1></body></html>',
+  }));
+  await page.goto('https://shop.example.test/checkout');
+  await page.bringToFront();
+
+  const p = await openStandaloneChat(demo, baseURL);
+  await page.bringToFront(); // the connected tab must be the active one when Connect fires
+  await p.locator('#connect-btn').click();
+  await expect(p.locator('#connect-widget')).toHaveAttribute('data-state', 'connected', { timeout: 10_000 });
+  await expect(p.locator('#disconnect-btn')).toContainText('shop.example.test');
+  await expect(p.locator('#privacy-note-connect-state')).toContainText('Connected to shop.example.test');
+
+  await p.locator('#disconnect-btn').click();
+  await expect(p.locator('#connect-widget')).toHaveAttribute('data-state', 'not-connected');
+  await expect(p.locator('#privacy-note-connect-state')).toContainText('Not connected');
+});
+
+test('standalone: Connect reports "extension not found" honestly when the extension id is unavailable, never silently falls back', async ({ demo, baseURL }) => {
+  await demo.context.route('**/api/extension-id', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ extensionId: null }) }));
+  const p = await openStandaloneChat(demo, baseURL);
+  await p.locator('#connect-btn').click();
+  await expect(p.locator('#connect-widget')).toHaveAttribute('data-state', 'not-found', { timeout: 10_000 });
+  await expect(p.locator('#privacy-note-connect-state')).toContainText('Extension not found');
+  await expect(p.locator('#privacy-note-connect-state')).toContainText('cannot act on any page right now');
+});
+
+test('standalone connected: same scan -> Schema A -> /plan-context -> validator -> fill pipeline as the side panel, with the shared audit card inline', async ({ demo, baseURL }) => {
+  const { context, page } = demo;
+  await context.route('**/health', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ status: 'ok', plannerMode: 'vlm' }) }));
+  await context.route('http://localhost:8271/analyze/scene', route => route.fulfill({
+    contentType: 'application/json',
+    body: JSON.stringify({ protocol: 1, ocrEngine: null, lines: [], textFindings: [], redactions: [], faces: [], faceDetection: 'ok' }),
+  }));
+  let ctxSent: { schema_version?: string; fields?: Array<{ ref: string; kind: string }>; instruction?: string } | undefined;
+  await context.route('**/plan-context', async route => {
+    ctxSent = JSON.parse(route.request().postData() || '{}');
+    const REF_FOR: Record<string, string> = { given_name: 'GIVEN_NAME_1', email: 'EMAIL_1' };
+    const actions = (ctxSent?.fields ?? []).map(f => ({
+      type: 'fill', ref: f.ref, value_ref: REF_FOR[f.kind] ?? null, rationale: 'x',
+    })).filter(a => a.value_ref);
+    await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ schema_version: '1.2.1', actions }) });
+  });
+  await context.route('https://shop.example.test/**', route => route.fulfill({
+    contentType: 'text/html', body: `<!doctype html><html><body><form onsubmit="return false">
+      <label for="fn">First name</label><input id="fn" autocomplete="given-name">
+      <label for="em">Email</label><input id="em" autocomplete="email"></form></body></html>`,
+  }));
+  await page.goto('https://shop.example.test/checkout');
+  await page.bringToFront();
+
+  const p = await openStandaloneChat(demo, baseURL);
+  await p.locator('#open-settings').click();
+  await p.locator('.setting-profile-grid input[data-ref="GIVEN_NAME_1"]').fill('Ada');
+  await p.locator('.setting-profile-grid input[data-ref="EMAIL_1"]').fill('ada@analytical.example');
+  await p.locator('#save-settings').click();
+
+  await page.bringToFront();
+  await p.locator('#connect-btn').click();
+  await expect(p.locator('#connect-widget')).toHaveAttribute('data-state', 'connected', { timeout: 10_000 });
+
+  await page.bringToFront();
+  await page.waitForTimeout(150);
+  demo.requests.length = 0;
+  await p.locator('#prompt').fill('fill my contact details');
+  await p.locator('#send').click();
+
+  await expect(page.locator('#fn')).toHaveValue('Ada', { timeout: 30_000 });
+  await expect(page.locator('#em')).toHaveValue('ada@analytical.example');
+  expect(ctxSent?.schema_version).toBe('1.2.1');
+  expect(ctxSent?.instruction).toBe('fill my contact details');
+  const body = JSON.parse(demo.requests.filter(r => JSON.parse(r).url.endsWith('/plan-context'))[0]).body as string;
+  expect(body).not.toContain('data:image');
+  expect(body).not.toContain('ada@analytical.example');
+  await expect(p.locator('.chat-audit-card')).toContainText('NO screenshot / image');
+  await expect(p.locator('.chat-audit-card')).toContainText('validator verdict');
+});
+
+test('standalone connected: switching tabs mid-flight still applies to the tab pinned at Connect time, never the newly-focused one', async ({ demo, baseURL }) => {
+  const { context, page } = demo;
+  await context.route('**/health', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ status: 'ok', plannerMode: 'vlm' }) }));
+  await context.route('http://localhost:8271/analyze/scene', route => route.fulfill({
+    contentType: 'application/json',
+    body: JSON.stringify({ protocol: 1, ocrEngine: null, lines: [], textFindings: [], redactions: [], faces: [], faceDetection: 'ok' }),
+  }));
+  await context.route('**/plan-context', async route => {
+    const ctx = JSON.parse(route.request().postData() || '{}') as { fields?: Array<{ ref: string; kind: string }> };
+    const REF_FOR: Record<string, string> = { given_name: 'GIVEN_NAME_1', email: 'EMAIL_1' };
+    const actions = (ctx.fields ?? []).map(f => ({
+      type: 'fill', ref: f.ref, value_ref: REF_FOR[f.kind] ?? null, rationale: 'x',
+    })).filter(a => a.value_ref !== null);
+    await new Promise(r => setTimeout(r, 1500));
+    await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ schema_version: '1.2.1', actions }) });
+  });
+  await context.route('https://shop.example.test/**', route => route.fulfill({
+    contentType: 'text/html', body: `<!doctype html><html><body><h1>Tab A</h1><form onsubmit="return false">
+      <label for="fn">First name</label><input id="fn" autocomplete="given-name">
+      <label for="em">Email</label><input id="em" autocomplete="email"></form></body></html>`,
+  }));
+  await context.route('https://other.example.test/**', route => route.fulfill({
+    contentType: 'text/html', body: `<!doctype html><html><body><h1>Tab B</h1><form onsubmit="return false">
+      <label for="fn">First name</label><input id="fn" autocomplete="given-name"></form></body></html>`,
+  }));
+  await page.goto('https://shop.example.test/checkout');
+  await page.bringToFront();
+  const tabB = await context.newPage();
+  await tabB.goto('https://other.example.test/x');
+
+  const p = await openStandaloneChat(demo, baseURL);
+  await p.locator('#open-settings').click();
+  await p.locator('.setting-profile-grid input[data-ref="GIVEN_NAME_1"]').fill('Ada');
+  await p.locator('.setting-profile-grid input[data-ref="EMAIL_1"]').fill('ada@x.example');
+  await p.locator('#save-settings').click();
+
+  await page.bringToFront(); // Tab A active at Connect time -> gets pinned
+  await p.locator('#connect-btn').click();
+  await expect(p.locator('#connect-widget')).toHaveAttribute('data-state', 'connected', { timeout: 10_000 });
+
+  await page.bringToFront();
+  await p.locator('#prompt').fill('fill the form');
+  await p.locator('#send').click();
+
+  await page.waitForTimeout(300);
+  await tabB.bringToFront(); // user switches away while the plan is in flight
+
+  await expect(p.locator('.chat-audit-card')).toContainText('validator verdict', { timeout: 30_000 });
+  await expect(page.locator('#fn')).toHaveValue('Ada');      // Tab A (pinned at connect) got it
+  await expect(page.locator('#em')).toHaveValue('ada@x.example');
+  await expect(tabB.locator('#fn')).toHaveValue('');         // Tab B (merely focused) never did
+});
+
+test('standalone connected: DOM-swap on the connected tab while the plan is in flight is refused, nothing filled', async ({ demo, baseURL }) => {
+  const { context, page } = demo;
+  await context.route('**/health', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ status: 'ok', plannerMode: 'vlm' }) }));
+  await context.route('http://localhost:8271/analyze/scene', route => route.fulfill({
+    contentType: 'application/json',
+    body: JSON.stringify({ protocol: 1, ocrEngine: null, lines: [], textFindings: [], redactions: [], faces: [], faceDetection: 'ok' }),
+  }));
+  await context.route('**/plan-context', async route => {
+    const ctx = JSON.parse(route.request().postData() || '{}') as { fields?: Array<{ ref: string; kind: string }> };
+    const REF_FOR: Record<string, string> = { given_name: 'GIVEN_NAME_1', email: 'EMAIL_1' };
+    const actions = (ctx.fields ?? []).map(f => ({
+      type: 'fill', ref: f.ref, value_ref: REF_FOR[f.kind] ?? null, rationale: 'x',
+    })).filter(a => a.value_ref !== null);
+    await new Promise(r => setTimeout(r, 1200));
+    await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ schema_version: '1.2.1', actions }) });
+  });
+  await context.route('https://shop.example.test/**', route => route.fulfill({
+    contentType: 'text/html', body: `<!doctype html><html><body><form onsubmit="return false">
+      <label for="fn">First name</label><input id="fn" autocomplete="given-name">
+      <label for="em">Email</label><input id="em" autocomplete="email"></form></body></html>`,
+  }));
+  await page.goto('https://shop.example.test/checkout');
+  await page.bringToFront();
+
+  const p = await openStandaloneChat(demo, baseURL);
+  await p.locator('#open-settings').click();
+  await p.locator('.setting-profile-grid input[data-ref="GIVEN_NAME_1"]').fill('Ada');
+  await p.locator('.setting-profile-grid input[data-ref="EMAIL_1"]').fill('ada@x.example');
+  await p.locator('#save-settings').click();
+
+  await page.bringToFront();
+  await p.locator('#connect-btn').click();
+  await expect(p.locator('#connect-widget')).toHaveAttribute('data-state', 'connected', { timeout: 10_000 });
+
+  await page.bringToFront();
+  await p.locator('#prompt').fill('fill the form');
+  await p.locator('#send').click();
+
+  await page.waitForTimeout(400);
+  await page.evaluate(() => {
+    const el = document.getElementById('fn');
+    el?.replaceWith(el.cloneNode(true));
+  });
+
+  await expect(p.locator('.message.assistant').last()).toContainText(/Could not act on the page|Blocked/i, { timeout: 30_000 });
   await expect(page.locator('#fn')).toHaveValue('');
 });
 

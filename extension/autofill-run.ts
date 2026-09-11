@@ -324,7 +324,7 @@ export const getActiveAutofill = () => active;
 /** Lightweight discovery only: inject the content script, read which personal-data fields the
  *  active tab's form has, and report them so the popup can show just those rows. No screenshot,
  *  no vault, no planner call, no run state. */
-async function activeWebTab(windowId: number | undefined): Promise<chrome.tabs.Tab | undefined> {
+export async function activeWebTab(windowId: number | undefined): Promise<chrome.tabs.Tab | undefined> {
   // file:// is allowed too (local fixtures) -- injection there still needs the extension's
   // "Allow access to file URLs" toggle, handled as a distinct error below.
   const usable = (t?: chrome.tabs.Tab) => !!t?.id && !!t.url && /^(https?|file):\/\//.test(t.url) && !RESTRICTED.test(t.url);

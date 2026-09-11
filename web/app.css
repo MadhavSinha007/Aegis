@@ -1763,6 +1763,50 @@ button:focus-visible, a:focus-visible, select:focus-visible, textarea:focus-visi
   gap: 8px;
 }
 
+/* Connect/disconnect widget: reuses the same status-dot states pattern the model badge uses. */
+.connect-widget {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 10px;
+}
+
+.connect-btn {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11.5px;
+  color: #c9d4e6;
+  background: #2a2f3d;
+  border: 1px solid #3a4152;
+  border-radius: 999px;
+  padding: 5px 12px;
+  cursor: pointer;
+}
+
+.connect-btn:hover { background: #333a49; }
+.connect-btn:disabled { opacity: 0.6; cursor: default; }
+
+.disconnect-btn {
+  font-size: 11px;
+  color: #d06a6a;
+  background: transparent;
+  border: 1px solid #4a2f30;
+  border-radius: 999px;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+.disconnect-btn:hover { background: #2a1e1f; }
+
+/* status-dot data-state values used by the connect widget specifically. */
+.status-dot[data-state="off"] { background: #5a6270; }
+.status-dot[data-state="connecting"] { background: #d8b25a; animation: dot-pulse 1.2s ease-in-out infinite; }
+.status-dot[data-state="connected"] { background: var(--accent-green); }
+.status-dot[data-state="not-found"] { background: #d06a6a; }
+
+.connect-widget[data-state="connected"] .connect-btn { border-color: #2f4a35; color: var(--accent-green); }
+.connect-widget[data-state="not-found"] .connect-btn { border-color: #4a2f30; color: #d06a6a; }
+
 .model-picker-btn {
   display: flex;
   align-items: center;
@@ -2274,6 +2318,66 @@ textarea::placeholder {
   line-height: 1.85;
   color: #d9ddd3;
   padding-left: 34px;
+}
+
+/* Inline audit card for a page-aware turn -- same component the side panel renders. */
+.chat-audit-card {
+  margin: 14px 0;
+  border: 1px solid #2f3730;
+  border-radius: 10px;
+  background: #20241f;
+  overflow: hidden;
+}
+.chat-audit-card > summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 10px 14px;
+  font: 600 12px var(--font-sans, inherit);
+  background: #262c24;
+  color: #c2ccb8;
+}
+.chat-audit-card > summary::-webkit-details-marker { display: none; }
+.chat-audit-card[open] > summary { border-bottom: 1px solid #2f3730; }
+.chat-audit-body { padding: 12px 14px; display: flex; flex-direction: column; gap: 12px; }
+.chat-audit-section h4 {
+  margin: 0 0 5px;
+  font: 600 10.5px var(--font-sans, inherit);
+  color: #8a94a6;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.chat-audit-section pre {
+  margin: 0;
+  font: 400 11.5px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  background: #1a1e19;
+  border: 1px solid #2f3730;
+  border-radius: 6px;
+  padding: 9px;
+  overflow-x: auto;
+  max-height: 240px;
+  color: #c9d4e6;
+}
+.chat-audit-row { font: 400 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: #c9d4e6; }
+.chat-audit-row.chat-audit-ok { color: var(--accent-green); }
+.chat-audit-row.chat-audit-refuse { color: #d06a6a; }
+.chat-audit-row.chat-audit-noimg { color: var(--accent-green); font-weight: 600; white-space: pre-wrap; margin-bottom: 6px; }
+
+.setting-section-divider {
+  margin: 18px 0 10px;
+  padding-top: 14px;
+  border-top: 1px solid #2a3028;
+}
+.setting-section-divider strong { display: block; font-size: 13px; color: #e5e9df; margin-bottom: 3px; }
+.setting-section-divider p { margin: 0; font-size: 11.5px; color: #8a94a6; line-height: 1.5; }
+.setting-profile-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.setting-profile-grid label { display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: #8a94a6; }
+.setting-profile-grid input {
+  border: 1px solid #3a4152;
+  border-radius: 6px;
+  padding: 6px 8px;
+  font-size: 12.5px;
+  background: #1a1e19;
+  color: #d9ddd3;
 }
 
 .thinking {

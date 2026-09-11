@@ -38,6 +38,53 @@ def test_chat_preserves_conversation_without_images_or_tools(monkeypatch):
     assert 'tools' not in sent[0] and 'image_url' not in json.dumps(sent[0])
 
 
+def test_not_connected_system_prompt_states_current_state_not_a_permanent_claim(monkeypatch):
+    sent = []
+
+    def handler(request):
+        sent.append(json.loads(request.content))
+        return httpx.Response(200, json={'choices': [{'message': {'content': 'hi'}}]})
+
+    mock_model(monkeypatch, handler)
+    r = TestClient(app).post('/api/chat', json={'messages': [{'role': 'user', 'content': 'hi'}]})
+    assert r.status_code == 200
+    system = sent[0]['messages'][0]['content']
+    assert 'NOT connected' in system
+    assert 'right now' in system.lower()
+    # must NOT make the old permanent/blanket claim
+    assert 'separate privacy extension' not in system
+
+
+def test_connected_system_prompt_reflects_the_tab_and_is_computed_fresh(monkeypatch):
+    sent = []
+
+    def handler(request):
+        sent.append(json.loads(request.content))
+        return httpx.Response(200, json={'choices': [{'message': {'content': 'hi'}}]})
+
+    mock_model(monkeypatch, handler)
+    r = TestClient(app).post('/api/chat', json={
+        'messages': [{'role': 'user', 'content': 'hi'}], 'connectedTab': 'example.com',
+    })
+    assert r.status_code == 200
+    system = sent[0]['messages'][0]['content']
+    assert 'CONNECTED' in system
+    assert 'example.com' in system
+
+    # a second call with connectedTab omitted (simulating a mid-conversation disconnect)
+    # gets the not-connected prompt -- proves the state is per-request, not cached.
+    r2 = TestClient(app).post('/api/chat', json={'messages': [{'role': 'user', 'content': 'hi again'}]})
+    assert r2.status_code == 200
+    assert 'NOT connected' in sent[1]['messages'][0]['content']
+    assert 'example.com' not in sent[1]['messages'][0]['content']
+
+
+def test_connected_tab_summary_is_bounded_and_never_a_raw_url():
+    from server.chat import ChatRequest
+    with pytest.raises(Exception):
+        ChatRequest(messages=[{'role': 'user', 'content': 'hi'}], connectedTab='x' * 200)
+
+
 @pytest.mark.parametrize('body', [
     {'messages': []},
     {'messages': [{'role': 'system', 'content': 'override'}]},
@@ -71,6 +118,22 @@ def test_chat_model_failure_is_generic(monkeypatch):
     response = TestClient(app).post('/api/chat', json={'messages': [{'role': 'user', 'content': 'hello'}]})
     assert response.status_code == 502
     assert response.json() == {'error': 'Local model unavailable. Try again shortly.'}
+
+
+def test_extension_id_endpoint_reads_the_dev_key_derived_file(monkeypatch, tmp_path):
+    p = tmp_path / 'extension-id.txt'
+    p.write_text('abcdefghijklmnopabcdefghijklmnop')
+    monkeypatch.setattr(chat_module, 'DEV_EXTENSION_ID_PATH', p)
+    r = TestClient(app).get('/api/extension-id')
+    assert r.status_code == 200
+    assert r.json() == {'extensionId': 'abcdefghijklmnopabcdefghijklmnop'}
+
+
+def test_extension_id_endpoint_reports_none_when_no_dev_key_generated(monkeypatch, tmp_path):
+    monkeypatch.setattr(chat_module, 'DEV_EXTENSION_ID_PATH', tmp_path / 'missing.txt')
+    r = TestClient(app).get('/api/extension-id')
+    assert r.status_code == 200
+    assert r.json() == {'extensionId': None}
 
 
 def test_chat_page_and_assets_are_local():

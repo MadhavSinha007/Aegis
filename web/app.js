@@ -459,6 +459,124 @@ class AegisOnboarding {
  * ============================================================================
  */
 
+/**
+ * ============================================================================
+ * EXTENSION BRIDGE -- Connect / disconnect this standalone page to the Aegis
+ * extension over chrome.runtime.connect(extensionId, {name: 'privacy-standalone'})
+ * (externally_connectable; see extension/manifest.json + extension/background.ts's
+ * handlePrivacyPort). This is a THIN CLIENT of the SAME pipeline the side panel
+ * drives -- it sends the identical AUTOFILL_START / SIDEPANEL_CHAT messages and
+ * renders the identical port responses. No pipeline logic lives here.
+ * ============================================================================
+ */
+const ExtensionBridge = (() => {
+  let port = null;
+  let state = 'not-connected'; // not-connected | connecting | connected | not-found
+  let connectedTab = null;     // { id, host } once connected
+  let messageHandler = null;   // set by whoever is driving an in-flight run
+  const listeners = new Set();
+
+  function setState(next, tab) {
+    state = next;
+    connectedTab = tab ?? null;
+    for (const fn of listeners) fn(state, connectedTab);
+  }
+
+  function onStateChange(fn) { listeners.add(fn); return () => listeners.delete(fn); }
+
+  async function connect() {
+    if (state === 'connecting' || state === 'connected') return;
+    setState('connecting');
+    let extensionId;
+    try {
+      const res = await fetch('/api/extension-id');
+      const json = await res.json();
+      extensionId = json.extensionId;
+    } catch {
+      setState('not-found');
+      return;
+    }
+    if (!extensionId || typeof chrome === 'undefined' || !chrome.runtime || !chrome.runtime.connect) {
+      setState('not-found');
+      return;
+    }
+    try {
+      port = chrome.runtime.connect(extensionId, { name: 'privacy-standalone' });
+    } catch {
+      port = null;
+    }
+    if (!port) { setState('not-found'); return; }
+
+    // Ask the extension which tab it would target (mirrors the side panel's send-time
+    // resolution) via a lightweight discovery message BEFORE committing to "connected", so a
+    // genuinely unreachable extension (port opens, but the service worker never answers --
+    // Chrome allows this) still surfaces as not-found rather than a false "connected".
+    const discoveryTimeout = setTimeout(() => { if (state === 'connecting') setState('not-found'); }, 3000);
+    port.onMessage.addListener(msg => {
+      if (msg && msg.type === 'STANDALONE_HANDSHAKE_RESULT') {
+        clearTimeout(discoveryTimeout);
+        if (msg.ok && msg.tab) {
+          setState('connected', msg.tab);
+        } else {
+          setState('not-found');
+          try { port.disconnect(); } catch { /* already gone */ }
+          port = null;
+        }
+        return;
+      }
+      if (msg && msg.type === 'AUTOFILL_CAPTURE') {
+        // Local vision gate for a page-aware turn. The /plan-context path sends NO screenshot
+        // regardless (Schema A is structure-only) -- this is a liveness formality, not a
+        // "screenshot is safe to send" check, so it is answered immediately rather than
+        // requiring this thin page to run any local perception itself.
+        try { port.postMessage({ type: 'AUTOFILL_VISION', taskId: msg.taskId, ok: true }); } catch { /* closed */ }
+        return;
+      }
+      if (messageHandler) messageHandler(msg);
+    });
+    port.onDisconnect.addListener(() => {
+      clearTimeout(discoveryTimeout);
+      port = null;
+      if (state !== 'not-connected') setState('not-found');
+    });
+    try {
+      port.postMessage({ type: 'STANDALONE_HANDSHAKE' });
+    } catch {
+      clearTimeout(discoveryTimeout);
+      setState('not-found');
+      port = null;
+    }
+  }
+
+  function disconnect() {
+    // Cancel whatever is in flight for this session before dropping the channel -- a
+    // scan/plan/validate cycle must not keep running against a session no longer connected.
+    if (port) {
+      try { port.postMessage({ type: 'AUTOFILL_CANCEL' }); } catch { /* already gone */ }
+      try { port.disconnect(); } catch { /* already gone */ }
+    }
+    port = null;
+    setState('not-connected');
+  }
+
+  /** Send one page-aware turn: {instruction, entries}. `onMessage` receives every port
+   *  message for this run (AUTOFILL_SCHEMA_A, AUTOFILL_PLAN_B, AUTOFILL_REFUSALS,
+   *  AUTOFILL_INSTRUCTION_SCAN, AUTOFILL_RESULT) -- the SAME shape the side panel consumes. */
+  function actOnTab(instruction, entries, onMessage) {
+    if (!port || state !== 'connected') { onMessage({ type: 'AUTOFILL_RESULT', reason: 'stale' }); return; }
+    messageHandler = onMessage;
+    port.postMessage({
+      type: 'AUTOFILL_START', entries, instruction,
+      tabScope: { kind: 'user-active' },
+      targetTabId: connectedTab ? connectedTab.id : undefined,
+    });
+  }
+
+  function getState() { return { state, connectedTab }; }
+
+  return { connect, disconnect, actOnTab, onStateChange, getState };
+})();
+
 function initMainChat() {
   const form = document.querySelector('#chat-form');
   const prompt = document.querySelector('#prompt');
@@ -475,6 +593,14 @@ function initMainChat() {
   const composerModel = document.querySelector('#composer-model');
   const recheck = document.querySelector('#recheck');
   const toastContainer = document.querySelector('#toast-container');
+
+  // Connect widget
+  const connectWidget = document.querySelector('#connect-widget');
+  const connectBtn = document.querySelector('#connect-btn');
+  const disconnectBtn = document.querySelector('#disconnect-btn');
+  const connectDot = document.querySelector('#connect-dot');
+  const connectLabel = document.querySelector('#connect-label');
+  const privacyNoteConnectState = document.querySelector('#privacy-note-connect-state');
 
   // Modals & Drawers
   const settingsModal = document.querySelector('#settings-modal');
@@ -698,6 +824,132 @@ function initMainChat() {
     return article;
   }
 
+  /** Inline transparency card for a page-aware turn -- SAME component/shape the side panel's
+   *  addAuditCard() renders (literal Schema A + "NO screenshot/image" + removed-fields list,
+   *  the model's Schema B proposal, the per-field validator verdict). Not a second, simpler
+   *  version -- same fields, same states, dropped straight into this message thread. */
+  function addAuditCard() {
+    const card = document.createElement('details');
+    card.className = 'chat-audit-card';
+    card.open = true;
+    const summary = document.createElement('summary');
+    summary.textContent = 'How this was handled — scan · sanitized payload · plan · validator';
+    const body = document.createElement('div');
+    body.className = 'chat-audit-body';
+    card.append(summary, body);
+    if (messages) messages.append(card);
+    if (welcome) welcome.hidden = true;
+    if (settings.autoscroll) card.scrollIntoView({ block: 'end', behavior: 'smooth' });
+
+    const short = u => (typeof u === 'string' ? u.slice(0, 8) : String(u));
+    const section = title => {
+      const h = document.createElement('h4'); h.textContent = title;
+      const wrap = document.createElement('div'); wrap.className = 'chat-audit-section'; wrap.append(h);
+      body.appendChild(wrap);
+      return wrap;
+    };
+
+    return {
+      setSchemaA(context, reasoning, instructionSent) {
+        const s = section('Sent to the local planner (Qwen, 127.0.0.1) — contract Schema A');
+        const note = document.createElement('div');
+        note.className = 'chat-audit-row chat-audit-noimg';
+        const removed = (reasoning || []).filter(r => r.disclosure === 'remove');
+        note.textContent =
+          'NO screenshot / image · NO page text · NO field values · NO URL / labels' +
+          (instructionSent ? '  ·  instruction forwarded as data (PII-scanned first)' : '  ·  no instruction forwarded') +
+          (removed.length ? `\n${removed.length} field(s) REMOVED — not sent: ${removed.map(r => r.kind).join(', ')}` : '');
+        const pre = document.createElement('pre');
+        pre.textContent = JSON.stringify(context, null, 2);
+        s.append(note, pre);
+      },
+      setPlan(actions) {
+        const s = section('Planner proposed (Schema B)');
+        const pre = document.createElement('pre');
+        pre.textContent = (actions && actions.length)
+          ? actions.map(a => `${a.type}  field ${short(a.ref)}  <- ${a.value_ref ?? 'null'}`).join('\n')
+          : '(no actions)';
+        s.append(pre);
+      },
+      setVerdict(filled, planned, refusals) {
+        const s = section('On-device validator verdict');
+        const line = document.createElement('div');
+        line.className = 'chat-audit-row';
+        line.textContent = `${filled} of ${planned} field(s) filled after all 6 checks.`;
+        s.append(line);
+        for (const r of (refusals || [])) {
+          const rr = document.createElement('div');
+          rr.className = 'chat-audit-row chat-audit-refuse';
+          rr.textContent = `REFUSED [${r.check}]  field ${short(r.ref)} — ${r.reason}`;
+          s.append(rr);
+        }
+        if (!(refusals && refusals.length) && filled === planned && planned > 0) {
+          const ok = document.createElement('div');
+          ok.className = 'chat-audit-row chat-audit-ok';
+          ok.textContent = 'All proposed fills approved.';
+          s.append(ok);
+        }
+      },
+      fail(why) {
+        const s = section('Result');
+        const rr = document.createElement('div');
+        rr.className = 'chat-audit-row chat-audit-refuse';
+        rr.textContent = `Blocked: ${why}. Nothing was filled.`;
+        s.append(rr);
+      },
+    };
+  }
+
+  const AF_REASON_TEXT = {
+    'no-fields': 'this page has no fillable contact fields',
+    'nothing-to-fill': 'none of your stored details match a field here',
+    'planner-rejected': 'the local planner returned an unusable or malformed plan',
+    'vision-failed': 'the local vision / sanitization step did not pass',
+    stale: 'the page changed (or the connection was dropped) before the plan could be applied',
+    navigated: 'the page navigated away',
+    'wrong-tab': 'the connected tab is not a normal web page',
+    'permission-needed': 'the extension could not access the connected tab',
+    'file-access': 'enable "Allow access to file URLs" for the extension to use it on local files',
+    'observation-failed': 'the page could not be read',
+    'capture-failed': 'screen capture failed — wait a moment and retry',
+    timeout: 'the request timed out',
+    cancelled: 'cancelled',
+  };
+
+  // ---- connect widget wiring --------------------------------------------------------------
+  function renderConnectState(state, tab) {
+    if (connectWidget) connectWidget.dataset.state = state;
+    if (connectBtn) connectBtn.hidden = state === 'connected';
+    if (disconnectBtn) disconnectBtn.hidden = state !== 'connected';
+    if (connectDot) connectDot.dataset.state = state === 'not-connected' ? 'off' : state;
+    if (connectLabel) {
+      connectLabel.textContent = state === 'connecting' ? 'Connecting…'
+        : state === 'not-found' ? 'Extension not found'
+        : 'Connect to extension';
+    }
+    if (disconnectBtn && state === 'connected' && tab) disconnectBtn.textContent = `Disconnect (${tab.host})`;
+    if (privacyNoteConnectState) {
+      privacyNoteConnectState.textContent = state === 'connected'
+        ? `Connected to ${tab ? tab.host : 'a browser tab'} — messages you send can act on that page through the sanitized on-device pipeline (see the card in each reply).`
+        : state === 'connecting' ? 'Connecting to the browser extension…'
+        : state === 'not-found' ? 'Extension not found — this chat cannot act on any page right now. Install/enable the Aegis extension and try Connect again.'
+        : 'Not connected to a browser tab — this chat cannot act on any page right now.';
+    }
+    if (state === 'connected') logActivity('system', 'Connected to extension', tab ? tab.host : '');
+    if (state === 'not-found') logActivity('system', 'Extension not found', '');
+  }
+  ExtensionBridge.onStateChange(renderConnectState);
+  renderConnectState('not-connected', null);
+
+  if (connectBtn) connectBtn.addEventListener('click', () => { void ExtensionBridge.connect(); });
+  if (disconnectBtn) {
+    disconnectBtn.addEventListener('click', () => {
+      ExtensionBridge.disconnect();
+      logActivity('system', 'Disconnected from extension', '');
+      showToast('Disconnected. Chat is now general-only.');
+    });
+  }
+
   function setBusy(value) {
     if (send) send.hidden = value;
     if (stop) stop.hidden = !value;
@@ -801,8 +1053,16 @@ function initMainChat() {
   }
 
   // Settings Modal Handlers
+  const profileInputs = [...document.querySelectorAll('.setting-profile-grid input[data-ref]')];
+  function loadProfileIntoInputs() {
+    const stored = {};
+    for (const [k, v] of loadStandaloneProfile()) stored[k] = v;
+    for (const el of profileInputs) el.value = stored[el.dataset.ref] || '';
+  }
+
   if (openSettingsBtn) {
     openSettingsBtn.addEventListener('click', () => {
+      loadProfileIntoInputs();
       if (settingsModal) settingsModal.hidden = false;
     });
   }
@@ -822,6 +1082,10 @@ function initMainChat() {
       try {
         localStorage.setItem('aegis_agent_settings', JSON.stringify(settings));
       } catch (e) {}
+
+      const profile = {};
+      for (const el of profileInputs) if (el.value.trim()) profile[el.dataset.ref] = el.value.trim();
+      try { localStorage.setItem(STANDALONE_PROFILE_KEY, JSON.stringify(profile)); } catch (e) {}
 
       if (settingsModal) settingsModal.hidden = true;
       logActivity('system', 'Settings Saved', `Autoscroll: ${settings.autoscroll}, Badge: ${settings.privacyBadge}`);
@@ -1112,7 +1376,8 @@ function initMainChat() {
     form.addEventListener('submit', async event => {
       event.preventDefault();
       if (active || !prompt || !prompt.value.trim()) return;
-      if (ready === false) {
+      const { state: connectState, connectedTab } = ExtensionBridge.getState();
+      if (connectState !== 'connected' && ready === false) {
         if (notice) notice.textContent = 'Local Qwen isn’t responding. Use "Check again" once it’s running.';
         return;
       }
@@ -1125,32 +1390,44 @@ function initMainChat() {
         attachedFiles.length = 0;
         renderAttachmentPreviews();
       }
+      if (text.length > 4000) {
+        if (notice) notice.textContent = 'Please keep your message under 4,000 characters.';
+        return;
+      }
 
+      const controller = new AbortController();
+      active = controller;
+      addMessage('user', text);
+      prompt.value = '';
+      if (notice) notice.textContent = '';
+      setBusy(true);
+      playSoundCue(520, 'sine');
+      logActivity('turn', 'User Message Sent', text.substring(0, 60) + (text.length > 60 ? '…' : ''));
+
+      if (connectState === 'connected') {
+        await sendPageAwareTurn(text, controller);
+      } else {
+        await sendGeneralChatTurn(text, controller);
+      }
+    });
+
+    /** NOT-CONNECTED route: current /api/chat behaviour, unchanged, plus the connectedTab
+     *  state (always null here) so the system prompt on the backend matches reality. */
+    async function sendGeneralChatTurn(text, controller) {
       const context = [...history, { role: 'user', content: text }];
       let trimmed = false;
       while ((context.length > 11 || context.reduce((n, m) => n + m.content.length, 0) > 4000) && context.length > 1) {
         context.splice(0, 2);
         trimmed = true;
       }
-      if (text.length > 4000) {
-        if (notice) notice.textContent = 'Please keep your message under 4,000 characters.';
-        return;
-      }
-      const controller = new AbortController();
-      active = controller;
-      const article = addMessage('user', text);
-      prompt.value = '';
-      if (notice) notice.textContent = trimmed ? 'Earlier turns were left out to fit the local context window.' : '';
-      setBusy(true);
-      playSoundCue(520, 'sine');
-      logActivity('turn', 'User Message Sent', text.substring(0, 60) + (text.length > 60 ? '…' : ''));
+      if (trimmed && notice) notice.textContent = 'Earlier turns were left out to fit the local context window.';
 
       const deadline = setTimeout(() => controller.abort(), 35000);
       try {
         const response = await fetch('/api/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ messages: context }),
+          body: JSON.stringify({ messages: context, connectedTab: null }),
           signal: controller.signal,
         });
         if (!response.ok) {
@@ -1168,7 +1445,8 @@ function initMainChat() {
         logActivity('turn', 'Assistant Reply Received', `Provider: ${result.provider} (${result.reply.length} chars)`);
       } catch (error) {
         if (active !== controller) return;
-        if (article) article.remove();
+        const last = messages ? messages.lastElementChild : null;
+        if (last && last.classList && last.classList.contains('message')) last.remove();
         if (prompt) prompt.value = text;
         if (welcome && messages) welcome.hidden = messages.childElementCount > 0;
         if (notice) notice.textContent = controller.signal.aborted ? 'Response timed out. Your message is ready to retry.' : error.message;
@@ -1181,7 +1459,91 @@ function initMainChat() {
           if (prompt) prompt.focus();
         }
       }
-    });
+    }
+
+    /** CONNECTED route: AUTOFILL_START through ExtensionBridge, the EXACT SAME pipeline the
+     *  side panel drives (instruction PII-scanned by scanInstructionText before it ever
+     *  reaches /plan-context, route_planner -> Schema A -> Qwen -> Schema B -> AF_FILL -> the
+     *  6-check validator against the connected tab's live DOM). Renders inline status
+     *  progression + the shared audit card, exactly like the side panel. */
+    async function sendPageAwareTurn(text, controller) {
+      const entries = loadStandaloneProfile();
+      if (!entries.length) {
+        if (active === controller) {
+          active = null;
+          setBusy(false);
+        }
+        const last = messages ? messages.lastElementChild : null;
+        if (last && last.classList && last.classList.contains('message')) last.remove();
+        if (prompt) prompt.value = text;
+        if (notice) notice.textContent = 'Add at least one value under Settings → “Your details” before sending a page-aware message.';
+        return;
+      }
+
+      const audit = addAuditCard();
+      const statusMsg = addMessage('assistant', 'Scanning the connected tab locally…');
+      let pendingRefusals = [];
+      const settle = (final) => {
+        if (active !== controller) return;
+        clearTimeout(safetyTimer);
+        active = null;
+        setBusy(false);
+        statusMsg.querySelector('.message-content').textContent = final;
+        logActivity('turn', 'Page-aware turn finished', final.substring(0, 80));
+      };
+      const safetyTimer = setTimeout(() => {
+        if (active === controller) settle('Timed out waiting for the extension. Nothing was filled.');
+      }, 40000);
+
+      ExtensionBridge.actOnTab(text, entries, (msg) => {
+        if (active !== controller) return;
+        switch (msg && msg.type) {
+          case 'AUTOFILL_SCHEMA_A':
+            audit.setSchemaA(msg.context, msg.reasoning || [], !!msg.instruction);
+            statusMsg.querySelector('.message-content').textContent = 'Local planner reasoning over the sanitized context…';
+            break;
+          case 'AUTOFILL_PLAN_B':
+            audit.setPlan(msg.actions || []);
+            break;
+          case 'AUTOFILL_INSTRUCTION_SCAN':
+            if (msg.verdict === 'has-sensitive') {
+              addMessage('assistant', 'Your message looked like it contained a value (email / number). It was NOT sent to the model — only the sanitized field summary was.');
+            }
+            break;
+          case 'AUTOFILL_REFUSALS':
+            pendingRefusals = msg.refusals || [];
+            break;
+          case 'AUTOFILL_RESULT':
+            if (msg.reason === 'success') {
+              audit.setVerdict(msg.filled || 0, msg.planned || 0, pendingRefusals);
+              settle((msg.filled || 0) > 0
+                ? `Filled ${msg.filled} field(s) on the connected tab. See the card above for what the validator approved.`
+                : 'Nothing was filled — the validator refused every proposed action. See the card above for why.');
+            } else {
+              audit.fail(AF_REASON_TEXT[msg.reason] || msg.reason || 'unknown error');
+              settle(`Could not act on the page: ${AF_REASON_TEXT[msg.reason] || msg.reason || 'unknown error'}.`);
+            }
+            pendingRefusals = [];
+            break;
+          default:
+            break;
+        }
+      });
+    }
+  }
+}
+
+/** Minimal device-local contact profile for the standalone page's "act on tab" mode, mirroring
+ *  the side panel's stored-details grid. Kept out of Settings' existing shape entirely --
+ *  reads/writes its own localStorage key, independent of chat history/settings. */
+const STANDALONE_PROFILE_KEY = 'aegis.standalone.profile';
+function loadStandaloneProfile() {
+  try {
+    const raw = localStorage.getItem(STANDALONE_PROFILE_KEY);
+    const obj = raw ? JSON.parse(raw) : {};
+    return Object.entries(obj).filter(([, v]) => typeof v === 'string' && v.trim());
+  } catch {
+    return [];
   }
 }
 

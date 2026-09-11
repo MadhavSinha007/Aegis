@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "description": "User-initiated street address filling with local vision and sanitized Qwen context.",
   "minimum_chrome_version": "120",
+  "key": "__EXTENSION_PUBLIC_KEY__",
   "permissions": ["activeTab", "scripting", "sidePanel", "tabs"],
   "host_permissions": ["http://localhost/*", "http://*/*", "https://*/*", "file:///*"],
   "background": { "service_worker": "background.js", "type": "module" },
@@ -11,5 +12,8 @@
   "side_panel": { "default_path": "sidepanel.html" },
   "content_security_policy": {
     "extension_pages": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; connect-src 'self' data: http://localhost:__PRIVACY_AGENT_PORT__ http://localhost:__ANALYZER_PORT__; img-src 'self' data:; style-src 'self'"
+  },
+  "externally_connectable": {
+    "matches": ["http://localhost/*"]
   }
 }
