@@ -11,7 +11,7 @@ import { assertActionPlan, ContractViolation, type ActionPlan, type SanitizedCon
 import { scanInstructionText } from './analyzer-io';
 
 const PLAN_BODY_LIMIT = 16_384;
-const RESTRICTED = /^(chrome|edge|about|moz-extension|chrome-extension|devtools|view-source):/i;
+export const RESTRICTED = /^(chrome|edge|about|moz-extension|chrome-extension|devtools|view-source):/i;
 type Reason = 'success' | 'no-fields' | 'nothing-to-fill' | 'wrong-tab' | 'permission-needed'
   | 'file-access' | 'observation-failed' | 'capture-failed' | 'vision-failed' | 'stale'
   | 'planner-rejected' | 'timeout' | 'cancelled' | 'navigated';

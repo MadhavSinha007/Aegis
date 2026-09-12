@@ -511,7 +511,7 @@ const ExtensionBridge = (() => {
     // resolution) via a lightweight discovery message BEFORE committing to "connected", so a
     // genuinely unreachable extension (port opens, but the service worker never answers --
     // Chrome allows this) still surfaces as not-found rather than a false "connected".
-    const discoveryTimeout = setTimeout(() => { if (state === 'connecting') setState('not-found'); }, 3000);
+    const discoveryTimeout = setTimeout(() => { if (state === 'connecting') setState('not-found'); }, 6000);
     port.onMessage.addListener(msg => {
       if (msg && msg.type === 'STANDALONE_HANDSHAKE_RESULT') {
         clearTimeout(discoveryTimeout);

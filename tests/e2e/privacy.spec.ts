@@ -1385,6 +1385,26 @@ test('standalone: Connect handshakes via externally_connectable, shows the conne
   await expect(p.locator('#privacy-note-connect-state')).toContainText('Not connected');
 });
 
+test('standalone: Connect NEVER resolves to the chat window\'s own tab, even when it is the frontmost tab at click time', async ({ demo, baseURL }) => {
+  // Regression: the chat page is itself an http(s) tab. If it is frontmost when Connect is
+  // clicked (the natural state -- you just clicked a button IN it), a naive "active tab" query
+  // resolves to the chat window itself, not the page the user actually wants to act on.
+  const { context, page } = demo;
+  await context.route('https://shop.example.test/**', route => route.fulfill({
+    contentType: 'text/html', body: '<!doctype html><html><body><h1>Checkout</h1></body></html>',
+  }));
+  await page.goto('https://shop.example.test/checkout');
+  await page.bringToFront();
+
+  const p = await openStandaloneChat(demo, baseURL);
+  // Deliberately do NOT refocus `page` before clicking Connect -- the chat tab `p` stays
+  // frontmost, exactly as it would for a real user clicking the button in their own window.
+  await p.locator('#connect-btn').click();
+  await expect(p.locator('#connect-widget')).toHaveAttribute('data-state', 'connected', { timeout: 10_000 });
+  await expect(p.locator('#disconnect-btn')).toContainText('shop.example.test');
+  await expect(p.locator('#disconnect-btn')).not.toContainText('localhost');
+});
+
 test('standalone: Connect reports "extension not found" honestly when the extension id is unavailable, never silently falls back', async ({ demo, baseURL }) => {
   await demo.context.route('**/api/extension-id', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ extensionId: null }) }));
   const p = await openStandaloneChat(demo, baseURL);

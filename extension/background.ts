@@ -3,7 +3,7 @@ import { Task, type Binding } from './task';
 import { readCapped } from './planner-io';
 import { ORIGIN, FIXTURE_URL as FIXTURE, PLANNER_URL as PLANNER } from './config';
 import { runScan, toggleOverlay, ScanError } from './scan';
-import { startAutofill, autofillVision, finishAutofill, getActiveAutofill, discoverAutofillFields, activeWebTab } from './autofill-run';
+import { startAutofill, autofillVision, finishAutofill, getActiveAutofill, discoverAutofillFields, activeWebTab, RESTRICTED as AF_RESTRICTED } from './autofill-run';
 
 const PLANNER_BODY_LIMIT = 4096;
 // Trims a trailing slash or an accidental ?query/#hash before the exact-match check below --
@@ -265,7 +265,22 @@ function handlePrivacyPort(port: chrome.runtime.Port) {
       // liveness + tab-scope check so the page can show an honest connected/not-found state
       // before the user sends anything. Never runs for the side panel (it targets a tab it
       // resolves itself at send-time; this message only exists for the external port).
-      void activeWebTab(undefined).then(tab => {
+      //
+      // The connecting page is ITSELF an http(s) tab (the chat window), so the plain
+      // "active tab" query can resolve to the chat window's own tab -- excluding it is not
+      // optional, it's the whole point of "connect this chat to a DIFFERENT tab".
+      const ownTabId = port.sender?.tab?.id;
+      void chrome.tabs.query({ active: true, lastFocusedWindow: true }).then(async ([primary]) => {
+        let tab = primary;
+        if (!tab || tab.id === ownTabId || !tab.url || !/^(https?|file):\/\//.test(tab.url) || AF_RESTRICTED.test(tab.url)) {
+          // The chat tab itself was the "active" one (or the primary query failed/unusable) --
+          // fall back to the most-recently-active OTHER tab across all normal windows.
+          const all = await chrome.tabs.query({}).catch(() => []);
+          const candidates = all
+            .filter(t => t.id !== ownTabId && t.url && /^(https?|file):\/\//.test(t.url) && !AF_RESTRICTED.test(t.url))
+            .sort((a, b) => (b.lastAccessed ?? 0) - (a.lastAccessed ?? 0));
+          tab = candidates[0];
+        }
         try {
           port.postMessage({
             type: 'STANDALONE_HANDSHAKE_RESULT',
