@@ -129,6 +129,47 @@ def test_signin_from_public_chandrayaan_page_chooses_login_signup_before_browse(
     assert action.model_dump(exclude_none=True) == {'kind': 'click', 'ref': 'signin:1'}
 
 
+def test_a_different_generic_link_is_not_rejected_as_a_duplicate_of_an_earlier_one(monkeypatch):
+    # GENERIC_ROLES ('link', 'button', ...) are not unique per page -- a real site's nav can
+    # show many plain links that all collapse to this same bounded role. Confirmed live
+    # against the real PRADAN site's "Home" dropdown: clicking a second, genuinely different
+    # nav link (different ref, same generic 'link' role as one already completed) was rejected
+    # as "duplicate completed action" and looped until the planner gave up entirely.
+    calls = []
+
+    async def fake(**kwargs):
+        calls.append(kwargs)
+        return '{"kind":"click","ref":"nav:2"}'
+
+    monkeypatch.setattr(browser_planner, 'chat_with_vlm', fake)
+    action = asyncio.run(browser_planner.plan_browser(
+        base_url='http://localhost:8080', order='browse the site', history=[],
+        observation={'pageRoles': [], 'elements': [
+            {'ref': 'nav:1', 'label': 'link'}, {'ref': 'nav:2', 'label': 'link'},
+        ]},
+        results=[{'action': {'kind': 'click', 'ref': 'nav:1'}, 'target': 'link', 'outcome': 'Clicked.'}],
+    ))
+    assert action.model_dump(exclude_none=True) == {'kind': 'click', 'ref': 'nav:2'}
+    assert len(calls) == 1  # accepted on the first try, never retried as a rejected duplicate
+
+
+def test_the_same_generic_link_clicked_twice_is_still_rejected_as_a_duplicate(monkeypatch):
+    calls = []
+
+    async def fake(**kwargs):
+        calls.append(kwargs)
+        return '{"kind":"click","ref":"nav:1"}'
+
+    monkeypatch.setattr(browser_planner, 'chat_with_vlm', fake)
+    with pytest.raises(VlmUnavailable):
+        asyncio.run(browser_planner.plan_browser(
+            base_url='http://localhost:8080', order='browse the site', history=[],
+            observation={'pageRoles': [], 'elements': [{'ref': 'nav:1', 'label': 'link'}]},
+            results=[{'action': {'kind': 'click', 'ref': 'nav:1'}, 'target': 'link', 'outcome': 'Clicked.'}],
+        ))
+    assert len(calls) == 2  # rejected, retried once, rejected again
+
+
 def test_actionable_chat_fallback_is_retried_then_rejected(monkeypatch):
     calls = []
     async def fake(**kwargs):
