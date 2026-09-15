@@ -76,6 +76,16 @@ export function observeDocument() {
   // fingerprinting and classification inside the content script, but never leaves it.
   const semanticRole = (node: Element, raw: string) => {
     const s = `${raw} ${node.getAttribute('name') || ''} ${node.getAttribute('type') || ''} ${node.getAttribute('href') || ''}`.toLowerCase();
+    // Checked BEFORE the href-based patterns below: a real "Login/Signup" control on an
+    // SSO-gated site can point at the SAME protected destination URL as "Browse and
+    // Download" (both are just the same protected resource, one via the auth redirect) --
+    // confirmed live on the real PRADAN site, where Login/Signup's href was literally
+    // "/ch2/protected/payload.xhtml". Matching payload.xhtml first made the login control
+    // permanently indistinguishable from Browse and Download; the visible "Login/Signup"
+    // TEXT is the more specific, reliable signal and must win.
+    if (/sign.?in|log.?in/.test(s) &&
+        (node.tagName === 'A' || ((node.tagName === 'BUTTON' || node.getAttribute('role') === 'button') &&
+          !node.closest('form')))) return 'login_link';
     if (/browse\s*(?:and|&)\s*download|payload\.xhtml/.test(s)) return 'browse_download';
     if (/chandrayaan[-_\s]?2|\/ch2(?:\/|$)/.test(s)) return 'chandrayaan_2';
     if (/astrosat|\/as1(?:\/|$)/.test(s)) return 'astrosat';
@@ -94,9 +104,6 @@ export function observeDocument() {
     if (/\bohrc\b/i.test(s)) return 'instrument_ohrc';
     if (/\bspice\b/i.test(s)) return 'instrument_spice';
     if (/search|query/.test(s)) return 'search';
-    if (/sign.?in|log.?in/.test(s) &&
-        (node.tagName === 'A' || ((node.tagName === 'BUTTON' || node.getAttribute('role') === 'button') &&
-          !node.closest('form')))) return 'login_link';
     if (/submit|continue|next|sign.?in|log.?in/.test(s)) return 'submit';
     if (/email/.test(s)) return 'email';
     if (/phone|mobile|tel/.test(s)) return 'phone';

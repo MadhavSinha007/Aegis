@@ -47,8 +47,17 @@ describe('browser tool boundaries', () => {
     ['/as1', '', 'astrosat'],
     ['/ch2/protected/payload.xhtml', 'Browse and Download', 'browse_download'],
     ['/auth/login', 'Login/Signup', 'login_link'],
-  ])('maps PRADAN control %s to a safe semantic role', (href, text, expected) => {
+    // RED TEAM (regression): the real PRADAN site's Login/Signup link points at the SAME
+    // protected destination as Browse and Download (both are the same SSO-gated resource) --
+    // the href alone can't disambiguate them, so the login TEXT must win over the href match.
+    ['/ch2/protected/payload.xhtml', 'Login/Signup', 'login_link'],
+  ])('maps PRADAN control %s (%s) to a safe semantic role', (href, text, expected) => {
     const { node } = documentFixture();
+    // documentFixture() stubs HTMLInputElement as the SAME Control class used for every test
+    // node (including this <a> tag), so `node instanceof HTMLInputElement` is spuriously true
+    // and strips innerText out of the label unless overridden here -- these are anchors, never
+    // inputs.
+    vi.stubGlobal('HTMLInputElement', class {});
     node.tagName = 'A'; node.attrs.href = href; node.innerText = text;
     expect(observeDocument().elements[0].label).toBe(expected);
   });
