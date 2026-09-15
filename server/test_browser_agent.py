@@ -129,6 +129,50 @@ def test_signin_from_public_chandrayaan_page_chooses_login_signup_before_browse(
     assert action.model_dump(exclude_none=True) == {'kind': 'click', 'ref': 'signin:1'}
 
 
+def test_named_instrument_is_clicked_directly_instead_of_re_clicking_browse_and_download(monkeypatch):
+    # Once the CLASS card is actually visible as its own control (i.e. the run is ALREADY on
+    # the Browse and Download section), the model kept re-proposing a click on Browse and
+    # Download itself instead of the more specific instrument card sitting right there --
+    # confirmed live against the real PRADAN site, even with an explicit prompt instruction
+    # against repeating an already-clicked entry point. Ground it deterministically instead.
+    async def should_not_run(**kwargs):
+        raise AssertionError('the observed instrument card determines this next action')
+    monkeypatch.setattr(browser_planner, 'chat_with_vlm', should_not_run)
+    action = asyncio.run(browser_planner.plan_browser(
+        base_url='http://localhost:8080',
+        order='go to Chandrayaan-II, Browse and Download, CLASS, and download the first FITS dataset file listed',
+        history=[],
+        observation={'pageRoles': [], 'elements': [
+            {'ref': 'browse:1', 'label': 'browse_download'},
+            {'ref': 'class:1', 'label': 'instrument_class'},
+            {'ref': 'xsm:1', 'label': 'instrument_xsm'},
+        ]},
+        results=[
+            {'action': {'kind': 'click', 'ref': 'ch2:1'}, 'target': 'chandrayaan_2', 'outcome': 'Clicked.'},
+            {'action': {'kind': 'click', 'ref': 'browse:0'}, 'target': 'browse_download', 'outcome': 'Clicked.'},
+        ],
+    ))
+    assert action.model_dump(exclude_none=True) == {'kind': 'click', 'ref': 'class:1'}
+
+
+def test_named_instrument_already_clicked_falls_through_to_the_model(monkeypatch):
+    calls = []
+
+    async def fake(**kwargs):
+        calls.append(kwargs)
+        return '{"kind":"observe"}'
+
+    monkeypatch.setattr(browser_planner, 'chat_with_vlm', fake)
+    action = asyncio.run(browser_planner.plan_browser(
+        base_url='http://localhost:8080', order='go to Browse and Download, CLASS, and download the first file',
+        history=[],
+        observation={'pageRoles': [], 'elements': [{'ref': 'class:1', 'label': 'instrument_class'}]},
+        results=[{'action': {'kind': 'click', 'ref': 'class:1'}, 'target': 'instrument_class', 'outcome': 'Clicked.'}],
+    ))
+    assert action.kind == 'observe'
+    assert len(calls) == 1
+
+
 def test_a_different_generic_link_is_not_rejected_as_a_duplicate_of_an_earlier_one(monkeypatch):
     # Only UNIQUE_ROLES are safe to compare by label -- 'link' is not one of them (a real
     # site's nav can show many plain links that all collapse to this same bounded role).
@@ -193,6 +237,32 @@ def test_a_different_submit_control_is_not_rejected_as_a_duplicate_either(monkey
         results=[{'action': {'kind': 'click', 'ref': 'idp:1'}, 'target': 'submit', 'outcome': 'Clicked.'}],
     ))
     assert action.model_dump(exclude_none=True) == {'kind': 'click', 'ref': 'idp:2'}
+    assert len(calls) == 1
+
+
+def test_a_different_element_sharing_a_curated_role_label_is_not_rejected_as_a_duplicate(monkeypatch):
+    # No semantic role is actually unique across an entire multi-page run, only (at best)
+    # within a single page -- 'login_link' clicked on the mission page is not the same click
+    # as an ALSO-'login_link'-labeled control reached later on a completely different page
+    # (e.g. an SSO chooser/IDP page with its own "forgot your login?" link). Confirmed live
+    # against the real PRADAN site: this exact role had just been allowlisted as "unique" for
+    # the previous fix, and broke the very next real run. Click duplicate-detection is ref-only
+    # now, with no allowlist to keep expanding.
+    calls = []
+
+    async def fake(**kwargs):
+        calls.append(kwargs)
+        return '{"kind":"click","ref":"idp:1"}'
+
+    monkeypatch.setattr(browser_planner, 'chat_with_vlm', fake)
+    action = asyncio.run(browser_planner.plan_browser(
+        base_url='http://localhost:8080', order='browse the site', history=[],
+        observation={'pageRoles': [], 'elements': [
+            {'ref': 'mission:1', 'label': 'login_link'}, {'ref': 'idp:1', 'label': 'login_link'},
+        ]},
+        results=[{'action': {'kind': 'click', 'ref': 'mission:1'}, 'target': 'login_link', 'outcome': 'Clicked.'}],
+    ))
+    assert action.model_dump(exclude_none=True) == {'kind': 'click', 'ref': 'idp:1'}
     assert len(calls) == 1
 
 
