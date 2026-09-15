@@ -130,11 +130,12 @@ def test_signin_from_public_chandrayaan_page_chooses_login_signup_before_browse(
 
 
 def test_a_different_generic_link_is_not_rejected_as_a_duplicate_of_an_earlier_one(monkeypatch):
-    # GENERIC_ROLES ('link', 'button', ...) are not unique per page -- a real site's nav can
-    # show many plain links that all collapse to this same bounded role. Confirmed live
-    # against the real PRADAN site's "Home" dropdown: clicking a second, genuinely different
-    # nav link (different ref, same generic 'link' role as one already completed) was rejected
-    # as "duplicate completed action" and looped until the planner gave up entirely.
+    # Only UNIQUE_ROLES are safe to compare by label -- 'link' is not one of them (a real
+    # site's nav can show many plain links that all collapse to this same bounded role).
+    # Confirmed live against the real PRADAN site's "Home" dropdown: clicking a second,
+    # genuinely different nav link (different ref, same generic 'link' role as one already
+    # completed) was rejected as "duplicate completed action" and looped until the planner
+    # gave up entirely.
     calls = []
 
     async def fake(**kwargs):
@@ -168,6 +169,31 @@ def test_the_same_generic_link_clicked_twice_is_still_rejected_as_a_duplicate(mo
             results=[{'action': {'kind': 'click', 'ref': 'nav:1'}, 'target': 'link', 'outcome': 'Clicked.'}],
         ))
     assert len(calls) == 2  # rejected, retried once, rejected again
+
+
+def test_a_different_submit_control_is_not_rejected_as_a_duplicate_either(monkeypatch):
+    # 'submit' is also an intent bucket, not a unique-per-page name -- a real multi-step
+    # SSO/IDP login page can show several distinct controls that all match its pattern
+    # ("Sign In", "Continue", "Forgot password?"). Confirmed live against the real PRADAN
+    # site's IDP page immediately after the login-link fix: clicking a second, genuinely
+    # different 'submit'-labeled control was rejected the exact same way as the generic
+    # 'link' case above.
+    calls = []
+
+    async def fake(**kwargs):
+        calls.append(kwargs)
+        return '{"kind":"click","ref":"idp:2"}'
+
+    monkeypatch.setattr(browser_planner, 'chat_with_vlm', fake)
+    action = asyncio.run(browser_planner.plan_browser(
+        base_url='http://localhost:8080', order='log in', history=[],
+        observation={'pageRoles': ['login_form'], 'elements': [
+            {'ref': 'idp:1', 'label': 'submit'}, {'ref': 'idp:2', 'label': 'submit'},
+        ]},
+        results=[{'action': {'kind': 'click', 'ref': 'idp:1'}, 'target': 'submit', 'outcome': 'Clicked.'}],
+    ))
+    assert action.model_dump(exclude_none=True) == {'kind': 'click', 'ref': 'idp:2'}
+    assert len(calls) == 1
 
 
 def test_actionable_chat_fallback_is_retried_then_rejected(monkeypatch):
