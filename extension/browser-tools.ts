@@ -265,6 +265,14 @@ export async function executeBrowserAction(action: BrowserAction, session: Brows
       const expected = action.kind === 'download' ? session.observation?.elements.find(el => el.ref === action.ref) : undefined;
       if (action.kind === 'download' && !expected?.downloadHref) throw new Error('This element is not a recognised downloadable file link.');
       const result = await chrome.scripting.executeScript({ target: { tabId: id }, world: 'ISOLATED', func: actOnDocument, args: [action] });
+      // TEMPORARY diagnostic: this exact failure has recurred against the real SSO site across
+      // two rounds of fixes for different guessed causes. Logging the raw shape here (service
+      // worker console, chrome://extensions -> Aegis -> "service worker") is the only way to
+      // stop guessing -- remove once the real cause for THIS occurrence is confirmed.
+      if (typeof result[0]?.result !== 'string') {
+        try { console.log('[Aegis DEBUG] action failed to return a string:', JSON.stringify({ kind: action.kind, ref: action.ref, resultLength: result.length, result })); }
+        catch { console.log('[Aegis DEBUG] action failed to return a string (unserializable result):', action.kind, action.ref, result); }
+      }
       if (typeof result[0]?.result !== 'string') {
         // actOnDocument() throws real, actionable messages ("Stale element reference.",
         // "Element is no longer visible.", etc.) -- chrome.scripting.executeScript does not
