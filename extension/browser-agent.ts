@@ -55,7 +55,16 @@ export async function runBrowserChat(
   options: BrowserRunOptions = {},
 ): Promise<boolean> {
   const run: Run = { port, chatId, controller: new AbortController() };
-  const excludeTabId = port.sender?.tab?.id;
+  // excludeTabId exists to stop automation from hijacking the tab that HOSTS the automation UI
+  // itself (the standalone chat page occupies a real tab) -- it must never also exclude the
+  // tab we were just asked to act on. For the real side panel, "the tab the panel is attached
+  // to" and options.targetTabId are typically the SAME tab (a side panel follows whichever tab
+  // is active, it is not a tab itself), so excluding it unconditionally rejected exactly the
+  // tab a compound "open X and log in" instruction had just navigated -- observing or acting
+  // on it threw "Selected tab is unavailable or protected." right after the navigate succeeded.
+  // Same fix as navigateThenFill's own excludeTabId, applied here too since this loop is what
+  // that function hands off to for the login/fill half of the SAME compound instruction.
+  const excludeTabId = port.sender?.tab?.id !== options.targetTabId ? port.sender?.tab?.id : undefined;
   if (activeBrowserRun) {
     post(run, { type: 'SIDEPANEL_CHAT_RESULT', ok: false, error: 'A browser task is already running. Stop it or wait for it to finish.' });
     return false;

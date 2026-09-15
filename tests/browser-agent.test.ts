@@ -39,6 +39,25 @@ it('hands a structurally proven login form to the encrypted credential pipeline'
   expect(executeBrowserAction).not.toHaveBeenCalled();
   expect(calls.filter(url => url.endsWith('/plan'))).toHaveLength(1);
 });
+it('RED TEAM (regression): does not exclude the very tab a compound instruction just navigated, when it is also the side panel\'s own tab', async () => {
+  // navigateThenFill() hands off to runBrowserChat with options.targetTabId set to the tab it
+  // just navigated -- for the real side panel that tab and port.sender.tab.id are typically the
+  // SAME tab (a side panel is not a tab itself; it follows whichever tab is active). Excluding
+  // it unconditionally here rejected the exact tab the navigate half had just succeeded on, so
+  // the very next observe threw "Selected tab is unavailable or protected." right after a real
+  // "open X and log in" compound instruction had visibly navigated there -- same bug class
+  // navigateThenFill's own excludeTabId already guards against, missed on this second call site.
+  nextAction = { kind: 'observe' };
+  await runBrowserChat({ sender: { tab: { id: 42 } }, postMessage: vi.fn() } as any,
+    'chat', 'log in', vi.fn(), { targetTabId: 42 });
+  expect(vi.mocked(observeBrowser).mock.calls[0][1]).toBeUndefined();
+});
+it('still excludes the side panel\'s own tab when it is NOT the tab this run targets', async () => {
+  nextAction = { kind: 'observe' };
+  await runBrowserChat({ sender: { tab: { id: 42 } }, postMessage: vi.fn() } as any,
+    'chat', 'log in', vi.fn(), { targetTabId: 7 });
+  expect(vi.mocked(observeBrowser).mock.calls[0][1]).toBe(42);
+});
 it('does not claim sign-in completed when the planner says done on a public page', async () => {
   nextAction = { kind: 'done', answer: 'The task of logging in has been completed.' };
   const posts: any[] = [];

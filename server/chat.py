@@ -1,6 +1,7 @@
 """Local text chat. Never receives extension captures or executes model actions."""
 import asyncio
 import json
+import logging
 import time
 import secrets
 from pathlib import Path
@@ -13,6 +14,8 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from server.vlm_client import VlmUnavailable, chat_with_vlm
 from server.browser_planner import BrowserAction, plan_browser, single_navigation_target
+
+logger = logging.getLogger(__name__)
 
 WEB = Path(__file__).parents[1] / 'web'
 DEV_EXTENSION_ID_PATH = Path(__file__).parents[1] / '.dev-keys' / 'extension-id.txt'
@@ -239,7 +242,13 @@ def create_chat_router(base_url: str) -> APIRouter:
                                         observation=body.observation,
                                         results=[result.model_dump(exclude_none=True) for result in body.results],
                                         first_step=first_step)
-        except VlmUnavailable:
+        except VlmUnavailable as exc:
+            # The only place this failure surfaces server-side: browser_planner's own retry
+            # path logs its OWN rejections, but a direct VlmUnavailable (timeout, oversized
+            # payload, HTTP/connection failure, unparseable model output) reaches here
+            # unlogged -- silent from the extension's point of view too, since the side panel
+            # only ever sees the generic 502 text below.
+            logger.warning('browser plan request failed: %s', exc)
             if browser_run is run:
                 browser_run = None
             return JSONResponse(status_code=502, content={'error': 'Local browser planner unavailable or returned an invalid action'})
