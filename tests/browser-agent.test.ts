@@ -82,6 +82,39 @@ it('cancels pending approval and releases the backend lease', async () => {
   expect(executeBrowserAction).not.toHaveBeenCalled();
   expect(calls.some(u => u.endsWith('/cancel'))).toBe(true);
 });
+it('RED TEAM (regression): summary keeps a historical action\'s real target instead of re-deriving it against a later, stale observation', async () => {
+  // Simulates the exact user-visible bug: click a ref that exists in observation gen1,
+  // then observe again (gen2 refs are a fresh generation, so gen1's ref no longer resolves),
+  // then finish. The final summary must still say "Login link", not "unavailable target".
+  const gen1: any = { tabId: 2, url: 'https://example.com/one', title: '', text: '', tabs: [], elements: [{ ref: 'g1:1', label: 'Login link' }], pageRoles: [] };
+  const gen2: any = { tabId: 2, url: 'https://example.com/two', title: '', text: '', tabs: [], elements: [{ ref: 'g2:1', label: 'Sign In button' }], pageRoles: [] };
+  let observeCalls = 0;
+  vi.mocked(observeBrowser).mockImplementation(async (session: any) => {
+    observeCalls += 1;
+    const next = observeCalls === 1 ? gen1 : gen2;
+    session.tabId = next.tabId;
+    session.observation = next;
+    return next;
+  });
+  const plannedActions = [{ kind: 'observe' }, { kind: 'click', ref: 'g1:1' }, { kind: 'observe' }, { kind: 'done', answer: 'All done.' }];
+  let planIndex = 0;
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    calls.push(url);
+    const data = url.endsWith('/start') ? { runId: 'run' }
+      : url.endsWith('/plan') ? { action: plannedActions[planIndex++] }
+      : url.endsWith('/finish') ? { reply: 'Stopped', history: [], provider: 'qwen-local' } : {};
+    return { ok: true, json: async () => data };
+  }));
+  const port: any = { postMessage: (m: any) => {
+    if (m.type === 'BROWSER_CONFIRM_REQUEST') answerBrowserConfirmation(port, m.confirmId, true);
+  } };
+  await runBrowserChat(port, 'chat', 'click the login link', vi.fn());
+  const finish = vi.mocked(fetch).mock.calls.find(([url]) => String(url).endsWith('/finish'));
+  expect(finish).toBeDefined();
+  const reply = JSON.parse(finish![1]!.body as string).reply;
+  expect(reply).toContain('target: Login link');
+  expect(reply).not.toContain('unavailable target');
+});
 it('records completed actions in shared memory if a later step fails', async () => {
   nextAction = { kind: 'open', url: 'https://example.com' };
   vi.mocked(executeBrowserAction).mockImplementationOnce(async () => { nextAction = { kind: 'open', url: 'https://missing.test' }; return 'Page loaded: https://example.com'; });

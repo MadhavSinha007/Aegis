@@ -80,8 +80,16 @@ export async function runBrowserChat(
     }
     return (observation?.url || action.direction || action.kind).slice(0, 300);
   };
+  // BUG FIX: this used to call describeBrowserAction(result.action, session) here, using the
+  // CURRENT (by-then-advanced) session.observation to describe a PAST action -- observations
+  // get a fresh ref generation on every observe, so an earlier action's ref almost never
+  // matches the LATEST observation, and every historical line collapsed to "target:
+  // unavailable target" even though the actual click/fill genuinely succeeded at the time
+  // (`outcome` was captured correctly). `target` was already resolved correctly, at the
+  // correct moment, when the result was recorded (targetFor(action), called before the
+  // session moved on) -- reuse that instead of re-deriving it against stale state.
   const resultLines = () => results.map(result =>
-    `${describeBrowserAction(result.action, session)}: ${result.outcome}`);
+    `${result.action.kind}${result.action.ref || result.action.url !== undefined || result.action.tabId !== undefined ? ` — target: ${result.target}` : ''}: ${result.outcome}`);
   try {
     if (!text.trim() || text.length > 4000) throw new Error('Enter a command under 4,000 characters.');
     const started = await api('start', { text }, run.controller.signal);
