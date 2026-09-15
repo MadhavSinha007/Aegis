@@ -711,11 +711,26 @@ async function resumeAfterLoginNavigation(text: string, chatId: string) {
   const tabId = pendingLoginTargetTabId;
   let landed = false;
   if (tabId !== undefined) {
-    for (let attempt = 0; attempt < 60; attempt++) {
+    // A real SSO login is a multi-hop redirect chain (the submitted form's own POST -> an IDP
+    // token exchange -> the final landing page), and the browser reports 'complete' after EACH
+    // hop, not just the last one. Accepting the FIRST url change here fired the continuation
+    // mid-chain -- its own fresh observe then started from an unfamiliar intermediate page and
+    // re-did the navigation/login the credential pipeline had already just finished. Require
+    // the URL to hold steady (unchanged, still 'complete') across a short settle window before
+    // treating the redirect chain as actually done.
+    const SETTLE_POLLS = 4;
+    let settled = 0;
+    let lastUrl: string | undefined;
+    for (let attempt = 0; attempt < 80; attempt++) {
       if (pendingChatId !== chatId) return;
       const tab = await chrome.tabs.get(tabId).catch(() => null);
-      if (tab?.url && tab.url !== pendingLoginPageUrl && tab.status === 'complete') {
-        landed = true; break;
+      const past = tab?.url && tab.url !== pendingLoginPageUrl && tab.status === 'complete';
+      if (past && tab!.url === lastUrl) {
+        settled++;
+        if (settled >= SETTLE_POLLS) { landed = true; break; }
+      } else {
+        settled = past ? 1 : 0;
+        lastUrl = past ? tab!.url : undefined;
       }
       await new Promise(resolve => setTimeout(resolve, 250));
     }
