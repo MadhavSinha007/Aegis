@@ -213,6 +213,26 @@ describe('browser tool boundaries', () => {
     await expect(executeBrowserAction({ kind: 'click', ref: 'r1' }, session))
       .rejects.toThrow(/Element is no longer visible/);
   });
+  it('RED TEAM (regression): a click that navigates the page (empty executeScript result, not an error) is treated as a soft success, not a failure', async () => {
+    // A click on a navigating link (<a href>, a submit button) can tear the target frame down
+    // before chrome.scripting.executeScript's IPC relays actOnDocument's return value back --
+    // `result` comes back as an EMPTY array (no per-frame entry, no error) precisely BECAUSE the
+    // click worked and the page was already leaving. The old code treated this identically to a
+    // genuine failure ("Browser action did not return a result."), even though every safety
+    // check (staleness/visibility/protected-control) already passed before the click dispatched.
+    // First executeScript call is the click itself (empty result -- the frame it ran in is
+    // gone); the second is executeBrowserAction's own trailing observeBrowser() re-scan of
+    // whatever page the browser landed on, which must succeed normally.
+    const script = vi.fn()
+      .mockResolvedValueOnce([])
+      .mockResolvedValue([{ result: { text: '', elements: [] } }]);
+    const get = vi.fn().mockResolvedValue({ id: 2, url: 'https://example.com', status: 'complete' });
+    const query = vi.fn().mockResolvedValue([{ id: 2, active: true, url: 'https://example.com' }]);
+    vi.stubGlobal('chrome', { tabs: { get, query }, scripting: { executeScript: script } });
+    const session = { tabId: 2, observation: { url: '', title: '', text: '', tabs: [], elements: [{ ref: 'r1', tag: 'a', type: '', label: 'Log in' }] } };
+    await expect(executeBrowserAction({ kind: 'click', ref: 'r1' }, session))
+      .resolves.toBe('Click dispatched; inspect the next observation for its result.');
+  });
   it('rejects stale references from a replaced document', () => {
     vi.stubGlobal('document', {});
     vi.stubGlobal('__aegisBrowserRefs', { document: {}, refs: new Map([['r1', { isConnected: true }]]) });
