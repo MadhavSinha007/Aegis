@@ -212,6 +212,10 @@ export async function startAutofill(port: chrome.runtime.Port, windowId: number 
     post(run, {
       type: 'AUTOFILL_CAPTURE', taskId: run.taskId, screenshot,
       controls: usable, pageKind: run.pageKind,
+      // Local-display-only, for the "Privacy proof" report header -- never sent to a planner
+      // (Schema A deliberately excludes URL/title). tab.title/tab.url are already read locally
+      // by this same start() call, just not previously forwarded anywhere.
+      pageTitle: tab?.title ?? '', pageUrl: tab?.url ?? '',
     });
   } catch (e) {
     finishAutofill(run, e instanceof RunError ? e.reason : 'observation-failed', 0, 0,
@@ -243,7 +247,7 @@ async function plannerModeOf(run: Run): Promise<'vlm' | 'deterministic' | 'other
  *  is all the model needs to decide which fields to fill, and the autofill flow's captured
  *  frame is unredacted -- redacting it is out of scope for this contact-form loop. */
 async function planViaContext(run: Run): Promise<Array<{ target: string; valueRef: string }>> {
-  const built = await afSend<{ ok: boolean; context?: SanitizedContext; reasoning?: unknown }>(run, {
+  const built = await afSend<{ ok: boolean; context?: SanitizedContext; reasoning?: unknown; fieldBoxes?: FieldBox[] }>(run, {
     type: 'AF_SCHEMA_A', observationId: run.observationId, availableKinds: run.availableKinds,
   });
   if (!built?.ok || !built.context) fail('observation-failed');
@@ -259,7 +263,7 @@ async function planViaContext(run: Run): Promise<Array<{ target: string; valueRe
     instruction = verdict === 'clean' ? run.instruction : undefined;
     post(run, { type: 'AUTOFILL_INSTRUCTION_SCAN', verdict });
   }
-  post(run, { type: 'AUTOFILL_SCHEMA_A', context: built.context, reasoning: built.reasoning, instruction });
+  post(run, { type: 'AUTOFILL_SCHEMA_A', context: built.context, reasoning: built.reasoning, instruction, fieldBoxes: built.fieldBoxes });
 
   const body: Record<string, unknown> = { ...built.context };
   if (instruction) body.instruction = instruction;
@@ -354,16 +358,21 @@ async function reobserve(run: Run): Promise<boolean> {
   return true;
 }
 
+/** Local-display-only positions for the "Privacy proof" report overlay (never part of
+ *  SanitizedContext) -- see autofill-content.ts's AF_SCHEMA_A handler. */
+export type FieldBox = { ref: string; kind: string; sensitivity: string;
+  box: { xPct: number; yPct: number; wPct: number; hPct: number } };
+
 async function runPlanAndFill(run: Run, textPixels: number): Promise<void> {
   const fresh = await afSend<{ ok: boolean; origin?: string }>(run, { type: 'AF_CHECK', observationId: run.observationId });
   if (!fresh?.ok) fail('stale');
 
   if (run.intent === 'inspect') {
-      const built = await afSend<{ ok: boolean; context?: SanitizedContext; reasoning?: unknown; exclusions?: Run['exclusions'] }>(run, {
+      const built = await afSend<{ ok: boolean; context?: SanitizedContext; reasoning?: unknown; exclusions?: Run['exclusions']; fieldBoxes?: FieldBox[] }>(run, {
         type: 'AF_SCHEMA_A', observationId: run.observationId, availableKinds: run.availableKinds,
       });
       if (!built?.ok || !built.context) fail('observation-failed');
-      post(run, { type: 'AUTOFILL_SCHEMA_A', context: built.context, reasoning: built.reasoning, exclusions: built.exclusions });
+      post(run, { type: 'AUTOFILL_SCHEMA_A', context: built.context, reasoning: built.reasoning, exclusions: built.exclusions, fieldBoxes: built.fieldBoxes });
       const kinds = [...new Set(built.context.fields.map(field => field.kind))];
       const removed = built.exclusions?.embeddedImagesRemoved ?? 0;
       finishAutofill(run, 'inspected', 0, 0,

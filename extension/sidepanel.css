@@ -88,22 +88,6 @@ dialog menu { display: flex; gap: 8px; justify-content: flex-end; padding: 0; ma
 dialog button { border: 1px solid var(--border-medium); background: var(--bg-card-hover); color: var(--text-main); font: 500 12.5px var(--sans); padding: 6px 12px; border-radius: var(--radius-sm); cursor: pointer; }
 dialog button[value="confirm"], dialog button[value="approve"] { background: var(--accent-gold); color: #1c1a12; border-color: var(--accent-gold); font-weight: 600; }
 
-.sp-proof-dialog { max-width: 640px; width: 92vw; }
-.sp-proof-sub { color: var(--text-muted); margin-top: -4px; }
-.sp-proof-banner { padding: 8px 11px; border-radius: var(--radius-sm); font: 600 12.5px var(--sans); margin-bottom: 10px; }
-.sp-proof-banner.ok { background: rgba(95, 208, 138, 0.14); color: var(--accent-green); border: 1px solid rgba(95, 208, 138, .35); }
-.sp-proof-banner.none { background: var(--bg-card-hover); color: var(--text-muted); font-weight: 500; }
-.sp-proof-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(86px, 1fr)); gap: 8px; margin-bottom: 10px; }
-.sp-proof-stat { border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--bg-deep); padding: 7px 8px; text-align: center; }
-.sp-proof-stat .v { font: 700 16px var(--mono); color: var(--text-bright); }
-.sp-proof-stat .l { font: 400 10px var(--sans); color: var(--text-muted); text-transform: uppercase; letter-spacing: .02em; margin-top: 2px; }
-.sp-proof-images { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
-.sp-proof-images[hidden] { display: none; }
-.sp-proof-images figure { margin: 0; }
-.sp-proof-images figcaption { font: 500 10.5px var(--sans); color: var(--text-muted); margin-bottom: 4px; }
-.sp-proof-images img { width: 100%; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); display: block; }
-.sp-proof-dialog h4 { margin: 0 0 6px; font: 600 11px var(--sans); color: var(--text-muted); text-transform: uppercase; letter-spacing: .03em; }
-.sp-proof-dialog pre { max-height: 260px; }
 
 .sp-inputrow { display: flex; gap: 8px; align-items: flex-end; }
 .sp-inputrow textarea {

@@ -47,13 +47,6 @@ const planApproveDetail = document.querySelector<HTMLElement>('#sp-plan-approve-
 const planApproveApprove = document.querySelector<HTMLButtonElement>('#sp-plan-approve-approve')!;
 const planApproveDeny = document.querySelector<HTMLButtonElement>('#sp-plan-approve-deny')!;
 const privacyProofBtn = document.querySelector<HTMLButtonElement>('#sp-privacy-proof')!;
-const privacyProofDialog = document.querySelector<HTMLDialogElement>('#sp-privacy-proof-dialog')!;
-const proofBanner = document.querySelector<HTMLElement>('#sp-proof-banner')!;
-const proofStats = document.querySelector<HTMLElement>('#sp-proof-stats')!;
-const proofImages = document.querySelector<HTMLElement>('#sp-proof-images')!;
-const proofOriginal = document.querySelector<HTMLImageElement>('#sp-proof-original')!;
-const proofRedacted = document.querySelector<HTMLImageElement>('#sp-proof-redacted')!;
-const proofPayload = document.querySelector<HTMLElement>('#sp-proof-payload')!;
 
 const STORE_KEY = 'aegis.sidepanel.profile';
 
@@ -268,63 +261,38 @@ async function inspectCapture(screenshotDataUrl: string | null): Promise<SceneAn
 
 type AuditReason = { ref: string; kind: string; sensitivity: string; disclosure?: string };
 
-// ---- Privacy proof panel: presentation only, over data the pipeline already produced -------
+// ---- Privacy proof report: presentation only, over data the pipeline already produced -------
 // Every field below is populated from messages sidepanel.ts already receives for its inline
 // audit card (AUTOFILL_SCHEMA_A, AUTOFILL_CAPTURE/inspectCapture's SceneAnalysis, AUTOFILL_RESULT)
 // -- no new scan, no new redaction call, no new classification. redactImage() (already used by
 // the popup's own "view planner input" panel) is reused here to paint the SAME redaction boxes
-// the analyzer already returned onto the SAME captured screenshot, purely for display.
+// the analyzer already returned onto the SAME captured screenshot, purely for display. Handed
+// off to a dedicated full-tab report (report.html) via chrome.storage.local, so it renders full
+// screen -- clean for a demo recording -- rather than cramped inside the side panel.
+type FieldBox = { ref: string; kind: string; sensitivity: string;
+  box: { xPct: number; yPct: number; wPct: number; hPct: number } };
+type OcrLine = { box: [number, number, number, number]; pii: string[]; secrets: string[]; redact: boolean };
 interface PrivacyProof {
   startedAt: number; finishedAt: number;
+  pageTitle: string; pageUrl: string;
   originalScreenshot: string | null; redactedScreenshot: string | null;
   redactionCount: number; faceCount: number; ocrEngine: string | null; analyzerMs: number;
+  ocrLines: OcrLine[]; fieldBoxes: FieldBox[];
   schemaAContext: { fields: unknown[] } | null; disclosureReasoning: AuditReason[]; instructionSent: boolean;
   filled: number; planned: number;
 }
+const PRIVACY_PROOF_STORE_KEY = 'aegis.privacyProof.last';
 let draftProof: Partial<PrivacyProof> | null = null;
 let lastPrivacyProof: PrivacyProof | null = null;
 
-function renderPrivacyProof() {
-  const p = lastPrivacyProof;
-  if (!p) {
-    proofBanner.className = 'sp-proof-banner none';
-    proofBanner.textContent = 'No scan has run yet in this session. Send a fill or browser instruction, then reopen this panel.';
-    proofStats.replaceChildren();
-    proofImages.hidden = true;
-    proofPayload.textContent = '';
-    return;
+async function openPrivacyReport() {
+  if (lastPrivacyProof) {
+    await chrome.storage.local.set({ [PRIVACY_PROOF_STORE_KEY]: lastPrivacyProof }).catch(() => {});
   }
-  const removedCount = p.disclosureReasoning.filter(r => r.disclosure === 'remove').length;
-  const sentCount = p.schemaAContext?.fields.length ?? 0;
-  const totalMs = Math.max(0, Math.round(p.finishedAt - p.startedAt));
-  proofBanner.className = 'sp-proof-banner ok';
-  proofBanner.textContent = sentCount || removedCount
-    ? '0 raw PII values in the payload sent to the planner — every field is a kind + opaque reference only.'
-    : 'No sensitive fields were found on this page — nothing to sanitize.';
-  proofStats.replaceChildren();
-  const stat = (label: string, value: string) => {
-    const d = document.createElement('div'); d.className = 'sp-proof-stat';
-    const v = document.createElement('div'); v.className = 'v'; v.textContent = value;
-    const l = document.createElement('div'); l.className = 'l'; l.textContent = label;
-    d.append(v, l); proofStats.append(d);
-  };
-  stat('fields sent', String(sentCount));
-  stat('fields removed', String(removedCount));
-  stat('text regions redacted', String(p.redactionCount));
-  stat('face regions redacted', String(p.faceCount));
-  stat('scan time', `${totalMs} ms`);
-  if (p.originalScreenshot && p.redactedScreenshot) {
-    proofImages.hidden = false;
-    proofOriginal.src = p.originalScreenshot;
-    proofRedacted.src = p.redactedScreenshot;
-  } else {
-    proofImages.hidden = true;
-  }
-  proofPayload.textContent = p.schemaAContext
-    ? JSON.stringify(p.schemaAContext, null, 2)
-    : '(no Schema A payload was produced for this run)';
+  const url = chrome.runtime.getURL(`report.html${lastPrivacyProof ? '' : '?empty=1'}`);
+  void chrome.tabs.create({ url });
 }
-privacyProofBtn.addEventListener('click', () => { renderPrivacyProof(); privacyProofDialog.showModal(); });
+privacyProofBtn.addEventListener('click', () => { void openPrivacyReport(); });
 const PRIVACY_PROOF_COMMAND = /^\s*(?:show|open)?\s*(?:the\s+)?privacy\s*proof\s*[.!?]?\s*$/i;
 type PlanAction = { type: string; ref: string; value_ref: string | null };
 type Refusal = { check: string; ref: string; reason: string };
@@ -501,7 +469,8 @@ function onMessage(m: any) {
         addMsg('system', m.intent === 'inspect'
           ? 'Inspecting the active tab locally. Page values and embedded images stay out of model context.'
           : 'Scanning the active tab locally before planning any browser change.');
-        draftProof = { startedAt: performance.now(), redactionCount: 0, faceCount: 0, ocrEngine: null, analyzerMs: 0,
+        draftProof = { startedAt: performance.now(), pageTitle: '', pageUrl: '', redactionCount: 0, faceCount: 0,
+          ocrEngine: null, analyzerMs: 0, ocrLines: [], fieldBoxes: [],
           originalScreenshot: null, redactedScreenshot: null, disclosureReasoning: [], instructionSent: false };
       }
       break;
@@ -551,10 +520,13 @@ function onMessage(m: any) {
       void inspectCapture(shot).then(async scene => {
         send({ type: 'AUTOFILL_VISION', taskId: m.taskId, ok: scene != null });
         if (!draftProof) return;
+        draftProof.pageTitle = typeof m.pageTitle === 'string' ? m.pageTitle : '';
+        draftProof.pageUrl = typeof m.pageUrl === 'string' ? m.pageUrl : '';
         draftProof.originalScreenshot = shot;
         draftProof.ocrEngine = scene?.ocrEngine ?? null;
         draftProof.faceCount = scene?.faces.length ?? 0;
         draftProof.redactionCount = scene?.redactions.length ?? 0;
+        draftProof.ocrLines = scene?.lines ?? [];
         draftProof.analyzerMs = Math.round(performance.now() - capturedAt);
         if (shot && scene?.redactions.length) {
           draftProof.redactedScreenshot = await redactImage(shot,
@@ -577,6 +549,7 @@ function onMessage(m: any) {
         draftProof.schemaAContext = m.context ?? null;
         draftProof.disclosureReasoning = (m.reasoning ?? []) as AuditReason[];
         draftProof.instructionSent = !!m.instruction;
+        draftProof.fieldBoxes = (m.fieldBoxes ?? []) as FieldBox[];
       }
       break;
     }
@@ -807,8 +780,7 @@ form.addEventListener('submit', async (e) => {
   if (PRIVACY_PROOF_COMMAND.test(text)) {
     input.value = '';
     autosize();
-    renderPrivacyProof();
-    privacyProofDialog.showModal();
+    void openPrivacyReport();
     return;
   }
 

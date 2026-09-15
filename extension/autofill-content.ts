@@ -296,8 +296,18 @@ import { matchOrgText, normalizeOrgPolicy, removedContentPolicy, type OrgPolicy,
         const have = new Set<string>(message.availableKinds ?? []);
         const targetForm = observation.fields[0]?.node.closest('form') ?? null;
         const vh = innerHeight, vw = innerWidth;
+        // Local-display-only positions, never part of the SanitizedContext/planner boundary:
+        // each field's already-computed getBoundingClientRect() (read for inViewport just
+        // below either way), expressed as a fraction of the viewport so the "Privacy proof"
+        // report can draw an overlay on the captured screenshot without a device-pixel-ratio
+        // conversion (the screenshot covers the same visible area, so percentage-of-viewport
+        // lines up with percentage-of-image regardless of DPR).
+        const fieldBoxes: Array<{ ref: string; kind: string; sensitivity: string;
+          box: { xPct: number; yPct: number; wPct: number; hPct: number } }> = [];
         const discovered: DiscoveredField[] = observation.fields.map(f => {
           const r = f.node.getBoundingClientRect();
+          fieldBoxes.push({ ref: f.target, kind: f.fieldKind, sensitivity: f.fingerprint.sensitivity,
+            box: { xPct: r.left / vw, yPct: r.top / vh, wPct: r.width / vw, hPct: r.height / vh } });
           return {
             ref: f.target,
             kind: f.fieldKind,
@@ -311,7 +321,7 @@ import { matchOrgText, normalizeOrgPolicy, removedContentPolicy, type OrgPolicy,
         const built = buildSchemaAFromAutofill(
           discovered, message.observationId, document.querySelector('form') ? 'same_origin_form' : 'unknown',
         );
-        respond({ ok: true, context: built.context, reasoning: built.reasoning, exclusions: observation.exclusions });
+        respond({ ok: true, context: built.context, reasoning: built.reasoning, exclusions: observation.exclusions, fieldBoxes });
       } else if (message.type === 'AF_FILL') {
         if (!observation || observation.observationId !== message.observationId ||
             observation.href !== location.href || observation.version !== version) throw new Error('Stale observation');

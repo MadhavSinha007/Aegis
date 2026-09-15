@@ -525,24 +525,30 @@ test('privacy proof panel: renders real Schema A / redaction data from an actual
     await panel.locator('#sp-step-confirm-approve').click();
     await expect.poll(() => target.url(), { timeout: 20_000 }).toContain('/fixture/pradan-mock/catalog');
 
-    // Opened via the button -- reachable without disrupting the chat above.
-    await panel.locator('#sp-privacy-proof').click();
-    await expect(panel.locator('#sp-privacy-proof-dialog')).toBeVisible();
-    await expect(panel.locator('#sp-proof-banner')).toContainText('0 raw PII values in the payload sent to the planner');
-    await expect(panel.locator('#sp-proof-stats')).toContainText('2');
-    await expect(panel.locator('#sp-proof-stats')).toContainText('fields sent');
-    const payload = await panel.locator('#sp-proof-payload').textContent();
+    // Opened via the button as a dedicated full-tab report -- reachable without disrupting the
+    // chat above.
+    const [report] = await Promise.all([
+      context.waitForEvent('page'),
+      panel.locator('#sp-privacy-proof').click(),
+    ]);
+    await report.waitForLoadState('domcontentloaded');
+    await expect(report.locator('#rp-banner')).toContainText('PRIVACY GATE: PASS');
+    await expect(report.locator('#rp-banner')).toContainText('raw PII in payload sent to the planner: 0');
+    await expect(report.locator('#rp-stats')).toContainText('2');
+    const payload = await report.locator('#rp-payload').textContent();
     expect(payload).toContain('"kind"');
     expect(payload).not.toContain(REAL_USERNAME);
     expect(payload).not.toContain(REAL_PASSWORD);
+    await report.close();
 
     // The chat-command trigger reopens the SAME data, without sending anything over the wire.
-    await panel.locator('#sp-privacy-proof-dialog').getByRole('button', { name: 'Close' }).click();
-    await expect(panel.locator('#sp-privacy-proof-dialog')).toBeHidden();
     await panel.locator('#sp-input').fill('privacy proof');
-    await panel.locator('#sp-send').click();
-    await expect(panel.locator('#sp-privacy-proof-dialog')).toBeVisible();
-    await expect(panel.locator('#sp-proof-payload')).toContainText('"kind"');
+    const [report2] = await Promise.all([
+      context.waitForEvent('page'),
+      panel.locator('#sp-send').click(),
+    ]);
+    await report2.waitForLoadState('domcontentloaded');
+    await expect(report2.locator('#rp-payload')).toContainText('"kind"');
   } finally {
     await context.close();
   }

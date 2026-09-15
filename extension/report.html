@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Aegis — Privacy Proof Report</title>
+  <link rel="stylesheet" href="report.css">
+  <script type="module" src="report.js" defer></script>
+</head>
+<body>
+  <header class="rp-header">
+    <div>
+      <h1>Aegis — Privacy Proof Report</h1>
+      <p id="rp-page-meta" class="rp-page-meta">—</p>
+    </div>
+    <span class="rp-badge">local scan · nothing here left this device</span>
+  </header>
+
+  <div id="rp-banner" class="rp-banner"></div>
+
+  <div id="rp-stats" class="rp-stats"></div>
+
+  <section class="rp-grid2">
+    <div class="rp-panel">
+      <h2>Original screenshot</h2>
+      <div class="rp-imgwrap"><img id="rp-img-original" alt="Original screenshot"></div>
+    </div>
+    <div class="rp-panel">
+      <h2>Redacted screenshot <span class="rp-h2note">(what the vision check saw)</span></h2>
+      <div class="rp-imgwrap"><img id="rp-img-redacted" alt="Redacted screenshot"></div>
+    </div>
+  </section>
+
+  <section class="rp-grid2">
+    <div class="rp-panel">
+      <h2>Detected elements (overlay)</h2>
+      <div class="rp-imgwrap" id="rp-overlay-wrap">
+        <img id="rp-img-overlay" alt="Screenshot with detected regions outlined">
+        <div id="rp-overlay-boxes"></div>
+      </div>
+      <div class="rp-legend">
+        <span><i class="rp-swatch rp-swatch-red"></i> Sensitive (redacted)</span>
+        <span><i class="rp-swatch rp-swatch-green"></i> Scanned (safe)</span>
+        <span><i class="rp-swatch rp-swatch-gray"></i> Unclassified region</span>
+      </div>
+    </div>
+    <div class="rp-panel">
+      <h2>Sanitized context (Schema A) <button id="rp-copy" type="button">Copy</button></h2>
+      <pre id="rp-payload"></pre>
+    </div>
+  </section>
+
+  <p class="rp-footnote">
+    Every value above is data this run already produced — nothing on this page was recomputed
+    or re-scanned to build this report.
+  </p>
+</body>
+</html>

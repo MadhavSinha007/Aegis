@@ -59,7 +59,7 @@ await verified('models/text-recognizer.onnx', '48fc40f24f6d2a207a2b1091d3437eb3c
 await verified('models/text-recognizer-dictionary.txt', '28b2362ad4ab2dc38769aa72feb535e3a9ddb3fd2a7585a05920e6393b1dc7f7');
 await mkdir(`${outDir}/vendor`, { recursive: true });
 await mkdir(`${outDir}/models`, { recursive: true });
-for (const file of ['popup.html', 'popup.css', 'sidepanel.html', 'sidepanel.css', 'options.html', 'options.css']) await copyFile(`extension/${file}`, `${outDir}/${file}`);
+for (const file of ['popup.html', 'popup.css', 'sidepanel.html', 'sidepanel.css', 'options.html', 'options.css', 'report.html', 'report.css']) await copyFile(`extension/${file}`, `${outDir}/${file}`);
 
 // Pinned unpacked-extension key: makes the extension ID a fixed, known constant across every
 // load (rather than assigned fresh per unpacked install), so the standalone chat page (a
@@ -138,6 +138,9 @@ const configs = [
   // never calls the network itself.
   { ...common, entryPoints: ['extension/sidepanel.ts'], outfile: `${outDir}/sidepanel.js`, format: 'esm' },
   { ...common, entryPoints: ['extension/options.ts'], outfile: `${outDir}/options.js`, format: 'esm' },
+  // Privacy-proof report: a dedicated full-tab page opened on demand from the side panel.
+  // Reads a PrivacyProof object handed off via chrome.storage.local; calls no network itself.
+  { ...common, entryPoints: ['extension/report.ts'], outfile: `${outDir}/report.js`, format: 'esm' },
 ];
 // Client-vision migration Task 2: client-ocr.ts's OWN isolated entry point, built ONLY when
 // the flag is on. This is the sole thing that currently references client-ocr.ts -- no real

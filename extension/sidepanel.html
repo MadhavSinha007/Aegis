@@ -73,24 +73,6 @@
     </form>
   </dialog>
 
-  <dialog id="sp-privacy-proof-dialog" class="sp-proof-dialog">
-    <form method="dialog">
-      <h3>Privacy proof — last scan</h3>
-      <p class="sp-proof-sub">Reuses the same sanitized payload, disclosure decision, and redaction result already produced for this run — nothing here is recomputed.</p>
-      <div id="sp-proof-banner" class="sp-proof-banner"></div>
-      <div id="sp-proof-stats" class="sp-proof-stats"></div>
-      <div id="sp-proof-images" class="sp-proof-images" hidden>
-        <figure><figcaption>Original (local only)</figcaption><img id="sp-proof-original" alt="Original screenshot"></figure>
-        <figure><figcaption>Redacted (what the vision check saw)</figcaption><img id="sp-proof-redacted" alt="Redacted screenshot"></figure>
-      </div>
-      <h4>Sanitized payload sent to the planner (Schema A)</h4>
-      <pre id="sp-proof-payload"></pre>
-      <menu>
-        <button value="close">Close</button>
-      </menu>
-    </form>
-  </dialog>
-
   <div id="sp-thread" class="sp-thread" role="log" aria-live="polite" aria-label="Conversation"></div>
 
   <form id="sp-form" class="sp-composer" autocomplete="off">
