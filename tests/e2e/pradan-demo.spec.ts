@@ -482,3 +482,68 @@ test('RED TEAM (regression): a single compound "open X and log in" instruction r
     await context.close();
   }
 });
+
+test('privacy proof panel: renders real Schema A / redaction data from an actual login fill, never the raw credentials', async ({ baseURL }) => {
+  // Presentation-only feature: the panel must show data the pipeline ALREADY produced for this
+  // run (AUTOFILL_SCHEMA_A's context/reasoning, AUTOFILL_CAPTURE's SceneAnalysis), not recompute
+  // anything -- so this test drives a REAL login fill first, then opens the panel and checks its
+  // content matches that run, not a mock.
+  test.setTimeout(60_000);
+  const { context, id } = await browser();
+  const REAL_USERNAME = 'demo.researcher';
+  const REAL_PASSWORD = 'tr0ub4dor&3-hunter2-do-not-leak-me';
+  try {
+    // The analyzer service does not run in e2e -- mock its two endpoints with a clean scene, same
+    // as every other test in this file that exercises a real fill.
+    await context.route('**/health', r => r.fulfill({ json: { status: 'ok', plannerMode: 'vlm' } }));
+    const analyzerClean = { protocol: 1, ocrEngine: null, lines: [], textFindings: [], redactions: [], faces: [], faceDetection: 'ok' };
+    await context.route('http://localhost:8271/analyze/scene', r => r.fulfill({ json: analyzerClean }));
+    await context.route('http://localhost:8271/analyze/scene-text-only', r => r.fulfill({ json: analyzerClean }));
+    await context.route('**/plan-context', async r => {
+      const ctx = r.request().postDataJSON() as { fields?: Array<{ ref: string; kind: string }> };
+      const REF: Record<string, string> = { username: 'USERNAME_1', password: 'PASSWORD_1' };
+      const actions = (ctx.fields ?? []).map(f => ({ type: 'fill', ref: f.ref, value_ref: REF[f.kind] ?? null, rationale: 'x', url: null })).filter(a => a.value_ref);
+      await r.fulfill({ json: { schema_version: '1.2.1', actions } });
+    });
+
+    const target = await context.newPage();
+    await target.goto(`${baseURL}/fixture/pradan-mock/login`);
+    const panel = await context.newPage();
+    await panel.goto(`chrome-extension://${id}/sidepanel.html`);
+
+    await panel.locator('.sp-details summary').click();
+    await panel.locator('#sp-username').fill(REAL_USERNAME);
+    await panel.locator('#sp-password').fill(REAL_PASSWORD);
+    await panel.locator('#sp-username').dispatchEvent('change');
+    await panel.locator('#sp-password').dispatchEvent('change');
+
+    await panel.locator('#sp-input').fill('log in');
+    await target.bringToFront();
+    await panel.locator('#sp-send').click();
+    await expect(target.locator('#username')).toHaveValue(REAL_USERNAME, { timeout: 20_000 });
+    await expect(panel.locator('#sp-step-confirm-dialog')).toBeVisible({ timeout: 20_000 });
+    await panel.locator('#sp-step-confirm-approve').click();
+    await expect.poll(() => target.url(), { timeout: 20_000 }).toContain('/fixture/pradan-mock/catalog');
+
+    // Opened via the button -- reachable without disrupting the chat above.
+    await panel.locator('#sp-privacy-proof').click();
+    await expect(panel.locator('#sp-privacy-proof-dialog')).toBeVisible();
+    await expect(panel.locator('#sp-proof-banner')).toContainText('0 raw PII values in the payload sent to the planner');
+    await expect(panel.locator('#sp-proof-stats')).toContainText('2');
+    await expect(panel.locator('#sp-proof-stats')).toContainText('fields sent');
+    const payload = await panel.locator('#sp-proof-payload').textContent();
+    expect(payload).toContain('"kind"');
+    expect(payload).not.toContain(REAL_USERNAME);
+    expect(payload).not.toContain(REAL_PASSWORD);
+
+    // The chat-command trigger reopens the SAME data, without sending anything over the wire.
+    await panel.locator('#sp-privacy-proof-dialog').getByRole('button', { name: 'Close' }).click();
+    await expect(panel.locator('#sp-privacy-proof-dialog')).toBeHidden();
+    await panel.locator('#sp-input').fill('privacy proof');
+    await panel.locator('#sp-send').click();
+    await expect(panel.locator('#sp-privacy-proof-dialog')).toBeVisible();
+    await expect(panel.locator('#sp-proof-payload')).toContainText('"kind"');
+  } finally {
+    await context.close();
+  }
+});

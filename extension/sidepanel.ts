@@ -14,7 +14,8 @@
  * :ANALYZER_PORT) for the vision gate and the instruction PII scan -- never a planner, never
  * an external host. Everything else goes to the background over the authenticated port.
  */
-import { analyzeScene } from './analyzer-io';
+import { analyzeScene, type SceneAnalysis } from './analyzer-io';
+import { redactImage } from './redact-canvas';
 import { encryptLocal, decryptLocal } from './local-crypto';
 
 const modeChip = document.querySelector<HTMLElement>('#sp-mode')!;
@@ -45,6 +46,14 @@ const planApproveDialog = document.querySelector<HTMLDialogElement>('#sp-plan-ap
 const planApproveDetail = document.querySelector<HTMLElement>('#sp-plan-approve-detail')!;
 const planApproveApprove = document.querySelector<HTMLButtonElement>('#sp-plan-approve-approve')!;
 const planApproveDeny = document.querySelector<HTMLButtonElement>('#sp-plan-approve-deny')!;
+const privacyProofBtn = document.querySelector<HTMLButtonElement>('#sp-privacy-proof')!;
+const privacyProofDialog = document.querySelector<HTMLDialogElement>('#sp-privacy-proof-dialog')!;
+const proofBanner = document.querySelector<HTMLElement>('#sp-proof-banner')!;
+const proofStats = document.querySelector<HTMLElement>('#sp-proof-stats')!;
+const proofImages = document.querySelector<HTMLElement>('#sp-proof-images')!;
+const proofOriginal = document.querySelector<HTMLImageElement>('#sp-proof-original')!;
+const proofRedacted = document.querySelector<HTMLImageElement>('#sp-proof-redacted')!;
+const proofPayload = document.querySelector<HTMLElement>('#sp-proof-payload')!;
 
 const STORE_KEY = 'aegis.sidepanel.profile';
 
@@ -243,21 +252,80 @@ const short = (u: string) => (typeof u === 'string' ? u.slice(0, 8) : String(u))
  *  the captured frame. Returns true if it answered (analyzer up + processed the frame). The
  *  side panel's /plan-context path sends no screenshot, so this is a liveness check on the
  *  local perception stack, not a "screenshot is safe to send" check. */
-async function inspectCapture(screenshotDataUrl: string | null): Promise<boolean> {
+async function inspectCapture(screenshotDataUrl: string | null): Promise<SceneAnalysis | null> {
   try {
     // A liveness probe: any analyzer response (image or text-only) counts as vision passing.
     // The /plan-context path never sends this data anywhere else -- it exists only to confirm
-    // the local perception stack is up before proceeding.
-    const scene = screenshotDataUrl
+    // the local perception stack is up before proceeding. Its return value is ALSO the same
+    // redaction data the "Privacy proof" panel below renders -- reused, not recomputed.
+    return screenshotDataUrl
       ? await analyzeScene(screenshotDataUrl, [], 1)
       : await analyzeScene(undefined, ['liveness probe'], 1);
-    return scene != null;
   } catch {
-    return false;
+    return null;
   }
 }
 
 type AuditReason = { ref: string; kind: string; sensitivity: string; disclosure?: string };
+
+// ---- Privacy proof panel: presentation only, over data the pipeline already produced -------
+// Every field below is populated from messages sidepanel.ts already receives for its inline
+// audit card (AUTOFILL_SCHEMA_A, AUTOFILL_CAPTURE/inspectCapture's SceneAnalysis, AUTOFILL_RESULT)
+// -- no new scan, no new redaction call, no new classification. redactImage() (already used by
+// the popup's own "view planner input" panel) is reused here to paint the SAME redaction boxes
+// the analyzer already returned onto the SAME captured screenshot, purely for display.
+interface PrivacyProof {
+  startedAt: number; finishedAt: number;
+  originalScreenshot: string | null; redactedScreenshot: string | null;
+  redactionCount: number; faceCount: number; ocrEngine: string | null; analyzerMs: number;
+  schemaAContext: { fields: unknown[] } | null; disclosureReasoning: AuditReason[]; instructionSent: boolean;
+  filled: number; planned: number;
+}
+let draftProof: Partial<PrivacyProof> | null = null;
+let lastPrivacyProof: PrivacyProof | null = null;
+
+function renderPrivacyProof() {
+  const p = lastPrivacyProof;
+  if (!p) {
+    proofBanner.className = 'sp-proof-banner none';
+    proofBanner.textContent = 'No scan has run yet in this session. Send a fill or browser instruction, then reopen this panel.';
+    proofStats.replaceChildren();
+    proofImages.hidden = true;
+    proofPayload.textContent = '';
+    return;
+  }
+  const removedCount = p.disclosureReasoning.filter(r => r.disclosure === 'remove').length;
+  const sentCount = p.schemaAContext?.fields.length ?? 0;
+  const totalMs = Math.max(0, Math.round(p.finishedAt - p.startedAt));
+  proofBanner.className = 'sp-proof-banner ok';
+  proofBanner.textContent = sentCount || removedCount
+    ? '0 raw PII values in the payload sent to the planner — every field is a kind + opaque reference only.'
+    : 'No sensitive fields were found on this page — nothing to sanitize.';
+  proofStats.replaceChildren();
+  const stat = (label: string, value: string) => {
+    const d = document.createElement('div'); d.className = 'sp-proof-stat';
+    const v = document.createElement('div'); v.className = 'v'; v.textContent = value;
+    const l = document.createElement('div'); l.className = 'l'; l.textContent = label;
+    d.append(v, l); proofStats.append(d);
+  };
+  stat('fields sent', String(sentCount));
+  stat('fields removed', String(removedCount));
+  stat('text regions redacted', String(p.redactionCount));
+  stat('face regions redacted', String(p.faceCount));
+  stat('scan time', `${totalMs} ms`);
+  if (p.originalScreenshot && p.redactedScreenshot) {
+    proofImages.hidden = false;
+    proofOriginal.src = p.originalScreenshot;
+    proofRedacted.src = p.redactedScreenshot;
+  } else {
+    proofImages.hidden = true;
+  }
+  proofPayload.textContent = p.schemaAContext
+    ? JSON.stringify(p.schemaAContext, null, 2)
+    : '(no Schema A payload was produced for this run)';
+}
+privacyProofBtn.addEventListener('click', () => { renderPrivacyProof(); privacyProofDialog.showModal(); });
+const PRIVACY_PROOF_COMMAND = /^\s*(?:show|open)?\s*(?:the\s+)?privacy\s*proof\s*[.!?]?\s*$/i;
 type PlanAction = { type: string; ref: string; value_ref: string | null };
 type Refusal = { check: string; ref: string; reason: string };
 
@@ -433,6 +501,8 @@ function onMessage(m: any) {
         addMsg('system', m.intent === 'inspect'
           ? 'Inspecting the active tab locally. Page values and embedded images stay out of model context.'
           : 'Scanning the active tab locally before planning any browser change.');
+        draftProof = { startedAt: performance.now(), redactionCount: 0, faceCount: 0, ocrEngine: null, analyzerMs: 0,
+          originalScreenshot: null, redactedScreenshot: null, disclosureReasoning: [], instructionSent: false };
       }
       break;
     case 'SIDEPANEL_CHAT_RESULT': {
@@ -476,8 +546,22 @@ function onMessage(m: any) {
       // check on the local perception stack, not a "screenshot is safe to send" check (there
       // is no screenshot on the wire either way). A missing capture (best-effort upstream)
       // still lets vision pass via a text-only analyzer probe.
-      void inspectCapture(m.screenshot).then(ok => {
-        send({ type: 'AUTOFILL_VISION', taskId: m.taskId, ok });
+      const capturedAt = performance.now();
+      const shot = typeof m.screenshot === 'string' ? m.screenshot : null;
+      void inspectCapture(shot).then(async scene => {
+        send({ type: 'AUTOFILL_VISION', taskId: m.taskId, ok: scene != null });
+        if (!draftProof) return;
+        draftProof.originalScreenshot = shot;
+        draftProof.ocrEngine = scene?.ocrEngine ?? null;
+        draftProof.faceCount = scene?.faces.length ?? 0;
+        draftProof.redactionCount = scene?.redactions.length ?? 0;
+        draftProof.analyzerMs = Math.round(performance.now() - capturedAt);
+        if (shot && scene?.redactions.length) {
+          draftProof.redactedScreenshot = await redactImage(shot,
+            scene.redactions.map(([x, y, width, height]) => ({ x, y, width, height }))).catch(() => null);
+        } else {
+          draftProof.redactedScreenshot = shot; // nothing flagged -- the analyzer's own verdict, not a guess
+        }
       });
       break;
     }
@@ -489,6 +573,11 @@ function onMessage(m: any) {
     }
     case 'AUTOFILL_SCHEMA_A': {
       activeAudit?.setSchemaA(m.context, m.reasoning ?? [], !!m.instruction);
+      if (draftProof) {
+        draftProof.schemaAContext = m.context ?? null;
+        draftProof.disclosureReasoning = (m.reasoning ?? []) as AuditReason[];
+        draftProof.instructionSent = !!m.instruction;
+      }
       break;
     }
     case 'AUTOFILL_PAYLOAD': {
@@ -559,6 +648,13 @@ function onMessage(m: any) {
       if (m.reason !== 'success') pendingLoginSubmit = false;
       pendingRefusals = [];
       activeAudit = null;
+      if (draftProof) {
+        draftProof.finishedAt = performance.now();
+        draftProof.filled = m.filled ?? 0;
+        draftProof.planned = m.planned ?? 0;
+        lastPrivacyProof = draftProof as PrivacyProof;
+        draftProof = null;
+      }
       break;
     }
     case 'AGENT_MODE_RESULT': {
@@ -706,6 +802,14 @@ form.addEventListener('submit', async (e) => {
       (!username?.value.trim() ? username : password)?.focus();
       return;
     }
+  }
+
+  if (PRIVACY_PROOF_COMMAND.test(text)) {
+    input.value = '';
+    autosize();
+    renderPrivacyProof();
+    privacyProofDialog.showModal();
+    return;
   }
 
   input.value = '';

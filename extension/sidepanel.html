@@ -13,6 +13,7 @@
       <strong>Aegis Chat</strong>
       <span id="sp-mode" class="sp-pill" data-mode="general">browser agent · local Qwen</span>
     </div>
+    <button id="sp-privacy-proof" type="button" title="Show what the last scan sanitized and sent">Privacy proof</button>
     <button id="sp-new" type="button" title="New conversation">New</button>
   </header>
 
@@ -68,6 +69,24 @@
       <menu>
         <button id="sp-bypass-cancel" value="cancel">Cancel</button>
         <button id="sp-bypass-confirm" value="confirm">I understand, switch to Bypass</button>
+      </menu>
+    </form>
+  </dialog>
+
+  <dialog id="sp-privacy-proof-dialog" class="sp-proof-dialog">
+    <form method="dialog">
+      <h3>Privacy proof — last scan</h3>
+      <p class="sp-proof-sub">Reuses the same sanitized payload, disclosure decision, and redaction result already produced for this run — nothing here is recomputed.</p>
+      <div id="sp-proof-banner" class="sp-proof-banner"></div>
+      <div id="sp-proof-stats" class="sp-proof-stats"></div>
+      <div id="sp-proof-images" class="sp-proof-images" hidden>
+        <figure><figcaption>Original (local only)</figcaption><img id="sp-proof-original" alt="Original screenshot"></figure>
+        <figure><figcaption>Redacted (what the vision check saw)</figcaption><img id="sp-proof-redacted" alt="Redacted screenshot"></figure>
+      </div>
+      <h4>Sanitized payload sent to the planner (Schema A)</h4>
+      <pre id="sp-proof-payload"></pre>
+      <menu>
+        <button value="close">Close</button>
       </menu>
     </form>
   </dialog>
