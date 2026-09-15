@@ -163,12 +163,22 @@ export function observeDocument() {
     // no text for semanticRole() to match against -- its identifying text is a sibling heading
     // inside the same card, not the control itself. Only used to REACH a curated, bounded role
     // above (an instrument short name); it is never exposed to the model as raw text.
+    //
+    // BUG FIX: escalating to an ancestor and grabbing querySelector()'s FIRST heading match
+    // silently mislabeled every card in a grid once the walk reached a shared row/grid
+    // container -- EVERY instrument's icon button then reported the SAME (first) card's
+    // heading, so the planner's own "don't repeat a completed action" check treated distinct
+    // buttons as duplicates of each other and looped indefinitely. Only accept a heading when
+    // exactly ONE candidate exists at that ancestor level (high-confidence: this card's own
+    // title, not a container spanning multiple cards); stop without guessing the moment more
+    // than one shows up, rather than silently picking the wrong one.
     let cardLabel = label;
     if (!cardLabel.trim() && (node.tagName === 'A' || node.tagName === 'BUTTON' || node.getAttribute('role') === 'button')) {
       let container = node.parentElement;
       for (let depth = 0; depth < 4 && container && !cardLabel.trim(); depth++, container = container.parentElement) {
-        const heading = container.querySelector('h1,h2,h3,h4,h5,h6,[class*="title" i],[class*="header" i]');
-        cardLabel = heading?.textContent?.trim() || '';
+        const headings = container.querySelectorAll('h1,h2,h3,h4,h5,h6,[class*="title" i],[class*="header" i]');
+        if (headings.length === 1) cardLabel = headings[0].textContent?.trim() || '';
+        else if (headings.length > 1) break;
       }
     }
     const role = semanticRole(node, cardLabel);

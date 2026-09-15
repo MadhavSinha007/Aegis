@@ -65,9 +65,28 @@ describe('browser tool boundaries', () => {
     // model could never distinguish this button from any other instrument's identical button.
     const { node } = documentFixture();
     node.tagName = 'BUTTON'; node.innerText = '';
-    const card = { querySelector: (sel: string) => sel.includes('h1') ? { textContent: 'CLASS' } : null, parentElement: null };
+    const card = { querySelectorAll: (sel: string) => sel.includes('h1') ? [{ textContent: 'CLASS' }] : [], parentElement: null };
     (node as any).parentElement = card;
     expect(observeDocument().elements[0].label).toBe('instrument_class');
+  });
+  it("RED TEAM (regression): never guesses a heading once it escapes into a container spanning multiple cards", () => {
+    // The real page is a GRID of instrument cards -- escalating past the correct per-card
+    // container reaches a shared row/grid ancestor whose subtree contains EVERY card's
+    // heading. Blindly taking querySelector's first match there silently mislabeled every
+    // instrument's button as the SAME (first) instrument, which made the planner's own
+    // "don't repeat a completed action" check treat genuinely different buttons as duplicates
+    // of each other and loop forever. Ambiguous (>1 candidate) must fall back to a generic
+    // role, never guess.
+    const { node } = documentFixture();
+    vi.stubGlobal('HTMLInputElement', class {});
+    node.tagName = 'BUTTON'; node.innerText = '';
+    // depth 0: no heading in this immediate wrapper -- escalate.
+    const cardBody = { querySelectorAll: () => [], parentElement: null as any };
+    // depth 1: the shared grid ancestor -- contains every card's heading (ambiguous).
+    const grid = { querySelectorAll: (sel: string) => sel.includes('h1') ? [{ textContent: 'CLASS' }, { textContent: 'XSM' }] : [], parentElement: null };
+    cardBody.parentElement = grid;
+    (node as any).parentElement = cardBody;
+    expect(observeDocument().elements[0].label).toBe('button');
   });
   it('reports only a structural login-form role and never exposes a password ref', () => {
     const { node } = documentFixture();
