@@ -84,16 +84,26 @@ function saveProfile(el: HTMLInputElement) {
 }
 for (const el of detailInputs) el.addEventListener('change', () => {
   saveProfile(el);
-  // If an earlier instruction was intercepted specifically because USERNAME_1/PASSWORD_1
-  // were missing, and BOTH are now filled, resume it automatically -- no manual retyping.
+  // A real login form was scanned before the extension asked for missing credentials.
   if (pendingLoginResume && (el.dataset.ref === 'USERNAME_1' || el.dataset.ref === 'PASSWORD_1')) {
     const username = detailInputs.find(d => d.dataset.ref === 'USERNAME_1');
     const password = detailInputs.find(d => d.dataset.ref === 'PASSWORD_1');
     if (username?.value.trim() && password?.value.trim()) {
-      const resumeText = pendingLoginResume;
+      const resume = pendingLoginResume;
       pendingLoginResume = null;
-      input.value = resumeText;
-      form.requestSubmit();
+      const match = /,?\s*(?:and\s+)?then\b\s*|\bafter\s+that\b,?\s*/i.exec(resume.text);
+      const continuation = match ? resume.text.slice(match.index + match[0].length).trim() : '';
+      const text = continuation ? `log in, then ${continuation}` : 'log in';
+      pendingChatId = crypto.randomUUID();
+      pendingChatText = text;
+      pendingLoginSubmit = true;
+      pendingRefusals = [];
+      setBusy(true);
+      addMsg('system', 'Saved in the extension. Resuming the scanned login form automatically.');
+      send({ type: 'AUTOMATED_TURN', chatId: pendingChatId, windowId: resume.windowId,
+        targetTabId: resume.targetTabId, text,
+        entries: detailInputs.map(d => [d.dataset.ref!, d.value.trim()] as [string, string]).filter(([, v]) => v !== ''),
+        tabScope: { kind: 'user-active' } });
     }
   }
 });
@@ -310,7 +320,9 @@ let pendingContinuation: { chatId: string; text: string } | null = null;
 // download...") when it was intercepted because USERNAME_1/PASSWORD_1 weren't saved yet.
 // Auto-resumed the moment both are filled -- the user should never have to retype it
 // themselves, and the resumed instruction is the FULL original text, not just "log in".
-let pendingLoginResume: string | null = null;
+let pendingLoginResume: { text: string; targetTabId?: number; windowId?: number } | null = null;
+let pendingLoginTargetTabId: number | undefined;
+let pendingLoginWindowId: number | undefined;
 let currentAgentMode: 'confirm' | 'plan-approve' | 'bypass' = 'confirm';
 
 function setAgentModeUi(mode: string) {
@@ -587,9 +599,15 @@ function onMessage(m: any) {
         // SAME page. This is a deterministic, code-defined continuation -- not planner-driven --
         // proving the validator/mode/audit mechanism end to end without requiring the Qwen
         // planner to understand click/submit yet (that is a separate, larger scope addition).
-        const submitLogin = pendingLoginSubmit && (m.filled ?? 0) > 0;
+        const credentialsFilled = Array.isArray(m.filledValueRefs) &&
+          ['USERNAME_1', 'PASSWORD_1'].every(ref => m.filledValueRefs.includes(ref));
+        const wasLogin = pendingLoginSubmit;
+        const submitLogin = pendingLoginSubmit && credentialsFilled;
         pendingLoginSubmit = false;
-        if ((agentActionsCheckbox.checked || submitLogin) && (m.filled ?? 0) > 0) void runSubmitDemoStep();
+        if (submitLogin || (!wasLogin && agentActionsCheckbox.checked && (m.filled ?? 0) > 0))
+          void runSubmitDemoStep();
+        else if ((m.filled ?? 0) > 0 && !credentialsFilled)
+          addMsg('system', 'The login form was only partly filled. Nothing was submitted.');
       } else if (m.reason === 'no-fields') {
         activeAudit?.fail('No actionable fields exist on this page.');
         addMsg('error', 'No actionable fields exist on this page.');
@@ -605,7 +623,15 @@ function onMessage(m: any) {
         // directly rather than wrapped in the generic "Could not act on the page:" framing,
         // since this isn't a scan/read failure, just a report of what's missing.
         activeAudit?.fail(m.detail);
-        addMsg('error', m.detail);
+        const username = detailInputs.find(el => el.dataset.ref === 'USERNAME_1');
+        const password = detailInputs.find(el => el.dataset.ref === 'PASSWORD_1');
+        if (pendingLoginSubmit && (!username?.value.trim() || !password?.value.trim())) {
+          pendingLoginResume = { text: pendingChatText,
+            targetTabId: pendingLoginTargetTabId, windowId: pendingLoginWindowId };
+          document.querySelector<HTMLDetailsElement>('.sp-details')!.open = true;
+          addMsg('system', 'The extension scanned a login form. Add the missing username and password in Your details; I’ll resume automatically. Qwen receives only USERNAME_1 and PASSWORD_1 handles.');
+          (!username?.value.trim() ? username : password)?.focus();
+        } else addMsg('error', m.detail);
       } else if (m.reason === 'observation-failed') {
         const detail = typeof m.detail === 'string' && m.detail ? ` ${m.detail.slice(0, 200)}` : '';
         activeAudit?.fail(`The page could not be scanned.${detail}`);
@@ -760,22 +786,7 @@ form.addEventListener('submit', async (e) => {
   if (!text) return;
 
   const loginInstruction = DIRECT_LOGIN_INSTRUCTION.test(text) || DIRECT_LOGIN_CONTINUATION.test(text) || COMPOUND_LOGIN_INSTRUCTION.test(text);
-  if (loginInstruction) {
-    const username = detailInputs.find(el => el.dataset.ref === 'USERNAME_1');
-    const password = detailInputs.find(el => el.dataset.ref === 'PASSWORD_1');
-    if (!username?.value.trim() || !password?.value.trim()) {
-      input.value = '';
-      autosize();
-      addMsg('user', text);
-      document.querySelector<HTMLDetailsElement>('.sp-details')!.open = true;
-      // Preserve the FULL original instruction (not just "log in") -- the moment both fields
-      // are filled, resume it automatically. The user should never have to retype it.
-      pendingLoginResume = text;
-      addMsg('system', 'Add the missing username and password under Your details. They are encrypted on this device and passed to the fill pipeline only as USERNAME_1 and PASSWORD_1 — the model never sees the value. I’ll continue automatically once both are filled in.');
-      (!username?.value.trim() ? username : password)?.focus();
-      return;
-    }
-  }
+  pendingLoginResume = null;
 
   if (PRIVACY_PROOF_COMMAND.test(text)) {
     input.value = '';
@@ -814,6 +825,8 @@ form.addEventListener('submit', async (e) => {
     targetTabId = tab?.id;
     windowId = tab?.windowId;
   } catch { /* fall through -- background resolves the tab too */ }
+  pendingLoginTargetTabId = targetTabId;
+  pendingLoginWindowId = windowId;
   // No local "you have no saved values" pre-check here anymore -- an empty (or partial)
   // "Your details" panel still triggers a real scan, so the background can report SPECIFICALLY
   // which field kinds on THIS page have no saved value (see autofill-run.ts), instead of a
@@ -842,6 +855,8 @@ input.addEventListener('keydown', (e) => {
 newBtn.addEventListener('click', () => {
   send({ type: 'BROWSER_CANCEL' });
   closeBrowserConfirmation();
+  pendingLoginResume = null;
+  pendingLoginSubmit = false;
   convo = [];
   thread.replaceChildren();
   addMsg('system', 'New conversation.');

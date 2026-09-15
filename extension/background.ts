@@ -731,8 +731,10 @@ async function startLoginAutofill(
 ) {
   const send = (m: unknown) => { try { port.postMessage(m); } catch { /* closed */ } };
   if (continuation || port.name === STANDALONE_PORT_NAME) {
-    watchNextAutofillFinish((reason, filled) => {
-      if (reason === 'success' && filled > 0) {
+    watchNextAutofillFinish((reason, _filled, filledValueRefs) => {
+      const complete = reason === 'success' && ['USERNAME_1', 'PASSWORD_1']
+        .every(ref => filledValueRefs.includes(ref));
+      if (complete) {
         if (port.name === STANDALONE_PORT_NAME) {
           void submitStandaloneLogin(port, message, tabId, continuation);
         } else if (continuation) {
@@ -747,7 +749,11 @@ async function startLoginAutofill(
   const entries = port.name === STANDALONE_PORT_NAME
     ? await extensionProfileEntries()
     : message.entries?.length ? message.entries : await extensionProfileEntries();
-  void startAutofill(port, message.windowId, entries as Parameters<typeof startAutofill>[2], {
+  // A login is atomic: if either credential is missing, scan the form and ask for the
+  // missing values locally. Never fill just one field and then submit or resume.
+  const completeVault = ['USERNAME_1', 'PASSWORD_1'].every(ref => entries.some(e => e[0] === ref));
+  const loginEntries = completeVault ? entries : [];
+  void startAutofill(port, message.windowId, loginEntries as Parameters<typeof startAutofill>[2], {
     instruction, intent: 'act', tabScope: message.tabScope as never,
     targetTabId: tabId,
   });

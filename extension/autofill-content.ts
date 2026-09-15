@@ -47,7 +47,27 @@ import { matchOrgText, normalizeOrgPolicy, removedContentPolicy, type OrgPolicy,
     KIND_FOR_REF[vr] ?? EXTRA_REF_KIND[vr] ?? 'unknown';
 
   const bump = () => { version++; };
-  new MutationObserver(bump).observe(document, { subtree: true, childList: true, attributes: true });
+  // SSO pages update timers, telemetry and other DOM outside the login form while the
+  // local vision/planner runs. Only mutations that can change an issued field/click ref
+  // invalidate it. Ancestor attribute changes still count (visibility or form scope may
+  // change), as do changes inside a form containing an issued ref.
+  new MutationObserver(records => {
+    const issued = observation ? [...observation.fields.map(f => f.node), ...observation.clickables.map(c => c.node)] : [];
+    if (!issued.length) return;
+    for (const record of records) {
+      const target = record.target as Node;
+      const relevant = issued.some(node => {
+        const form = node.closest('form');
+        if (record.type === 'attributes') return target === node || target.contains(node) || node.contains(target) || !!form?.contains(target);
+        if (node.contains(target) || !!form?.contains(target)) return true;
+        // A childList mutation on <body>/<html> only matters if the changed subtree
+        // actually contained an issued ref/form; unrelated page widgets are ignored.
+        return [...record.addedNodes, ...record.removedNodes].some(changed =>
+          changed === node || changed.contains(node) || !!(form && changed.contains(form)));
+      });
+      if (relevant) { bump(); return; }
+    }
+  }).observe(document, { subtree: true, childList: true, attributes: true });
   for (const ev of ['input', 'change', 'scroll', 'resize', 'pagehide']) addEventListener(ev, bump, true);
 
   const idRefText = (ids: string | null): string =>
@@ -472,7 +492,10 @@ import { matchOrgText, normalizeOrgPolicy, removedContentPolicy, type OrgPolicy,
       // thrown error message through so it is visible in the UI and in this page's own
       // DevTools console, instead of only the opaque reason code.
       const msg = (e as Error)?.message || String(e);
-      console.error('[Aegis] content-script handler failed:', e);
+      // Staleness is an expected, fail-closed response to a changing page. Logging it as an
+      // unhandled content-script error makes Chrome's extension Errors page light up even
+      // though the background retries or stops safely.
+      if (msg !== 'Stale observation') console.error('[Aegis] content-script handler failed:', e);
       respond({ ok: false, reason: msg === 'Unsupported page' ? 'unsupported-page' : 'stale', detail: msg });
     }
   });

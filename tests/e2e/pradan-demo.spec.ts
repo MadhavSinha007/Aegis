@@ -391,18 +391,17 @@ test('SSO scan asks for missing credentials in extension details and automatical
     await panel.locator('#sp-send').click();
     await expect(panel.locator('.sp-details')).toHaveAttribute('open', '', { timeout: 20_000 });
     await expect(panel.locator('.sp-msg.system').last()).toContainText(/username and password/i);
-    // The missing-credential prompt is a LOCAL, client-side interception (sidepanel.ts) --
-    // it recognises a login-shaped instruction from the text alone and short-circuits before
-    // ever sending anything over the network, rather than spending an observe round-trip just
-    // to confirm what asking the user directly already established faster.
-    expect(goals).toHaveLength(0);
-    expect(planCalls['log in']).toBeUndefined();
-    // Filling BOTH fields auto-resumes the ORIGINAL instruction -- the user never retypes it.
+    // The extension scans the real form before opening its local credential area. Qwen
+    // does not get another planner turn in which it could propose a placeholder email.
+    expect(goals).toContain('log in');
+    expect(planCalls['log in']).toBe(1);
+    // Filling BOTH fields resumes at the scanned login page; the user never retypes it.
     await panel.locator('#sp-username').fill(username);
     await panel.locator('#sp-username').dispatchEvent('change');
     await panel.locator('#sp-password').fill(password);
     await panel.locator('#sp-password').dispatchEvent('change');
     await expect.poll(() => goals, { timeout: 20_000 }).toContain('log in');
+    expect(planCalls['log in']).toBe(1);
     await expect(target.locator('#principal')).toHaveValue(username, { timeout: 20_000 });
     await expect(target.locator('#secret')).toHaveValue(password, { timeout: 20_000 });
     await expect(panel.locator('#sp-step-confirm-dialog')).toBeVisible({ timeout: 20_000 });
