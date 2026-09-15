@@ -80,7 +80,21 @@ function saveProfile(el: HTMLInputElement) {
     await chrome.storage.local.set({ [STORE_KEY]: profile });
   }).catch(() => { /* storage unavailable -- do not expose a value through chat */ });
 }
-for (const el of detailInputs) el.addEventListener('change', () => saveProfile(el));
+for (const el of detailInputs) el.addEventListener('change', () => {
+  saveProfile(el);
+  // If an earlier instruction was intercepted specifically because USERNAME_1/PASSWORD_1
+  // were missing, and BOTH are now filled, resume it automatically -- no manual retyping.
+  if (pendingLoginResume && (el.dataset.ref === 'USERNAME_1' || el.dataset.ref === 'PASSWORD_1')) {
+    const username = detailInputs.find(d => d.dataset.ref === 'USERNAME_1');
+    const password = detailInputs.find(d => d.dataset.ref === 'PASSWORD_1');
+    if (username?.value.trim() && password?.value.trim()) {
+      const resumeText = pendingLoginResume;
+      pendingLoginResume = null;
+      input.value = resumeText;
+      form.requestSubmit();
+    }
+  }
+});
 
 // The local server owns general-chat memory for both interfaces; convo is a render copy.
 type Turn = { role: 'user' | 'assistant'; content: string };
@@ -256,6 +270,11 @@ let pendingChatId: string | null = null;
 let pendingChatText = '';
 let pendingLoginSubmit = false;
 let pendingContinuation: { chatId: string; text: string } | null = null;
+// The ORIGINAL instruction ("sign in using my saved details, then go to the catalog and
+// download...") when it was intercepted because USERNAME_1/PASSWORD_1 weren't saved yet.
+// Auto-resumed the moment both are filled -- the user should never have to retype it
+// themselves, and the resumed instruction is the FULL original text, not just "log in".
+let pendingLoginResume: string | null = null;
 let currentAgentMode: 'confirm' | 'plan-approve' | 'bypass' = 'confirm';
 
 function setAgentModeUi(mode: string) {
@@ -680,7 +699,10 @@ form.addEventListener('submit', async (e) => {
       autosize();
       addMsg('user', text);
       document.querySelector<HTMLDetailsElement>('.sp-details')!.open = true;
-      addMsg('system', 'Add the missing username and password under Your details. They are encrypted on this device and passed to the fill pipeline only as USERNAME_1 and PASSWORD_1. Then send “log in” again.');
+      // Preserve the FULL original instruction (not just "log in") -- the moment both fields
+      // are filled, resume it automatically. The user should never have to retype it.
+      pendingLoginResume = text;
+      addMsg('system', 'Add the missing username and password under Your details. They are encrypted on this device and passed to the fill pipeline only as USERNAME_1 and PASSWORD_1 — the model never sees the value. I’ll continue automatically once both are filled in.');
       (!username?.value.trim() ? username : password)?.focus();
       return;
     }
