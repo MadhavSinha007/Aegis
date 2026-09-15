@@ -78,6 +78,23 @@ describe('browser tool boundaries', () => {
     (node as any).parentElement = card;
     expect(observeDocument().elements[0].label).toBe('instrument_class');
   });
+  it("RED TEAM (regression): finds the instrument heading through the real PRADAN page's deep table layout", () => {
+    // Confirmed via the real page's devtools tree: the button sits inside a table/tbody/tr/td
+    // layout INSIDE the panel's content div, while the heading lives in a SIBLING titlebar div
+    // one level above that whole content div -- button -> td -> tr -> tbody -> table ->
+    // ui-panel-content -> ui-panel, 6 levels up, with the heading a child of ui-panel. A depth
+    // cap of 4 never reached it at all, so nothing on the real page ever got an instrument role.
+    const { node } = documentFixture();
+    vi.stubGlobal('HTMLInputElement', class {});
+    node.tagName = 'BUTTON'; node.innerText = '';
+    // The outermost (6th) ancestor is the panel itself, holding the sibling titlebar heading;
+    // everything closer to the button (td, tr, tbody, table, content div) has no heading of
+    // its own.
+    let ancestor: any = { querySelectorAll: (sel: string) => sel.includes('h1') ? [{ textContent: 'CLASS' }] : [], parentElement: null };
+    for (let i = 0; i < 5; i++) ancestor = { querySelectorAll: () => [], parentElement: ancestor };
+    (node as any).parentElement = ancestor;
+    expect(observeDocument().elements[0].label).toBe('instrument_class');
+  });
   it("RED TEAM (regression): never guesses a heading once it escapes into a container spanning multiple cards", () => {
     // The real page is a GRID of instrument cards -- escalating past the correct per-card
     // container reaches a shared row/grid ancestor whose subtree contains EVERY card's

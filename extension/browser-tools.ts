@@ -179,10 +179,17 @@ export function observeDocument() {
     // exactly ONE candidate exists at that ancestor level (high-confidence: this card's own
     // title, not a container spanning multiple cards); stop without guessing the moment more
     // than one shows up, rather than silently picking the wrong one.
+    // The real PRADAN page's cards are PrimeFaces panels: the button sits inside a
+    // table/tbody/tr/td layout INSIDE the panel's content div, while the heading lives in a
+    // SIBLING titlebar div one level above that whole content div (e.g. button -> td -> tr ->
+    // tbody -> table -> ui-panel-content -> ui-panel, with the heading a child of ui-panel,
+    // not of ui-panel-content) -- 5+ levels from the button, confirmed via the real element's
+    // devtools tree. depth<4 never reached it at all, so nothing ever got labeled. Deeper is
+    // still safe: the exactly-one-heading check above guards against ever guessing wrong.
     let cardLabel = label;
     if (!cardLabel.trim() && (node.tagName === 'A' || node.tagName === 'BUTTON' || node.getAttribute('role') === 'button')) {
       let container = node.parentElement;
-      for (let depth = 0; depth < 4 && container && !cardLabel.trim(); depth++, container = container.parentElement) {
+      for (let depth = 0; depth < 10 && container && !cardLabel.trim(); depth++, container = container.parentElement) {
         const headings = container.querySelectorAll('h1,h2,h3,h4,h5,h6,[class*="title" i],[class*="header" i]');
         if (headings.length === 1) cardLabel = headings[0].textContent?.trim() || '';
         else if (headings.length > 1) break;
