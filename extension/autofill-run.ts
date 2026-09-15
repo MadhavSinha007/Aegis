@@ -329,16 +329,36 @@ async function planViaContext(run: Run): Promise<Array<{ target: string; valueRe
   return out;
 }
 
-export async function autofillVision(run: Run | undefined, msg: { taskId: string; ok: boolean; textPixels?: number }) {
-  if (!run || active !== run || run.stage !== 'vision' || msg.taskId !== run.taskId) return;
-  const textPixels = Number.isFinite(msg.textPixels) ? (msg.textPixels as number) : 0;
-  try {
-    if (!msg.ok) fail('vision-failed');
-    run.stage = 'plan';
-    const fresh = await afSend<{ ok: boolean; origin?: string }>(run, { type: 'AF_CHECK', observationId: run.observationId });
-    if (!fresh?.ok) fail('stale');
+/** One-time recovery for a stale-observation failure. The content script's freshness check
+ *  bumps its `version` counter on ANY DOM mutation anywhere on the page (a whole-document
+ *  MutationObserver) -- deliberately broad, since it exists to catch a page swapping a field's
+ *  meaning out from under the extension between "scan" and "fill". On a real, "living" page
+ *  (session-timer JS, CSRF token refresh, telemetry) that same broad trigger fires on totally
+ *  benign background chatter too, during the several-second gap the vision gate takes. A
+ *  genuine attacker still cannot win two consecutive freshness windows in a row, so re-observing
+ *  the CURRENT page state and retrying once keeps the anti-tampering guarantee while tolerating
+ *  one round of incidental noise. Refs are freshly randomised every AF_OBSERVE call (never
+ *  reused across scans), so this must recompute `sentControls`/`pageKind` from the NEW
+ *  observation -- the caller's next attempt must not reuse anything issued before this call. */
+async function reobserve(run: Run): Promise<boolean> {
+  const observed = await afSend<{ ok: boolean; controls?: AutofillControl[]; pageKind?: string }>(
+    run, { type: 'AF_OBSERVE', observationId: run.observationId, orgPolicy: run.orgPolicy, intent: run.intent },
+  ).catch(() => null);
+  if (!observed?.ok) return false;
+  const controls = observed.controls ?? [];
+  const usable = run.intent === 'inspect' ? controls : controls.filter(c => run.availableKinds.includes(c.fieldKind));
+  if (run.intent !== 'inspect' && !usable.some(c => c.state === 'empty')) return false;
+  run.sentControls = usable;
+  run.pageKind = (['checkout', 'signup', 'form', 'unknown'] as const).includes(observed.pageKind as never)
+    ? observed.pageKind as Run['pageKind'] : 'unknown';
+  return true;
+}
 
-    if (run.intent === 'inspect') {
+async function runPlanAndFill(run: Run, textPixels: number): Promise<void> {
+  const fresh = await afSend<{ ok: boolean; origin?: string }>(run, { type: 'AF_CHECK', observationId: run.observationId });
+  if (!fresh?.ok) fail('stale');
+
+  if (run.intent === 'inspect') {
       const built = await afSend<{ ok: boolean; context?: SanitizedContext; reasoning?: unknown; exclusions?: Run['exclusions'] }>(run, {
         type: 'AF_SCHEMA_A', observationId: run.observationId, availableKinds: run.availableKinds,
       });
@@ -428,6 +448,20 @@ export async function autofillVision(run: Run | undefined, msg: { taskId: string
     if (result.refusals?.length) post(run, { type: 'AUTOFILL_REFUSALS', refusals: result.refusals });
     finishAutofill(run, 'success', result.filled ?? 0, plannedCount, run.skippedNote || undefined,
       result.filledValueRefs ?? []);
+}
+
+export async function autofillVision(run: Run | undefined, msg: { taskId: string; ok: boolean; textPixels?: number }) {
+  if (!run || active !== run || run.stage !== 'vision' || msg.taskId !== run.taskId) return;
+  const textPixels = Number.isFinite(msg.textPixels) ? (msg.textPixels as number) : 0;
+  try {
+    if (!msg.ok) fail('vision-failed');
+    run.stage = 'plan';
+    try {
+      await runPlanAndFill(run, textPixels);
+    } catch (e) {
+      if (!(e instanceof RunError) || e.reason !== 'stale' || !(await reobserve(run).catch(() => false))) throw e;
+      await runPlanAndFill(run, textPixels); // one retry against the freshly re-observed page
+    }
   } catch (e) {
     finishAutofill(run, e instanceof RunError ? e.reason : 'stale');
   }
