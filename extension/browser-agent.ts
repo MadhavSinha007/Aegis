@@ -100,7 +100,16 @@ export async function runBrowserChat(
     for (let step = 0; step < 12; step++) {
       run.controller.signal.throwIfAborted();
       post(run, { type: 'BROWSER_PROGRESS', text: step ? 'Checking the next step…' : 'Understanding your request…' });
-      const planned = await api('plan', { protocolVersion: 2, runId, observation, results }, run.controller.signal);
+      const signInLinks = options.onLoginForm && session.observation?.pageRoles?.includes('login_form') !== true
+        ? session.observation?.elements.filter(element => element.label === 'login_link') ?? [] : [];
+      const clickedSignIn = results.some(result => result.action.kind === 'click' && result.target === 'login_link');
+      // The public Chandrayaan page can show both Login/Signup and Browse and Download.
+      // For an active sign-in task, the unique observed login control is the only
+      // grounded next step. Do it locally so a slow/stale backend planner cannot send
+      // the agent around the data menus or claim that navigation itself authenticated.
+      const planned = signInLinks.length === 1 && !clickedSignIn
+        ? { action: { kind: 'click' as const, ref: signInLinks[0].ref } }
+        : await api('plan', { protocolVersion: 2, runId, observation, results }, run.controller.signal);
       const action: BrowserAction = planned.action;
       run.controller.signal.throwIfAborted();
       if (action.kind === 'chat') {
@@ -139,7 +148,12 @@ export async function runBrowserChat(
         results.push({ action, target, outcome: outcome.slice(0, 1200) });
         post(run, { type: 'BROWSER_PROGRESS', text: outcome });
         run.controller.signal.throwIfAborted();
-        observation = session.observation ?? await observeBrowser(session, excludeTabId);
+        // A click that navigates (an <a href>, a submit button) does not itself refresh
+        // session.observation -- only an explicit 'observe' action does. The login-form
+        // handoff below reads session.observation, so a login-tagged run must always get a
+        // real re-scan here; otherwise a click straight off a login link is checked against
+        // the PRE-click page and the handoff (or the next plan call) sees stale data.
+        observation = options.onLoginForm ? await observeBrowser(session, excludeTabId) : session.observation ?? await observeBrowser(session, excludeTabId);
         if (planned.completeAfterAction === true && !options.onLoginForm) {
           answer = 'Opened the requested page.';
           break;

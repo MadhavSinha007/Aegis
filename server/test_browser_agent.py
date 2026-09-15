@@ -113,6 +113,22 @@ def test_browser_commands_observe_before_calling_model(monkeypatch, order):
     assert action.kind == 'observe'
 
 
+def test_signin_from_public_chandrayaan_page_chooses_login_signup_before_browse(monkeypatch):
+    async def should_not_run(**kwargs):
+        raise AssertionError('the observed login link determines this next action')
+    monkeypatch.setattr(browser_planner, 'chat_with_vlm', should_not_run)
+    action = asyncio.run(browser_planner.plan_browser(
+        base_url='http://localhost:8080', order='log in', history=[],
+        observation={'pageRoles': [], 'elements': [
+            {'ref': 'browse:1', 'label': 'browse_download'},
+            {'ref': 'signin:1', 'label': 'login_link'},
+            {'ref': 'ch2:1', 'label': 'chandrayaan_2'},
+        ]},
+        results=[{'action': {'kind': 'observe'}, 'target': 'observe', 'outcome': 'Page observed.'}],
+    ))
+    assert action.model_dump(exclude_none=True) == {'kind': 'click', 'ref': 'signin:1'}
+
+
 def test_actionable_chat_fallback_is_retried_then_rejected(monkeypatch):
     calls = []
     async def fake(**kwargs):

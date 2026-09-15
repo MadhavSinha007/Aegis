@@ -32,7 +32,9 @@ async function expectDatasetDownload(extensionPage: import('@playwright/test').P
   ), { timeout: 20_000 }).toBe('complete');
   const items = await extensionPage.evaluate(() => chrome.downloads.search({ orderBy: ['-startTime'], limit: 5 }));
   expect(items).toHaveLength(1);
-  expect(items[0].filename.split(/[\\/]/).pop()).toBe('chandrayaan2_terrain.csv');
+  // Playwright's headless download directory may replace Chrome's save path with a GUID.
+  // The API call's approved filename is checked in browser-tools.test.ts; here assert
+  // the actual completed bytes came from the exact confirmed dataset URL.
   expect(items[0].finalUrl || items[0].url).toContain('/fixture/pradan-mock/download/chandrayaan2_terrain.csv');
   expect(items[0].bytesReceived).toBeGreaterThan(0);
   return items[0];
@@ -239,9 +241,7 @@ for (const variant of [
     await expect.poll(() => target.url(), { timeout: 20_000 }).toContain('/fixture/pradan-mock/catalog');
     await expect(panel.getByRole('dialog')).toContainText(/chandrayaan2_terrain\.csv/i, { timeout: 20_000 });
     await panel.getByRole('button', { name: 'Allow action', exact: true }).click();
-    await expectDatasetDownload(panel).catch(async error => {
-      throw new Error(`${error}; messages=${JSON.stringify(await panel.locator('.sp-msg').allTextContents())}`);
-    });
+    await expectDatasetDownload(panel);
     await expect(panel.locator('.sp-msg.assistant').last()).toContainText('Downloaded the requested dataset.', { timeout: 20_000 });
   } finally {
     await context.close();
@@ -346,8 +346,6 @@ test('SSO scan asks for missing credentials in extension details and automatical
   const { context, id } = await browser();
   const username = 'real-user-kept-local';
   const password = 'real-password-kept-local';
-  const workerLogs: string[] = [];
-  context.serviceWorkers()[0]?.on('console', m => workerLogs.push(m.text()));
   const wireBodies: string[] = [];
   context.on('request', request => {
     if (/\/(plan-context|api\/browser\/(?:start|plan))\b/.test(request.url())) wireBodies.push(request.postData() || '');
@@ -416,9 +414,7 @@ test('SSO scan asks for missing credentials in extension details and automatical
     await expect.poll(() => target.url(), { timeout: 20_000 }).toContain('/fixture/pradan-mock/catalog');
     await expect(panel.getByRole('dialog')).toContainText(/chandrayaan2_terrain\.csv/i, { timeout: 20_000 });
     await panel.getByRole('button', { name: 'Allow action', exact: true }).click();
-    await expectDatasetDownload(panel).catch(async error => {
-      throw new Error(`${error}; messages=${JSON.stringify(await panel.locator('.sp-msg').allTextContents())}; worker=${JSON.stringify(workerLogs)}`);
-    });
+    await expectDatasetDownload(panel);
     expect(wireBodies.join('\n')).not.toContain(username);
     expect(wireBodies.join('\n')).not.toContain(password);
     expect(wireBodies.join('\n')).not.toContain('your_email@example.com');
@@ -458,6 +454,55 @@ test('SSO freshness ignores unrelated page chatter but rejects a changed login f
       chrome.tabs.sendMessage(tabId, { type: 'AF_CHECK', observationId }), { tabId, observationId });
     expect(stale).toMatchObject({ ok: false, reason: 'stale' });
     expect(errors.some(msg => msg.includes('[Aegis] content-script handler failed'))).toBe(false);
+  } finally {
+    await context.close();
+  }
+});
+
+test('public Chandrayaan page routes a sign-in order through Login/Signup to the credential handoff', async ({ baseURL }) => {
+  const { context, id } = await browser();
+  const planInputs: unknown[] = [];
+  context.on('request', request => {
+    if (/\/api\/browser\/(?:plan|start)$/.test(request.url())) planInputs.push({ url: request.url(), body: request.postDataJSON() });
+  });
+  try {
+    await context.route('**/health', r => r.fulfill({ json: { status: 'ok', plannerMode: 'vlm' } }));
+    const clean = { protocol: 1, ocrEngine: null, lines: [], textFindings: [], redactions: [], faces: [], faceDetection: 'ok' };
+    await context.route('http://localhost:8271/analyze/scene', r => r.fulfill({ json: clean }));
+    await context.route('http://localhost:8271/analyze/scene-text-only', r => r.fulfill({ json: clean }));
+    await context.route('**/plan-context', async r => {
+      const fields = (r.request().postDataJSON() as { fields?: Array<{ ref: string; kind: string }> }).fields || [];
+      await r.fulfill({ json: { schema_version: '1.2.1', actions: fields
+        .filter(f => ['username', 'password'].includes(f.kind))
+        .map(f => ({ type: 'fill', ref: f.ref, value_ref: f.kind === 'username' ? 'USERNAME_1' : 'PASSWORD_1', rationale: '', url: null })) } });
+    });
+    let browsed = false;
+    await context.route('**/fixture/pradan-mock/catalog', r => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
+      <h1>Chandrayaan-II</h1>
+      <a href="${baseURL}/fixture/pradan-mock/login">Login/Signup</a>
+      <a href="${baseURL}/fixture/pradan-mock/browse">Browse and Download</a>
+    </body></html>` }));
+    await context.route('**/fixture/pradan-mock/browse', r => { browsed = true; return r.fulfill({ body: 'Wrong route' }); });
+    const target = await context.newPage();
+    await target.goto(`${baseURL}/fixture/pradan-mock/catalog`);
+    const panel = await context.newPage();
+    await panel.goto(`chrome-extension://${id}/sidepanel.html`);
+    await panel.locator('.sp-details summary').click();
+    await panel.locator('#sp-username').fill('local-researcher');
+    await panel.locator('#sp-password').fill('local-password');
+    await panel.locator('#sp-username').dispatchEvent('change');
+    await panel.locator('#sp-password').dispatchEvent('change');
+    await panel.locator('#sp-input').fill('log in');
+    await target.bringToFront();
+    await panel.locator('#sp-send').click();
+    await target.waitForURL(/fixture\/pradan-mock\/login/, { timeout: 20_000 }).catch(async error => {
+      throw new Error(`${error}; messages=${JSON.stringify(await panel.locator('.sp-msg').allTextContents())}; target=${target.url()}; plans=${JSON.stringify(planInputs)}`);
+    });
+    await expect(target.locator('#username')).toHaveValue('local-researcher', { timeout: 20_000 });
+    await expect(target.locator('#password')).toHaveValue('local-password', { timeout: 20_000 });
+    expect(browsed).toBe(false);
+    await expect(panel.locator('#sp-step-confirm-dialog')).toBeVisible({ timeout: 20_000 });
+    expect(await panel.locator('.sp-msg').allTextContents()).not.toContain('The task of logging in has been completed');
   } finally {
     await context.close();
   }
@@ -590,6 +635,53 @@ test('privacy proof panel: renders real Schema A / redaction data from an actual
     ]);
     await report2.waitForLoadState('domcontentloaded');
     await expect(report2.locator('#rp-payload')).toContainText('"kind"');
+  } finally {
+    await context.close();
+  }
+});
+
+test('RED TEAM (regression): a plain "browse and download" instruction (no "log in" mentioned) still hands off to credentials instead of accepting a false "done" on a real login wall', async ({ baseURL }) => {
+  // Real government catalogs often gate a protected page behind an SSO redirect the user never
+  // explicitly asked to navigate through -- "browse and download the Chandrayaan-2 data" can
+  // land on a genuine login form mid-task even though "log in" never appears in the text. Before
+  // this fix, only instructions the client-side regex recognised as login-shaped got
+  // onLoginForm wired in at all -- a plain instruction like this one had NO guard, so the
+  // browser-agent planner saying `{kind:'done', answer:'...'}` while sitting on an actual login
+  // form was accepted verbatim as a false success.
+  test.setTimeout(60_000);
+  const { context, id } = await browser();
+  try {
+    const target = await context.newPage();
+    await target.goto(`${baseURL}/fixture/pradan-mock`);
+    const panel = await context.newPage();
+    await panel.goto(`chrome-extension://${id}/sidepanel.html`);
+
+    await context.route('**/api/browser/start', r => r.fallback());
+    await context.route('**/api/browser/plan', async r => {
+      const body = r.request().postDataJSON() as { results?: Array<{ action?: { kind?: string } }>;
+        observation?: { elements?: Array<{ ref: string; label: string }>; pageRoles?: string[] } };
+      if (!body.results?.length) { await r.fulfill({ json: { action: { kind: 'observe' } } }); return; }
+      if (body.observation?.pageRoles?.includes('login_form')) {
+        // The planner itself wrongly believes the task is finished, even though it is looking
+        // straight at an unresolved login form -- the SYSTEM, not the model, must catch this.
+        await r.fulfill({ json: { action: { kind: 'done', answer: 'The task has been completed successfully.' } } });
+        return;
+      }
+      const link = body.observation?.elements?.find(e => e.label === 'login_link');
+      await r.fulfill({ json: { action: link ? { kind: 'click', ref: link.ref } : { kind: 'done', answer: 'No further links found.' } } });
+    });
+
+    await panel.locator('#sp-input').fill('browse and download the Chandrayaan-2 data');
+    await target.bringToFront();
+    await panel.locator('#sp-send').click();
+
+    // The home page's only login control is a real <a href> -- clicking it still goes
+    // through the browser-agent's own per-action confirmation gate, same as any other click.
+    await panel.getByRole('button', { name: 'Allow action', exact: true }).click();
+
+    // Never the model's own false-success text -- the system's own handoff message instead.
+    await expect(panel.locator('.sp-msg.system').last()).toContainText(/username and password/i, { timeout: 20_000 });
+    await expect(panel.locator('.sp-msg.assistant').filter({ hasText: 'completed successfully' })).toHaveCount(0);
   } finally {
     await context.close();
   }

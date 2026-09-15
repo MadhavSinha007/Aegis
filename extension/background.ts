@@ -492,7 +492,14 @@ function handlePrivacyPort(port: chrome.runtime.Port) {
         // the browser service so its existing single-navigation completion path applies and
         // Qwen never has to guess what "PRADAN" means.
         const browserOrder = namedPradan && navigateTarget ? `open ${navigateTarget}` : text;
-        void runBrowserChat(port, message.chatId, browserOrder, () => plainChat(port, message.chatId, text));
+        // A pure "open X" can still land on a login wall mid-navigation (a protected catalog
+        // page redirecting through SSO) even though the instruction never said "log in" --
+        // hand off to the credential pipeline the same way an explicit login instruction does,
+        // resuming the SAME original text afterward, instead of letting the browser-agent
+        // planner silently declare "done" while actually blocked behind an unresolved form.
+        void runBrowserChat(port, message.chatId, browserOrder, () => plainChat(port, message.chatId, text), {
+          onLoginForm: tabId => startLoginAutofill(port, message, browserOrder, tabId, text),
+        });
       } else if (intent === 'act' && (isDirectLogin || isLoginWithContinuation)) {
         if (port.name === STANDALONE_PORT_NAME) {
           void runStandaloneLoginBrowser(port, message, text, continuation);
@@ -504,7 +511,11 @@ function handlePrivacyPort(port: chrome.runtime.Port) {
       } else if (intent === 'act' && !usesSavedDetails) {
         // Generic clicks/search-box interactions use the browser agent's extension-sanitized
         // semantic observation. Personal-data/form fills stay in the vault/Schema-A path.
-        void runBrowserChat(port, message.chatId, text, () => plainChat(port, message.chatId, text));
+        // Same login-wall handoff as the navigate branch above -- "browse to download X" can
+        // hit a protected page's SSO redirect without ever having said "log in".
+        void runBrowserChat(port, message.chatId, text, () => plainChat(port, message.chatId, text), {
+          onLoginForm: tabId => startLoginAutofill(port, message, text, tabId, text),
+        });
       } else {
         void (async () => startAutofill(port, message.windowId,
           port.name === STANDALONE_PORT_NAME ? await extensionProfileEntries() : message.entries ?? [], {

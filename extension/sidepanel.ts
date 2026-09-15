@@ -627,7 +627,13 @@ function onMessage(m: any) {
         activeAudit?.fail(m.detail);
         const username = detailInputs.find(el => el.dataset.ref === 'USERNAME_1');
         const password = detailInputs.find(el => el.dataset.ref === 'PASSWORD_1');
-        if (pendingLoginSubmit && (!username?.value.trim() || !password?.value.trim())) {
+        // `pendingLoginSubmit` alone only covers instructions the client recognised as
+        // login-shaped BEFORE the page was ever scanned. A plain "browse and download X" can
+        // still land on a real login wall mid-task -- the scan result itself (this exact
+        // detail text, built from the ACTUAL page's field kinds) is the structural proof that
+        // this is a login form, regardless of how the user originally phrased the request.
+        const reachedLoginForm = pendingLoginSubmit || /\bPassword\b/.test(m.detail);
+        if (reachedLoginForm && (!username?.value.trim() || !password?.value.trim())) {
           pendingLoginResume = { text: pendingChatText,
             targetTabId: pendingLoginTargetTabId, windowId: pendingLoginWindowId };
           document.querySelector<HTMLDetailsElement>('.sp-details')!.open = true;

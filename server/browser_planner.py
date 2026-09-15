@@ -101,7 +101,7 @@ _BROWSER_ACTIVITY = re.compile(
     r'^\s*(?:(?:please|can you|could you|can u|would you)\s+)?(?:'
     r'fill|click|type|select|press|scroll|download|upload|submit|log\s*in|sign\s*in|'
     r'(?:read|summarize|summarise|inspect|scan)\s+(?:this|the|current)|'
-    r'(?:go|navigate|proceed|continue)\s+to\s+(?:the\s+)?(?:login|sign.?in|catalog|data|imagery|dataset|download|chandrayaan)'
+    r'(?:go|navigate|proceed|continue)\s+to\s+(?:the\s+)?(?:login|sign.?in|catalog|data|imagery|dataset|download|chandrayaan|astrosat)'
     r')\b',
     re.I,
 )
@@ -185,6 +185,10 @@ def single_navigation_target(order: str) -> str | None:
     return target if '://' in target else f'https://{target}'
 
 
+def direct_signin_order(order: str) -> bool:
+    return bool(re.match(r'^\s*(?:(?:please|can you|could you|can u)\s+)?(?:log\s*in|login|sign\s*in)\b', order, re.I))
+
+
 async def plan_browser(*, base_url, order, history, observation, results, first_step=False):
     # Ground explicit control commands in the current page before choosing a tool.
     if first_step and requires_browser_activity(order):
@@ -196,6 +200,19 @@ async def plan_browser(*, base_url, order, history, observation, results, first_
     completed_answer = completed_single_browser_order(order, results)
     if completed_answer:
         return BrowserAction(kind='done', answer=completed_answer)
+    # On a public catalog/mission page, a request to authenticate has one grounded next
+    # control: Login/Signup. Do not let the model wander through Browse and Download or
+    # call navigation clicks proof of sign-in. The extension owns the credential handoff
+    # once a login_form observation appears.
+    if direct_signin_order(order) and isinstance(observation, dict) and \
+            'login_form' not in observation.get('pageRoles', []):
+        links = [item for item in observation.get('elements', [])
+                 if isinstance(item, dict) and item.get('label') == 'login_link' and item.get('ref')]
+        already_clicked = any(isinstance(result, dict) and isinstance(result.get('action'), dict) and
+                              result.get('target') == 'login_link' and result['action'].get('kind') == 'click'
+                              for result in results)
+        if len(links) == 1 and not already_clicked:
+            return BrowserAction(kind='click', ref=links[0]['ref'])
     # Browser planning deliberately excludes shared conversation history. The immutable primary
     # goal, latest observation, and this run's verified actions are sufficient and prevent stale
     # chat/refusal text from steering a later browser step.
@@ -216,7 +233,8 @@ Use only current refs. Never invent URLs, refs, text values, or completed action
 For login, explore the relevant section when the home page has no login link, then choose the login or browse/download
 entry on the next page. The extension AUTOMATICALLY observes after every action: the supplied observation is already fresh.
 Do not choose observe when observation.elements is nonempty; choose a goal-relevant click or another productive action.
-The extension handles saved credentials when login_form appears.
+For a sign-in order, choose a visible login_link before Browse and Download. A Browse and Download click is not
+authentication. The extension handles saved credentials when login_form appears.
 Never use fill for passwords. Do not return chat: this is already an active browser task.
 Return done only when verified results prove the goal, or explain that the current controls cannot advance it.
 Download only one observed file explicitly requested by the user. The executor handles confirmation.
