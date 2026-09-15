@@ -41,6 +41,7 @@ const OTHER_PERSON = /\b(father|mother|spouse|husband|wife|guardian|parent|nomin
 // Checked in order: specific kinds first, the bare "name" fallback last so "company name"
 // resolves to organization, not name.
 const HEURISTICS: Array<[RegExp, FieldKind]> = [
+  [/\b(coordinates?|latitude|longitude|lat[\s_/-]*long?|gps|geolocation)\b/, 'coordinate'],
   [/\b(company|organi[sz]ation|organisation|business[\s_-]?name|employer|firm|institution)\b/, 'organization'],
   [/\b(first[\s_-]?name|fname|forename|given[\s_-]?name|christian[\s_-]?name)\b/, 'given-name'],
   [/\b(last[\s_-]?name|lname|surname|family[\s_-]?name)\b/, 'family-name'],

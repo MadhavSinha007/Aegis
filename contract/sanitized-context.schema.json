@@ -39,7 +39,7 @@
             "enum": [
               "given_name", "family_name", "full_name", "email", "phone",
               "street_address", "address_line2", "city", "region", "postal_code",
-              "country", "organization", "otp", "password", "unknown"
+              "country", "organization", "coordinate", "org_defined", "otp", "password", "username", "unknown"
             ]
           },
           "sensitivity": {

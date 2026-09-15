@@ -22,7 +22,7 @@ const goodContext = (): SanitizedContext => ({
 
 const goodPlan = (): ActionPlan => ({
   schema_version: '1.2.1',
-  actions: [{ type: 'fill', ref: UUID_B, value_ref: 'EMAIL_1', rationale: 'email field is empty and a value is held locally' }],
+  actions: [{ type: 'fill', ref: UUID_B, value_ref: 'EMAIL_1', rationale: 'email field is empty and a value is held locally', url: null }],
 });
 
 describe('SanitizedContext (Schema A)', () => {
@@ -92,8 +92,35 @@ describe('ActionPlan (Schema B)', () => {
   it('accepts a null value_ref for a non-value action', () => {
     expect(() => assertActionPlan({
       schema_version: '1.2.1',
-      actions: [{ type: 'submit', ref: UUID_B, value_ref: null, rationale: 'all required fields are filled' }],
+      actions: [{ type: 'submit', ref: UUID_B, value_ref: null, rationale: 'all required fields are filled', url: null }],
     })).not.toThrow();
+  });
+
+  it('accepts a conforming navigate action (ref "*", non-null url)', () => {
+    expect(() => assertActionPlan({
+      schema_version: '1.2.1',
+      actions: [{ type: 'navigate', ref: '*', value_ref: null, rationale: 'go to the confirmed checkout page', url: 'https://shop.example.test/checkout' }],
+    })).not.toThrow();
+  });
+
+  it('rejects a navigate action with a non-"*" ref', () => {
+    expect(() => assertActionPlan({
+      schema_version: '1.2.1',
+      actions: [{ type: 'navigate', ref: UUID_B, value_ref: null, rationale: 'go to checkout', url: 'https://shop.example.test/checkout' }],
+    })).toThrow(ContractViolation);
+  });
+
+  it('rejects a navigate action with a null url', () => {
+    expect(() => assertActionPlan({
+      schema_version: '1.2.1',
+      actions: [{ type: 'navigate', ref: '*', value_ref: null, rationale: 'go to checkout', url: null }],
+    })).toThrow(ContractViolation);
+  });
+
+  it('rejects a non-navigate action carrying a non-null url', () => {
+    const p = goodPlan();
+    (p.actions[0] as unknown as Record<string, unknown>).url = 'https://evil.example.test';
+    expect(() => assertActionPlan(p)).toThrow(ContractViolation);
   });
 
   it('rejects an action carrying a literal value property', () => {
@@ -114,9 +141,38 @@ describe('ActionPlan (Schema B)', () => {
     expect(() => assertActionPlan(p)).toThrow(ContractViolation);
   });
 
+  it('accepts PASSWORD_1 as a conforming reference handle (never a literal value)', () => {
+    const p = goodPlan();
+    p.actions[0].value_ref = 'PASSWORD_1';
+    expect(() => assertActionPlan(p)).not.toThrow();
+  });
+
+  it('rejects a value_ref shaped like a real password containing an @ (LOOKS_LIKE_VALUE catches this shape)', () => {
+    const p = goodPlan();
+    p.actions[0].value_ref = 'Str0ngP@ss'; // the '@' trips the same literal-value heuristic emails/handles do
+    expect(() => assertActionPlan(p)).toThrow(ContractViolation);
+  });
+
+  it('a real-looking password value_ref is rejected by the base pattern (^[A-Z][A-Z0-9_]*_[0-9]+$), independent of the extra LOOKS_LIKE_VALUE heuristic', () => {
+    // Schema-shape guarantee, stronger than it first looks: value_ref's JSON-schema `pattern`
+    // requires UPPERCASE_WORDS_N (letters/digits/underscore, ending _<digits>) -- an ordinary
+    // password like "mypassword123" (lowercase, no such shape) fails this FIRST, before
+    // LOOKS_LIKE_VALUE's extra @/digit-run/whitespace check even runs. The two guards are
+    // layered: the base pattern rejects almost anything that isn't actually REF_STYLE_N;
+    // LOOKS_LIKE_VALUE additionally catches a value that HAPPENS to be shaped like a valid ref
+    // (e.g. "PASSWORD1_2" containing digits) but still looks like real content. Together they
+    // make it very hard for a resolved value to ever pass as value_ref -- but the actual,
+    // structural guarantee is still upstream: the planner/resolver discipline covered in
+    // tests/local-validator.test.ts's "no-plaintext-leak proof" suite -- the vault only ever
+    // hands a resolved value to a DOM write, post-validation, never back into any message.
+    const p = goodPlan();
+    p.actions[0].value_ref = 'mypassword123';
+    expect(() => assertActionPlan(p)).toThrow(ContractViolation);
+  });
+
   it('rejects an unknown action type', () => {
     const p = goodPlan();
-    (p.actions[0] as unknown as Record<string, unknown>).type = 'navigate';
+    (p.actions[0] as unknown as Record<string, unknown>).type = 'download'; // never implemented, out of scope
     expect(() => assertActionPlan(p)).toThrow(ContractViolation);
   });
 

@@ -6,6 +6,12 @@ const inverse = Object.fromEntries(Object.entries(REF_FOR_KIND).map(([k, v]) => 
 const kindOf = (r: ValueRef) => inverse[r];
 
 describe('AutofillVault', () => {
+  it('resolves a coordinate handle locally exactly once', () => {
+    const vault = new AutofillVault([['COORD_1', '12.9715987, 77.594566']]);
+    expect(vault.resolve('COORD_1')).toBe('12.9715987, 77.594566');
+    expect(() => vault.resolve('COORD_1')).toThrow(/already resolved/i);
+  });
+
   it('keeps only non-empty string values and reports their kinds', () => {
     const v = new AutofillVault([
       ['GIVEN_NAME_1', 'Ada'], ['EMAIL_1', '  '], ['TEL_1', ''], ['ADDRESS_LEVEL2_1', 'London'],

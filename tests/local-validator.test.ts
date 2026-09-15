@@ -27,6 +27,9 @@ const ctx = (o: Partial<ValidationContext> = {}): ValidationContext => ({
   formActionOrigin: { [REF]: null },
   valueRefKind: (vr) => (vr === 'EMAIL_1' ? 'email' : vr === 'AADHAAR_1' ? 'aadhaar' : vr === 'ADDRESS_LINE1_1' ? 'address-line1' : 'unknown'),
   confirmedHighOrigins: new Set(),
+  confirmedNavigationUrls: new Set(),
+  allowlistedNavigationUrls: new Set(),
+  confirmedSubmitRefs: new Set(),
   ...o,
 });
 
@@ -196,18 +199,43 @@ describe('6. Sensitivity ceiling — CRITICAL vs HIGH differ in confirmation fri
     expect(r.refusals.some(y => y.check === 'critical-confirm')).toBe(true);
   });
 
-  it('password fills are NEVER auto-approved, even with confirmation', () => {
+  it('password is reference-resolved via PASSWORD_1 and requires CRITICAL confirm-every-time (never never-autofill, never remembered)', () => {
     const c = ctx({
       fingerprints: { [REF]: fp({ type: 'password', kind: 'password', sensitivity: 'critical' }) },
       live: { [REF]: fp({ type: 'password', kind: 'password', sensitivity: 'critical' }) },
       valueRefKind: () => 'password',
+      // A HIGH-tier confirmation already granted for this origin must NOT satisfy password's
+      // own CRITICAL gate -- confirmedHighOrigins is deliberately never consulted for it.
       confirmedHighOrigins: new Set(['https://shop.example']),
     });
     const r = validateActionPlan(plan([fill({ value_ref: 'PASSWORD_1' })]), SCAN, c);
-    const x = r.refusals.find(y => y.check === 'never-autofill');
+    expect(r.refusals.some(y => y.check === 'never-autofill')).toBe(false); // password is NOT hard-refused
+    const x = r.refusals.find(y => y.check === 'critical-confirm');
     expect(x).toBeTruthy();
-    expect(x!.needsConfirmation).toBeUndefined(); // hard refuse, no path
-    expect(r.refusals.some(y => y.check === 'critical-confirm')).toBe(false); // never-autofill wins
+    expect(x!.needsConfirmation).toBe(true);
+  });
+  it('a password fill is approved once confirmed, still via PASSWORD_1 (never a literal value_ref)', () => {
+    const c = ctx({
+      fingerprints: { [REF]: fp({ type: 'password', kind: 'password', sensitivity: 'critical' }) },
+      live: { [REF]: fp({ type: 'password', kind: 'password', sensitivity: 'critical' }) },
+      valueRefKind: () => 'password',
+    });
+    const r = validateActionPlan(plan([fill({ value_ref: 'PASSWORD_1' })]), SCAN, c);
+    // Allowed only insofar as the SOLE refusal is the confirmable critical-confirm gate --
+    // the caller (content script) treats that as "fillable once the user approves", same
+    // discipline as every other CRITICAL kind.
+    expect(r.refuse).toHaveLength(1);
+    expect(r.refuse[0].refusals.every(x => x.check === 'critical-confirm' && x.needsConfirmation)).toBe(true);
+  });
+  it('a literal (non-reference) value_ref is refused for a password field by kind-mismatch, same as any other kind', () => {
+    const c = ctx({
+      fingerprints: { [REF]: fp({ type: 'password', kind: 'password', sensitivity: 'critical' }) },
+      live: { [REF]: fp({ type: 'password', kind: 'password', sensitivity: 'critical' }) },
+      valueRefKind: () => 'unknown', // an unrecognised/invented handle, not the real PASSWORD_1 reference
+    });
+    const r = validateActionPlan(plan([fill({ value_ref: 'hunter2' })]), SCAN, c);
+    expect(r.allow).toHaveLength(0);
+    expect(r.refusals.some(x => x.check === 'kind-mismatch')).toBe(true);
   });
   it('otp fills are NEVER auto-approved', () => {
     const c = ctx({
@@ -231,5 +259,221 @@ describe('combining — a hostile plan is refused on multiple grounds', () => {
     expect(r.allow).toHaveLength(0);
     expect(r.refuse[0].refusals.length).toBeGreaterThanOrEqual(1);
     expect(r.refusals.every(x => typeof x.reason === 'string' && x.reason.length > 0)).toBe(true);
+  });
+});
+
+const navigate = (o: Partial<PlannedActionLike> = {}): PlannedActionLike =>
+  ({ type: 'navigate', ref: '*', value_ref: null, rationale: 'go to checkout', url: 'https://shop.example/checkout', ...o });
+const click = (o: Partial<PlannedActionLike> = {}): PlannedActionLike =>
+  ({ type: 'click', ref: REF, value_ref: null, rationale: 'x', ...o });
+const submit = (o: Partial<PlannedActionLike> = {}): PlannedActionLike =>
+  ({ type: 'submit', ref: REF, value_ref: null, rationale: 'x', ...o });
+
+describe('7. Destination-bound navigation', () => {
+  it('RED TEAM: a navigate action to a destination that was never confirmed or allowlisted is refused', () => {
+    const r = validateActionPlan(plan([navigate({ url: 'https://evil.test/steal-session' })]), SCAN, ctx());
+    expect(r.allow).toHaveLength(0);
+    const x = r.refusals.find(y => y.check === 'destination-bound-navigation');
+    expect(x).toBeTruthy();
+    expect(x!.needsConfirmation).toBeFalsy(); // hard refuse, not "ask" -- there is nothing to ask about, it was never confirmed
+  });
+
+  it('allows navigation to a URL confirmed this turn (exact match)', () => {
+    const url = 'https://shop.example/checkout';
+    const r = validateActionPlan(plan([navigate({ url })]), SCAN, ctx({ confirmedNavigationUrls: new Set([url]) }));
+    expect(r.allow).toHaveLength(1);
+  });
+
+  it('RED TEAM: confirming one URL does not authorise navigation to a subtly different one', () => {
+    const confirmed = 'https://shop.example/checkout';
+    const actual = 'https://shop.example/checkout.evil.test';
+    const r = validateActionPlan(plan([navigate({ url: actual })]), SCAN, ctx({ confirmedNavigationUrls: new Set([confirmed]) }));
+    expect(r.allow).toHaveLength(0);
+    expect(r.refusals.some(x => x.check === 'destination-bound-navigation')).toBe(true);
+  });
+
+  it('allows navigation to a full-URL allowlist entry without per-turn confirmation', () => {
+    const url = 'https://trusted-partner.example/return';
+    const r = validateActionPlan(plan([navigate({ url })]), SCAN, ctx({ allowlistedNavigationUrls: new Set([url]) }));
+    expect(r.allow).toHaveLength(1);
+  });
+
+  it('an origin-level allowlist entry matches any path on that origin', () => {
+    const r = validateActionPlan(
+      plan([navigate({ url: 'https://trusted-partner.example/any/deep/path' })]), SCAN,
+      ctx({ allowlistedNavigationUrls: new Set(['https://trusted-partner.example']) }),
+    );
+    expect(r.allow).toHaveLength(1);
+  });
+
+  it('an origin-level allowlist entry does NOT match a different origin', () => {
+    const r = validateActionPlan(
+      plan([navigate({ url: 'https://trusted-partner.example.evil.test/return' })]), SCAN,
+      ctx({ allowlistedNavigationUrls: new Set(['https://trusted-partner.example']) }),
+    );
+    expect(r.allow).toHaveLength(0);
+  });
+
+  it('refuses a navigate action with no url at all', () => {
+    const r = validateActionPlan(plan([navigate({ url: null })]), SCAN, ctx());
+    expect(r.refusals.some(x => x.check === 'destination-bound-navigation')).toBe(true);
+  });
+
+  it('scope-binding still applies before the destination check (wrong scan)', () => {
+    const r = validateActionPlan(plan([navigate()]), 'scan-9999', ctx());
+    expect(r.refusals[0].check).toBe('scope-binding');
+  });
+});
+
+describe('click targets reuse reference-integrity / visibility protection', () => {
+  it('RED TEAM: refuses a click on a hidden target (same protection fill targets get)', () => {
+    const r = validateActionPlan(plan([click()]), SCAN, ctx({ visibility: { [REF]: { ...visOK, displayNone: true } } }));
+    expect(r.allow).toHaveLength(0);
+    expect(r.refusals.some(x => x.check === 'visibility')).toBe(true);
+  });
+
+  it('RED TEAM: refuses a click on a zero-opacity target', () => {
+    const r = validateActionPlan(plan([click()]), SCAN, ctx({ visibility: { [REF]: { ...visOK, opacityNearZero: true } } }));
+    expect(r.refusals.some(x => x.check === 'visibility')).toBe(true);
+  });
+
+  it('RED TEAM: refuses a click on a target covered by another element', () => {
+    const r = validateActionPlan(plan([click()]), SCAN, ctx({ visibility: { [REF]: { ...visOK, centerCovered: true } } }));
+    expect(r.refusals.some(x => x.check === 'visibility')).toBe(true);
+  });
+
+  it('refuses a click whose element drifted at click time (DOM-swap)', () => {
+    const r = validateActionPlan(plan([click()]), SCAN, ctx({ live: { [REF]: fp({ rect: [10, 500, 200, 30] }) } }));
+    expect(r.refusals.some(x => x.check === 'reference-integrity')).toBe(true);
+  });
+
+  it('allows a clean, visible click with no confirmation needed', () => {
+    const r = validateActionPlan(plan([click()]), SCAN, ctx());
+    expect(r.allow).toHaveLength(1);
+  });
+});
+
+describe('8. Submit confirmation — its own gate, separate from fills', () => {
+  it('refuses an unconfirmed submit even though the ref/visibility/integrity all check out', () => {
+    const r = validateActionPlan(plan([submit()]), SCAN, ctx());
+    expect(r.allow).toHaveLength(0);
+    const x = r.refusals.find(y => y.check === 'submit-confirm');
+    expect(x).toBeTruthy();
+    expect(x!.needsConfirmation).toBe(true);
+  });
+
+  it('does NOT treat a fill confirmation (confirmedHighOrigins) as satisfying submit-confirm', () => {
+    const r = validateActionPlan(plan([submit()]), SCAN, ctx({ confirmedHighOrigins: new Set(['https://shop.example']) }));
+    expect(r.refusals.some(x => x.check === 'submit-confirm')).toBe(true);
+  });
+
+  it('allows a submit once its OWN ref is in confirmedSubmitRefs', () => {
+    const r = validateActionPlan(plan([submit()]), SCAN, ctx({ confirmedSubmitRefs: new Set([REF]) }));
+    expect(r.allow).toHaveLength(1);
+  });
+
+  it('a hidden submit target is still refused even if confirmed (visibility wins)', () => {
+    const r = validateActionPlan(plan([submit()]), SCAN, ctx({
+      confirmedSubmitRefs: new Set([REF]),
+      visibility: { [REF]: { ...visOK, displayNone: true } },
+    }));
+    expect(r.allow).toHaveLength(0);
+    expect(r.refusals.some(x => x.check === 'visibility')).toBe(true);
+  });
+});
+
+describe('password reference-resolution -- end-to-end no-plaintext-leak proof', () => {
+  const REAL_PASSWORD = 'tr0ub4dor&3-hunter2-do-not-leak-me';
+
+  it('the plan carries only the PASSWORD_1 handle -- never the real value -- through the whole Schema-B-shaped action, the validator input, and its output', () => {
+    // Schema B shape: an ActionPlan action never has a slot for a literal value, only
+    // value_ref (an opaque handle). This IS what a real planner-produced plan looks like --
+    // the same shape assertActionPlan()'s LOOKS_LIKE_VALUE guard enforces server-side.
+    const action = fill({ value_ref: 'PASSWORD_1' });
+    const wholePlan = plan([action]);
+
+    const c = ctx({
+      fingerprints: { [REF]: fp({ type: 'password', kind: 'password', sensitivity: 'critical' }) },
+      live: { [REF]: fp({ type: 'password', kind: 'password', sensitivity: 'critical' }) },
+      valueRefKind: () => 'password',
+    });
+    const result = validateActionPlan(wholePlan, SCAN, c);
+
+    // The validator allows this through to the confirm-every-time gate (not a hard refuse).
+    expect(result.refuse).toHaveLength(1);
+    expect(result.refuse[0].refusals[0].check).toBe('critical-confirm');
+
+    // Serialize EVERYTHING the validator touched or produced -- the input plan, the full
+    // result (allow/refuse/refusals), the context object itself -- and confirm the real
+    // password string is not a substring anywhere in any of it. This is the actual property
+    // that matters: the validator's entire input/output surface never carries the plaintext.
+    const serializedInput = JSON.stringify(wholePlan);
+    const serializedResult = JSON.stringify(result, (_key, value) => (typeof value === 'function' ? undefined : value));
+    expect(serializedInput).not.toContain(REAL_PASSWORD);
+    expect(serializedResult).not.toContain(REAL_PASSWORD);
+    // And the ONLY thing identifying which value would eventually fill this field is the
+    // opaque handle -- confirming the handle itself IS present (this isn't a false-negative
+    // from the plan being empty), just never the plaintext it stands for.
+    expect(serializedInput).toContain('PASSWORD_1');
+  });
+
+  it('the resolver (a vault-like resolve step) is the ONLY place the real value ever appears -- proven by a full simulated AF_FILL cycle', () => {
+    // Simulates autofill-content.ts's AF_FILL handler end to end: vault holds the real
+    // value; the validator only ever sees/passes the ref; only AFTER validation approves
+    // (critical-confirm satisfied, exactly like a real confirmed UI flow) does resolve()
+    // return the plaintext, and that plaintext goes STRAIGHT to a DOM write stand-in --
+    // never back into any message this test can observe.
+    const values = new Map<string, string>([['PASSWORD_1', REAL_PASSWORD]]);
+    const resolve = (ref: string) => {
+      const v = values.get(ref);
+      if (v === undefined) throw new Error('Unknown value reference');
+      return v;
+    };
+
+    const action = fill({ value_ref: 'PASSWORD_1' });
+    const c = ctx({
+      fingerprints: { [REF]: fp({ type: 'password', kind: 'password', sensitivity: 'critical' }) },
+      live: { [REF]: fp({ type: 'password', kind: 'password', sensitivity: 'critical' }) },
+      valueRefKind: () => 'password',
+    });
+    const verdict = validateActionPlan(plan([action]), SCAN, c);
+
+    // Content script's own CONFIRM_GATES discipline (autofill-content.ts): a fill refused
+    // ONLY by a confirmable gate is fillable once the user has confirmed -- simulated here
+    // by the same allowlist that file uses.
+    const CONFIRM_GATES = new Set(['sensitivity-ceiling', 'critical-confirm']);
+    const fillable = verdict.refuse.every(r => r.refusals.every(x => CONFIRM_GATES.has(x.check)));
+    expect(fillable).toBe(true);
+
+    // Everything up to and including the validator's verdict is observable by this test and
+    // must be clean.
+    const observableBeforeResolve = JSON.stringify({ action, verdict }, (_k, v) => (typeof v === 'function' ? undefined : v));
+    expect(observableBeforeResolve).not.toContain(REAL_PASSWORD);
+
+    // ONLY NOW, after validation approved the fill, does resolve() ever touch the plaintext --
+    // and it goes directly to the simulated DOM write, never through any message shape.
+    const domWrites: string[] = [];
+    domWrites.push(resolve(action.value_ref!));
+    expect(domWrites).toEqual([REAL_PASSWORD]); // the real value DID reach "the DOM" -- fill still works
+
+    // The audit-trail-shaped response a real AF_FILL handler returns (autofill-content.ts:
+    // `respond({ ok: true, filled, refusals })`) carries only a count and structured
+    // refusals -- reconfirm that shape here, independent of domWrites, never carries a value.
+    const auditResponse = { ok: true, filled: 1, refusals: [] as unknown[] };
+    expect(JSON.stringify(auditResponse)).not.toContain(REAL_PASSWORD);
+  });
+
+  it('the resolver rejects re-resolving the same PASSWORD_1 handle twice (one-time, same as every other value_ref)', () => {
+    const values = new Map<string, string>([['PASSWORD_1', REAL_PASSWORD]]);
+    const used = new Set<string>();
+    const resolve = (ref: string) => {
+      if (used.has(ref)) throw new Error('Value already resolved');
+      const v = values.get(ref);
+      if (v === undefined) throw new Error('Unknown value reference');
+      used.add(ref);
+      return v;
+    };
+    expect(resolve('PASSWORD_1')).toBe(REAL_PASSWORD);
+    expect(() => resolve('PASSWORD_1')).toThrow(/already resolved/);
   });
 });

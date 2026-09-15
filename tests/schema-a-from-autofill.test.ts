@@ -25,12 +25,14 @@ describe('buildSchemaAFromAutofill', () => {
       F({ ref: ref(3), kind: 'given-name' }),
       F({ ref: ref(4), kind: 'address-line1' }),
       F({ ref: ref(5), kind: 'postal-code' }),
+      F({ ref: ref(6), kind: 'coordinate' }),
     ], PAGE, 'same_origin_form');
     const byRef = new Map(context.fields.map(f => [f.ref, f.kind]));
     expect(byRef.get(ref(2))).toBe('email');
     expect(byRef.get(ref(3))).toBe('given_name');
     expect(byRef.get(ref(4))).toBe('street_address');
     expect(byRef.get(ref(5))).toBe('postal_code');
+    expect(byRef.get(ref(6))).toBe('coordinate');
   });
 
   it('tiers sensitivity: identifying kinds HIGH, country/org LOW', () => {
@@ -43,6 +45,13 @@ describe('buildSchemaAFromAutofill', () => {
     expect(s.get(ref(2))).toBe('HIGH');
     expect(s.get(ref(3))).toBe('LOW');
     expect(s.get(ref(4))).toBe('LOW');
+  });
+
+  it('preserves an organization-defined severity override', () => {
+    const { context } = buildSchemaAFromAutofill([
+      F({ kind: 'org-defined', sensitivity: 'critical' }),
+    ], PAGE, 'same_origin_form');
+    expect(context.fields[0].sensitivity).toBe('CRITICAL');
   });
 
   it('a HIGH field in the target form with a stored value -> ABSTRACT (kept)', () => {
@@ -83,7 +92,8 @@ describe('buildSchemaAFromAutofill', () => {
     // every field.kind is a contract enum value
     for (const f of context.fields) {
       expect(['given_name', 'family_name', 'full_name', 'email', 'phone', 'street_address',
-        'address_line2', 'city', 'region', 'postal_code', 'country', 'organization']).toContain(f.kind);
+        'address_line2', 'city', 'region', 'postal_code', 'country', 'organization',
+        'coordinate', 'org_defined']).toContain(f.kind);
     }
   });
 

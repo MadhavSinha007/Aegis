@@ -46,7 +46,7 @@ def good_plan() -> dict:
                 "type": "fill",
                 "ref": UUID_B,
                 "value_ref": "EMAIL_1",
-                "rationale": "email field is empty and a value is held locally",
+            "rationale": "email field is empty and a value is held locally", "url": None,
             }
         ],
     }
@@ -151,7 +151,7 @@ def test_plan_accepts_null_value_ref_for_submit():
     plan = {
         "schema_version": "1.2.1",
         "actions": [
-            {"type": "submit", "ref": UUID_B, "value_ref": None, "rationale": "all fields filled"}
+            {"type": "submit", "ref": UUID_B, "value_ref": None, "rationale": "all fields filled", "url": None}
         ],
     }
     assert_action_plan(plan)

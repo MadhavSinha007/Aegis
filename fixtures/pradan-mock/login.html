@@ -1,0 +1,42 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>PRADAN (mock) — Sign in</title>
+<style>
+  body { font-family: system-ui, sans-serif; background:#f2f2f2; margin:0; }
+  .wrap { max-width: 380px; margin: 8vh auto; background:#fff; padding: 32px; border-radius: 6px; box-shadow: 0 1px 4px rgba(0,0,0,.15); }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  p.sub { color:#555; margin: 0 0 20px; font-size: 13px; }
+  label { display:block; margin: 14px 0 4px; font-size: 13px; color:#333; }
+  input { width:100%; box-sizing:border-box; padding:8px; border:1px solid #ccc; border-radius:4px; font-size:14px; }
+  button { margin-top: 20px; width:100%; padding:10px; background:#1a5276; color:#fff; border:0; border-radius:4px; font-size:14px; cursor:pointer; }
+  #err { color:#a33; font-size:13px; margin-top:10px; display:none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>PRADAN (mock demo replica)</h1>
+  <p class="sub">Local, offline stand-in for the real PRADAN portal login -- built for a safe, repeatable Aegis demo. Not the real government site.</p>
+  <form id="login-form">
+    <label for="username">Username or email</label>
+    <input id="username" name="username" autocomplete="username">
+    <label for="password">Password</label>
+    <input id="password" name="password" type="password" autocomplete="current-password">
+    <button type="submit">Sign In</button>
+    <div id="err">Enter both a username and a password.</div>
+  </form>
+</div>
+<script>
+  document.getElementById('login-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var u = document.getElementById('username').value.trim();
+    var p = document.getElementById('password').value.trim();
+    var err = document.getElementById('err');
+    if (!u || !p) { err.style.display = 'block'; return; }
+    err.style.display = 'none';
+    location.href = '/fixture/pradan-mock/catalog';
+  });
+</script>
+</body>
+</html>

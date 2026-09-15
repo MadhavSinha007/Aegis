@@ -11,10 +11,66 @@
   <header class="sp-bar">
     <div>
       <strong>Aegis Chat</strong>
-      <span id="sp-mode" class="sp-pill" data-mode="general">general chat · no page access</span>
+      <span id="sp-mode" class="sp-pill" data-mode="general">browser agent · local Qwen</span>
     </div>
     <button id="sp-new" type="button" title="New conversation">New</button>
   </header>
+
+  <div class="sp-agentbar">
+    <label>Saved-details form mode
+      <select id="sp-agent-mode">
+        <option value="confirm" selected>Confirm — ask before every action</option>
+        <option value="plan-approve">Plan-approve — approve the whole plan once</option>
+        <option value="bypass">Bypass — no per-step asking (CRITICAL/navigation/cross-origin still ask)</option>
+      </select>
+    </label>
+    <span id="sp-agent-mode-pill" class="sp-pill" data-mode="confirm">Confirm</span>
+  </div>
+
+  <dialog id="sp-step-confirm-dialog">
+    <form method="dialog">
+      <h3 id="sp-step-confirm-title">Confirm action</h3>
+      <pre id="sp-step-confirm-detail"></pre>
+      <menu>
+        <button id="sp-step-confirm-deny" value="deny">Deny</button>
+        <button id="sp-step-confirm-approve" value="approve">Approve</button>
+      </menu>
+    </form>
+  </dialog>
+
+  <dialog id="sp-plan-approve-dialog">
+    <form method="dialog">
+      <h3>Approve this plan?</h3>
+      <p>Every step below still passes the on-device validator; any refusal halts the plan immediately.</p>
+      <pre id="sp-plan-approve-detail"></pre>
+      <menu>
+        <button id="sp-plan-approve-deny" value="deny">Deny</button>
+        <button id="sp-plan-approve-approve" value="approve">Approve whole plan</button>
+      </menu>
+    </form>
+  </dialog>
+
+  <dialog id="sp-bypass-dialog">
+    <form method="dialog">
+      <h3>Switch to Bypass mode?</h3>
+      <p>
+        Bypass removes the per-step "ask before" prompt for LOW/HIGH/NONE-tier actions only.
+        It does <strong>not</strong> remove the on-device validator (every action is still
+        checked), and it does <strong>not</strong> remove confirmation for:
+      </p>
+      <ul>
+        <li>CRITICAL-tier fields (password, OTP, Aadhaar, PAN, passport, bank/IFSC, CVV)</li>
+        <li>navigation to any destination not already confirmed or allowlisted</li>
+        <li>a HIGH/CRITICAL fill into a form posting to a different origin</li>
+        <li>form submission (its own confirmation, always)</li>
+      </ul>
+      <p>Every action is still logged in the audit card below, whether or not you were asked.</p>
+      <menu>
+        <button id="sp-bypass-cancel" value="cancel">Cancel</button>
+        <button id="sp-bypass-confirm" value="confirm">I understand, switch to Bypass</button>
+      </menu>
+    </form>
+  </dialog>
 
   <div id="sp-thread" class="sp-thread" role="log" aria-live="polite" aria-label="Conversation"></div>
 
@@ -34,21 +90,30 @@
         <label>Postal code<input data-ref="POSTAL_CODE_1" maxlength="20"></label>
         <label>Country<input data-ref="COUNTRY_NAME_1" maxlength="80"></label>
         <label>Organisation<input data-ref="ORGANIZATION_1" maxlength="200"></label>
+        <label>Coordinates<input data-ref="COORD_1" maxlength="120" placeholder="12.9716, 77.5946"></label>
+      </div>
+      <div class="sp-details-grid sp-credentials-grid" id="sp-credentials-grid">
+        <p class="sp-credentials-note">Login credentials -- stored encrypted on this device only, never sent through chat. Used, via a reference handle, only when a page's login form is filled; the model never sees the value.</p>
+        <label>Username / email (login)<input data-ref="USERNAME_1" id="sp-username" maxlength="200" autocomplete="off"></label>
+        <label>Password (login)<input data-ref="PASSWORD_1" id="sp-password" type="password" maxlength="200" autocomplete="off"></label>
       </div>
     </details>
     <label class="sp-actrow">
       <input type="checkbox" id="sp-act-on-page">
-      Act on the current tab
+      Use saved details to fill a form
       <span class="sp-hint" id="sp-tab-hint"></span>
     </label>
+    <label class="sp-actrow">
+      <input type="checkbox" id="sp-agent-actions">
+      Review navigation and submission when filling saved details
+    </label>
     <div class="sp-inputrow">
-      <textarea id="sp-input" rows="1" placeholder="Ask Qwen, or tick “Act on the current tab” and say e.g. “fill my shipping address”" maxlength="4000"></textarea>
+      <textarea id="sp-input" rows="1" placeholder="Ask Qwen or give a browser command, e.g. open ilovepdf.com" maxlength="4000"></textarea>
       <button id="sp-send" type="submit">Send</button>
+      <button id="sp-stop" type="button" hidden>Stop</button>
     </div>
     <p class="sp-privacy" id="sp-privacy">
-      Plain messages go to your local Qwen with no page access. In “act on the tab” mode the
-      page is scanned locally, only a sanitized field summary (no text, no image, no values)
-      is sent, and every proposed fill passes the on-device validator first.
+      Browser commands can open sites, inspect structural roles, and interact with tabs. Qwen receives opaque references and bounded roles, not raw page text or saved values. Clicks, form changes, submissions, and downloads use confirmation gates. Chat and action results share the same local memory.
     </p>
   </form>
 </body>

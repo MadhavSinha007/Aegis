@@ -4,12 +4,17 @@ import { autofillRequestValid, autofillPlanValid } from './generated/validators.
 export type FieldKind =
   | 'given-name' | 'family-name' | 'name' | 'email' | 'tel'
   | 'address-line1' | 'address-line2' | 'address-level2' | 'address-level1'
-  | 'postal-code' | 'country-name' | 'organization';
+  | 'postal-code' | 'country-name' | 'organization' | 'coordinate' | 'org-defined';
 
 export type ValueRef =
   | 'GIVEN_NAME_1' | 'FAMILY_NAME_1' | 'NAME_1' | 'EMAIL_1' | 'TEL_1'
   | 'ADDRESS_LINE1_1' | 'ADDRESS_LINE2_1' | 'ADDRESS_LEVEL2_1' | 'ADDRESS_LEVEL1_1'
-  | 'POSTAL_CODE_1' | 'COUNTRY_NAME_1' | 'ORGANIZATION_1';
+  | 'POSTAL_CODE_1' | 'COUNTRY_NAME_1' | 'ORGANIZATION_1' | 'COORD_1' | 'ORG_DEFINED_1'
+  // The two login-credential handles for the reference-resolved login flow. Not part of
+  // REF_FOR_KIND (that map is keyed by the narrow FieldKind, which deliberately excludes
+  // password/username) -- these resolve via the SEPARATE mapping in autofill-run.ts's
+  // REF_FOR_KIND_INVERSE and autofill-content.ts's EXTRA_REF_KIND.
+  | 'USERNAME_1' | 'PASSWORD_1';
 
 /** The one opaque ref that stands for each field kind's local value. */
 export const REF_FOR_KIND: Record<FieldKind, ValueRef> = {
@@ -18,7 +23,7 @@ export const REF_FOR_KIND: Record<FieldKind, ValueRef> = {
   'address-line1': 'ADDRESS_LINE1_1', 'address-line2': 'ADDRESS_LINE2_1',
   'address-level2': 'ADDRESS_LEVEL2_1', 'address-level1': 'ADDRESS_LEVEL1_1',
   'postal-code': 'POSTAL_CODE_1', 'country-name': 'COUNTRY_NAME_1',
-  organization: 'ORGANIZATION_1',
+  organization: 'ORGANIZATION_1', coordinate: 'COORD_1', 'org-defined': 'ORG_DEFINED_1',
 };
 
 export const FIELD_KINDS = Object.keys(REF_FOR_KIND) as FieldKind[];
@@ -30,10 +35,10 @@ export const KIND_LABEL: Record<FieldKind, string> = {
   'address-line1': 'Address line 1', 'address-line2': 'Address line 2',
   'address-level2': 'City', 'address-level1': 'State / region',
   'postal-code': 'Postal code', 'country-name': 'Country',
-  organization: 'Organisation',
+  organization: 'Organisation', coordinate: 'Coordinates', 'org-defined': 'Organization-defined data',
 };
 
-export interface AutofillControl { target: string; fieldKind: FieldKind; state: 'empty' | 'filled' }
+export interface AutofillControl { target: string; fieldKind: FieldKind | 'password' | 'username'; state: 'empty' | 'filled' }
 export interface AutofillCapability { valueRef: ValueRef; kind: FieldKind; available: true }
 
 export interface AutofillScene {
@@ -93,10 +98,18 @@ export function buildAutofillPayload(args: {
   return request;
 }
 
+/** REF_FOR_KIND plus the two login-credential handles, which aren't in that map (it's keyed
+ *  by the narrow FieldKind, which deliberately excludes password/username). */
+function refForAnyKind(kind: FieldKind | 'password' | 'username'): ValueRef | undefined {
+  if (kind === 'password') return 'PASSWORD_1';
+  if (kind === 'username') return 'USERNAME_1';
+  return REF_FOR_KIND[kind];
+}
+
 /** The trust boundary for the planner's reply: schema-valid, and every action must name a
  *  control we offered and a capability we made available. Returns the vetted action list. */
 export function parseAutofillPlan(
-  value: unknown, offered: AutofillControl[], availableKinds: FieldKind[],
+  value: unknown, offered: AutofillControl[], availableKinds: Array<FieldKind | 'password' | 'username'>,
 ): PlanFillAction[] {
   if (!autofillPlanValid(value)) throw new Error('Invalid autofill plan');
   const controlByTarget = new Map(offered.map(c => [c.target, c]));
@@ -108,7 +121,7 @@ export function parseAutofillPlan(
     if (control.state !== 'empty') throw new Error('plan targets a non-empty control');
     if (usedTargets.has(action.target)) throw new Error('plan fills one target twice');
     usedTargets.add(action.target);
-    if (REF_FOR_KIND[control.fieldKind] !== action.valueRef) throw new Error('plan pairs a ref with the wrong field kind');
+    if (refForAnyKind(control.fieldKind) !== action.valueRef) throw new Error('plan pairs a ref with the wrong field kind');
     if (!available.has(control.fieldKind)) throw new Error('plan uses an unavailable capability');
   }
   return value.actions;

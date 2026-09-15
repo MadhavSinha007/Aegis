@@ -16,6 +16,7 @@ const port = Number(process.env.BUILD_PORT || 8171);
 // Device-local analyzer service (OCR/PII/secrets). Separate loopback port, same build-time
 // substitution discipline. Default 8271; overridable for an isolated e2e run.
 const analyzerPort = Number(process.env.BUILD_ANALYZER_PORT || 8271);
+const pradanUrl = process.env.BUILD_PRADAN_URL || 'https://pradan.issdc.gov.in/';
 // Test-only pacing: an artificial per-region delay in the local preview build so lifecycle
 // races are deterministic in e2e. 0 everywhere except the isolated e2e build (dead-code
 // eliminated when 0). See extension/global.d.ts.
@@ -28,6 +29,15 @@ const allowUnredactedPlanner =
   process.env.BUILD_DEV === '1' && process.env.BUILD_ALLOW_UNREDACTED_PLANNER === '1';
 if (allowUnredactedPlanner) {
   console.warn('\n  ⚠  BUILD_ALLOW_UNREDACTED_PLANNER=1 — this build sends UNREDACTED planner input. DEV ONLY.\n');
+}
+// Client-vision migration, Task 2 (docs/CLIENT-VISION-MIGRATION.md): the in-browser OCR
+// scaffold. Hard-wired false for every normal/e2e/release build -- BUILD_CLIENT_OCR=1 is the
+// ONLY way to include it, and even then nothing in the real pipeline imports the module it
+// gates yet (it is loaded only by its own isolated smoke-test harness). Dead-code eliminated
+// when false, same discipline as ALLOW_UNREDACTED_PLANNER above.
+const clientOcrEnabled = process.env.BUILD_CLIENT_OCR === '1';
+if (clientOcrEnabled) {
+  console.warn('\n  ⚠  BUILD_CLIENT_OCR=1 — this build includes the in-browser OCR scaffold (Task 2, inert/isolated).\n');
 }
 
 async function verified(path, sha256) {
@@ -47,7 +57,7 @@ await verified('models/text-recognizer.onnx', '48fc40f24f6d2a207a2b1091d3437eb3c
 await verified('models/text-recognizer-dictionary.txt', '28b2362ad4ab2dc38769aa72feb535e3a9ddb3fd2a7585a05920e6393b1dc7f7');
 await mkdir(`${outDir}/vendor`, { recursive: true });
 await mkdir(`${outDir}/models`, { recursive: true });
-for (const file of ['popup.html', 'popup.css', 'sidepanel.html', 'sidepanel.css']) await copyFile(`extension/${file}`, `${outDir}/${file}`);
+for (const file of ['popup.html', 'popup.css', 'sidepanel.html', 'sidepanel.css', 'options.html', 'options.css']) await copyFile(`extension/${file}`, `${outDir}/${file}`);
 
 // Pinned unpacked-extension key: makes the extension ID a fixed, known constant across every
 // load (rather than assigned fresh per unpacked install), so the standalone chat page (a
@@ -90,10 +100,21 @@ for (const file of ['text-detector.onnx', 'text-recognizer.onnx', 'text-recogniz
 for (const file of ['ort.wasm.min.mjs', 'ort-wasm-simd-threaded.mjs', 'ort-wasm-simd-threaded.wasm']) {
   await copyFile(`node_modules/onnxruntime-web/dist/${file}`, `${outDir}/vendor/${file}`);
 }
+// Client-vision migration Task 2: the WebGPU-capable ORT runtime is a SEPARATE, larger bundle
+// (~25.7 MB wasm fallback vs ~14 MB for the existing wasm-only runtime -- see
+// docs/CLIENT-VISION-MIGRATION.md's Task 2 report). Only copied when the flag is on, so a
+// normal build's vendor/ size and file list are completely unchanged.
+if (clientOcrEnabled) {
+  for (const file of ['ort.webgpu.min.mjs', 'ort-wasm-simd-threaded.asyncify.mjs', 'ort-wasm-simd-threaded.asyncify.wasm']) {
+    await copyFile(`node_modules/onnxruntime-web/dist/${file}`, `${outDir}/vendor/${file}`);
+  }
+}
 const common = { bundle: true, target: 'chrome120', sourcemap: false, logLevel: 'info',
   define: {
     PRIVACY_AGENT_PORT: String(port), ANALYZER_PORT: String(analyzerPort),
+    PRADAN_URL: JSON.stringify(pradanUrl),
     PREVIEW_PACE_MS: String(previewPaceMs), ALLOW_UNREDACTED_PLANNER: String(allowUnredactedPlanner),
+    CLIENT_OCR_ENABLED: String(clientOcrEnabled),
   } };
 const configs = [
   { ...common, entryPoints: ['extension/background.ts'], outfile: `${outDir}/background.js`, format: 'esm' },
@@ -111,7 +132,20 @@ const configs = [
   // Chat side panel (chrome.sidePanel). Talks to the background over the authenticated port;
   // never calls the network itself.
   { ...common, entryPoints: ['extension/sidepanel.ts'], outfile: `${outDir}/sidepanel.js`, format: 'esm' },
+  { ...common, entryPoints: ['extension/options.ts'], outfile: `${outDir}/options.js`, format: 'esm' },
 ];
+// Client-vision migration Task 2: client-ocr.ts's OWN isolated entry point, built ONLY when
+// the flag is on. This is the sole thing that currently references client-ocr.ts -- no real
+// pipeline entry point (background/popup/sidepanel/autofill-content) imports it. Existing
+// purely so Task 3's smoke test has something loadable to run against; not linked from
+// manifest.json, not reachable from any user action.
+if (clientOcrEnabled) {
+  configs.push({ ...common, entryPoints: ['extension/client-ocr.ts'], outfile: `${outDir}/client-ocr.js`, format: 'esm' });
+  // A blank host page for Task 3's smoke test to navigate to, so the dynamic import of
+  // client-ocr.js runs in an extension-page context (chrome.runtime.getURL works) without
+  // sharing a page with any real UI (popup.html/sidepanel.html) and their own scripts.
+  await writeFile(`${outDir}/client-ocr-smoke.html`, '<!doctype html><title>client-ocr smoke</title>');
+}
 for (const config of configs) {
   if (process.argv.includes('--watch')) { const ctx = await context(config); await ctx.watch(); }
   else await build(config);

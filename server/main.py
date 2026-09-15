@@ -6,7 +6,7 @@ from uuid import uuid4
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 
 from server.models import (
     REF_FOR_KIND, AutofillPlan, AutofillRequest, FillAction, PageScanSummary,
@@ -70,6 +70,12 @@ app.include_router(create_chat_router(VLM_BASE_URL))
 @app.exception_handler(RequestValidationError)
 async def invalid_request(_request, _error):
     # FastAPI's default response includes rejected input. Never echo it here.
+    if _request.url.path == '/api/browser/plan' and any(
+        error.get('loc', ())[-1:] == ('protocolVersion',) for error in _error.errors()
+    ):
+        return JSONResponse(status_code=409, content={
+            'error': 'Browser agent version mismatch. Reload the extension and try again.',
+        })
     return JSONResponse(status_code=422, content={'error': 'Invalid planner request'})
 
 
@@ -213,6 +219,64 @@ def fixture(request: Request):
     return FileResponse(Path(__file__).parents[1] / name,
                         headers={'Cache-Control': 'no-store',
                                  'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; frame-ancestors 'none'"})
+
+
+@app.get('/fixture/sso-start')
+def fixture_sso_start():
+    return RedirectResponse('/fixture/sso-final', status_code=302)
+
+
+@app.get('/fixture/org-policy')
+def fixture_org_policy():
+    """Mixed PII/coordinate/image page for the extension-native privacy pipeline demo."""
+    return FileResponse(Path(__file__).parents[1] / 'fixtures/org-policy/full-loop.html',
+                        media_type='text/html')
+
+
+@app.get('/fixture/sso-final')
+def fixture_sso_final():
+    return HTMLResponse(
+        '<!doctype html><title>Identity provider</title><h1>Sign in to your account</h1>',
+        headers={'Cache-Control': 'no-store',
+                 'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'"},
+    )
+
+
+_PRADAN_MOCK_DIR = Path(__file__).parents[1] / 'fixtures' / 'pradan-mock'
+_PRADAN_MOCK_FILES = {'chandrayaan2_terrain.csv', 'chandrayaan2_spectral.csv'}
+
+
+@app.get('/fixture/pradan-mock')
+def fixture_pradan_mock_home():
+    """Local PRADAN landing page. The login is deliberately a second page so the browser
+    agent must observe and click a real login link instead of treating navigation as done."""
+    return FileResponse(_PRADAN_MOCK_DIR / 'home.html',
+                        headers={'Cache-Control': 'no-store',
+                                 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'"})
+
+
+@app.get('/fixture/pradan-mock/login')
+def fixture_pradan_mock_login():
+    return FileResponse(_PRADAN_MOCK_DIR / 'login.html',
+                        headers={'Cache-Control': 'no-store',
+                                 'Content-Security-Policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; frame-ancestors 'none'"})
+
+
+@app.get('/fixture/pradan-mock/catalog.html')
+@app.get('/fixture/pradan-mock/catalog')
+def fixture_pradan_mock_catalog():
+    return FileResponse(_PRADAN_MOCK_DIR / 'catalog.html',
+                        headers={'Cache-Control': 'no-store',
+                                 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; frame-ancestors 'none'"})
+
+
+@app.get('/fixture/pradan-mock/download/{name}')
+def fixture_pradan_mock_download(name: str):
+    """Exactly the two real, named catalog files -- no path traversal, no arbitrary filenames."""
+    if name not in _PRADAN_MOCK_FILES:
+        return JSONResponse(status_code=404, content={'error': 'Unknown file'})
+    return FileResponse(_PRADAN_MOCK_DIR / name, media_type='text/csv',
+                        filename=name, headers={'Cache-Control': 'no-store'})
 
 
 @app.get('/autofill-demo')

@@ -22,10 +22,12 @@ from __future__ import annotations
 
 import base64
 import binascii
+from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -33,11 +35,22 @@ MAX_IMAGE_B64_CHARS = 12_000_000   # ~9 MB decoded; a downscaled viewport PNG is
 MAX_TEXT_CHARS = 200_000
 
 _LOOPBACK = ('127.0.0.1', 'localhost', '::1', '[::1]')
+DEV_EXTENSION_ID_PATH = Path(__file__).parents[1] / '.dev-keys' / 'extension-id.txt'
+
+
+def _pinned_extension_origin() -> str | None:
+    try:
+        extension_id = DEV_EXTENSION_ID_PATH.read_text().strip()
+    except OSError:
+        return None
+    return f'chrome-extension://{extension_id}' if extension_id else None
 
 
 def _loopback_only(request: Request) -> JSONResponse | None:
     origin = request.headers.get('origin')
     if origin is None:
+        return None
+    if origin == _pinned_extension_origin():
         return None
     host = origin.split('://', 1)[-1].split('/', 1)[0].split(':', 1)[0]
     return None if host in _LOOPBACK else JSONResponse(
@@ -131,6 +144,10 @@ class FieldValueResult(BaseModel):
 
 MAX_SCENE_TEXTS = 2000
 MAX_SCENE_TEXT_LEN = 4000
+# One in-browser OCR'd line: client-vision migration (docs/CLIENT-VISION-MIGRATION.md) Task 5.
+# Bounded the same way as MAX_SCENE_TEXTS/MAX_SCENE_TEXT_LEN -- this is untrusted client input,
+# same size discipline as `texts` below.
+MAX_SCENE_OCR_LINES = 2000
 
 
 class SceneRequest(BaseModel):
@@ -161,6 +178,39 @@ class SceneLine(BaseModel):
     redact: bool
 
 
+class ClientOcrLine(BaseModel):
+    """One line already recognised BY THE CLIENT (client-vision migration Task 5,
+    docs/CLIENT-VISION-MIGRATION.md): extension/client-ocr.ts runs the same PP-OCRv4
+    detector+recognizer ONNX models in-browser and sends the recognised text here for PII/
+    secrets scanning only -- this endpoint does no OCR itself and never receives an image."""
+    model_config = ConfigDict(extra='forbid', strict=True)
+    text: Annotated[str, Field(max_length=MAX_SCENE_TEXT_LEN)]
+    # JSON has no tuple type -- a client always sends this as a 4-element array. Every OTHER
+    # `box: tuple[float, float, float, float]` in this file is server-CONSTRUCTED only (from
+    # run_ocr()/detect_faces() output), never deserialised from a request body, so strict mode
+    # never meets a JSON list there. This is the first client-facing box field, hence the
+    # explicit list-of-4-floats type (still `strict=True` via model_config: exactly 4 items,
+    # each a real float/int, no silent string coercion) instead of `tuple[...]`.
+    box: Annotated[list[float], Field(min_length=4, max_length=4)]
+
+
+class SceneTextOnlyRequest(BaseModel):
+    """Client-vision migration Task 5: the OCR-on-client counterpart to SceneRequest's
+    imageBase64 path. Same PII-scanning/span-reconstruction logic as /analyze/scene, applied to
+    caller-supplied (already recognised) OCR lines instead of an image this process would OCR
+    itself. Faces are NOT covered here -- face detection has not been migrated client-side yet
+    (docs/CLIENT-VISION-MIGRATION.md's summary table), so this endpoint never returns face
+    boxes; a caller on this path gets faceEngine=None, faces=[], faceDetection='ok' (meaning
+    "not attempted", not "attempted and clean") and must still call /analyze/scene (or an
+    image-carrying path) if face redaction is required alongside it."""
+    model_config = ConfigDict(extra='forbid', strict=True)
+    protocol: Literal[1]
+    ocrLines: Annotated[list[ClientOcrLine], Field(max_length=MAX_SCENE_OCR_LINES)] = []
+    texts: Annotated[list[Annotated[str, Field(max_length=MAX_SCENE_TEXT_LEN)]],
+                     Field(max_length=MAX_SCENE_TEXTS)] = []
+    minScore: Annotated[float, Field(ge=0.0, le=1.0)] = 0.4
+
+
 class SceneTextFinding(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
     index: int
@@ -174,6 +224,33 @@ class SceneFace(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
     box: tuple[float, float, float, float]
     score: Annotated[float, Field(ge=0.0, le=1.0)]
+
+
+class FacesOnlyRequest(BaseModel):
+    """Client-vision migration Task 5 (docs/CLIENT-VISION-MIGRATION.md): when
+    CLIENT_OCR_ENABLED is on, OCR/PII move to /analyze/scene-text-only (client-side OCR), but
+    face detection has NOT been migrated yet -- this endpoint preserves the existing face-
+    redaction guarantee unchanged by still running server-side YuNet on the image, called
+    ALONGSIDE (not instead of) the client-side OCR path. Deliberately the smallest possible
+    surface: image in, face boxes out, nothing else -- no OCR, no PII, no texts."""
+    model_config = ConfigDict(extra='forbid', strict=True)
+    protocol: Literal[1]
+    imageBase64: Annotated[str, Field(min_length=32, max_length=MAX_IMAGE_B64_CHARS)]
+    devicePixelRatio: Annotated[float, Field(ge=0.1, le=8.0)] = 1.0
+
+    @field_validator('imageBase64')
+    @classmethod
+    def _valid_png(cls, value: str) -> str:
+        _decode_png(value)
+        return value
+
+
+class FacesOnlyResult(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    protocol: Literal[1]
+    faceEngine: str | None
+    faces: list[SceneFace]
+    faceDetection: Literal['ok', 'unavailable']
 
 
 class SceneResult(BaseModel):
@@ -192,6 +269,66 @@ class SceneResult(BaseModel):
     # Boxes (source pixels) the caller should mask before anything is shown/sent. Populated by
     # BOTH sensitive OCR lines AND detected faces -- one list, one fail-closed enforcement.
     redactions: list[tuple[float, float, float, float]]
+
+
+def _scan_ocr_lines(
+    ocr_lines: list[tuple[str, tuple[float, float, float, float], float]],
+    min_score: float,
+) -> tuple[list['SceneLine'], list[tuple[float, float, float, float]]]:
+    """PII+secrets scan over already-recognised OCR lines (text, box, score), shared by
+    /analyze/scene's own OCR path and /analyze/scene-text-only's client-supplied-OCR path
+    (client-vision migration Task 5) so the two never drift. Not the OCR step itself -- this
+    is purely the scanning/span-reconstruction pass that runs regardless of where the (text,
+    box) pairs came from."""
+    from server.pii import analyze_pii, PiiUnavailable
+    from server.secrets import find_secrets
+    from server.span_reconstruct import Run, noise_variants, reconstruct_spans
+
+    def scan(text: str) -> tuple[list[str], list[str]]:
+        if not text.strip():
+            return [], []
+        pii = sorted({t for t, *_ in analyze_pii(text, min_score=min_score, redactable_only=True)})
+        secrets = sorted({k for k, *_ in find_secrets(text)})
+        return pii, secrets
+
+    def scan_pii_only(text: str) -> list[str]:
+        if not text.strip():
+            return []
+        return sorted({t for t, *_ in analyze_pii(text, min_score=min_score, redactable_only=True)})
+
+    run_pii: list[list[str]] = []
+    run_secrets: list[list[str]] = []
+    run_redact: list[bool] = []
+    for text, box, _score in ocr_lines:
+        pii, secrets = scan(text)
+        pii_set = set(pii)
+        collapsed = noise_variants(text)
+        for variant in collapsed[1:]:
+            pii_set.update(scan_pii_only(variant))
+        run_pii.append(sorted(pii_set))
+        run_secrets.append(secrets)
+        run_redact.append(bool(pii_set or secrets))
+
+    runs = [Run(text=t, x=b[0], y=b[1], w=b[2], h=b[3]) for t, b, _s in ocr_lines]
+    claimed: set[int] = set()
+    for span in reconstruct_spans(runs):
+        if claimed.intersection(span.run_indices):
+            continue
+        span_pii = scan_pii_only(span.text)
+        if not span_pii:
+            continue
+        for idx in span.run_indices:
+            run_pii[idx] = sorted(set(run_pii[idx]) | set(span_pii))
+            run_redact[idx] = True
+            claimed.add(idx)
+
+    lines: list[SceneLine] = []
+    redactions: list[tuple[float, float, float, float]] = []
+    for (text, box, _score), pii, secrets, redact in zip(ocr_lines, run_pii, run_secrets, run_redact):
+        lines.append(SceneLine(box=box, pii=pii, secrets=secrets, redact=redact))
+        if redact:
+            redactions.append(box)
+    return lines, redactions
 
 
 def create_analyzer_router() -> APIRouter:
@@ -277,16 +414,6 @@ def create_analyzer_router() -> APIRouter:
             secrets = sorted({k for k, *_ in find_secrets(text)})
             return pii, secrets
 
-        def scan_pii_only(text: str) -> list[str]:
-            """PII patterns only -- for whitespace-collapsed OCR-noise variants and merged
-            spans. `find_secrets` is NOT run on these: collapsing spaces out of a benign
-            sentence produces a long token that trips the high-entropy heuristic (a false
-            secret), and a real secret's own token structure survives the raw scan already."""
-            if not text.strip():
-                return []
-            return sorted({t for t, *_ in analyze_pii(
-                text, min_score=body.minScore, redactable_only=True)})
-
         lines: list[SceneLine] = []
         redactions: list[tuple[float, float, float, float]] = []
         ocr_engine: str | None = None
@@ -299,55 +426,13 @@ def create_analyzer_router() -> APIRouter:
                 png = _decode_png(body.imageBase64)
 
                 from server.ocr import run_ocr, OcrUnavailable
-                from server.span_reconstruct import Run, noise_variants, reconstruct_spans
                 try:
                     ocr_lines = run_ocr(png, body.devicePixelRatio)
                     ocr_engine = 'rapidocr-ppocrv4'
                 except OcrUnavailable:
                     return JSONResponse(status_code=503, content={'error': 'ocr engine unavailable'})
 
-                # Pass 1: scan each OCR run as recognised (PII + secrets), AND -- for PII
-                # patterns only -- with spurious internal whitespace collapsed (OCR sprinkles
-                # spaces inside a token: `a b@x.io` -> `ab@x.io`). The collapsed form is NOT
-                # given to find_secrets: squashing a benign sentence into one long token trips
-                # the high-entropy heuristic.
-                run_pii: list[list[str]] = []
-                run_secrets: list[list[str]] = []
-                run_redact: list[bool] = []
-                for text, box, _score in ocr_lines:
-                    pii, secrets = scan(text)
-                    pii_set = set(pii)
-                    collapsed = noise_variants(text)
-                    for variant in collapsed[1:]:  # [0] is the raw text, already scanned
-                        pii_set.update(scan_pii_only(variant))
-                    run_pii.append(sorted(pii_set))
-                    run_secrets.append(secrets)
-                    run_redact.append(bool(pii_set or secrets))
-
-                # Pass 2: reconstruct spatially adjacent / wrapped runs into candidate spans
-                # (a value OCR split across runs) and scan those -- PII patterns only, same
-                # reason. Spans arrive SHORTEST FIRST; if any run in a span was already
-                # claimed by a shorter matching span, the longer one is redundant (it only
-                # re-contains that value) and would over-mask the extra runs it swept in.
-                runs = [Run(text=t, x=b[0], y=b[1], w=b[2], h=b[3]) for t, b, _s in ocr_lines]
-                claimed: set[int] = set()
-                for span in reconstruct_spans(runs):
-                    if claimed.intersection(span.run_indices):
-                        continue
-                    span_pii = scan_pii_only(span.text)
-                    if not span_pii:
-                        continue
-                    for idx in span.run_indices:
-                        run_pii[idx] = sorted(set(run_pii[idx]) | set(span_pii))
-                        run_redact[idx] = True
-                        claimed.add(idx)
-
-                for (text, box, _score), pii, secrets, redact in zip(
-                    ocr_lines, run_pii, run_secrets, run_redact,
-                ):
-                    lines.append(SceneLine(box=box, pii=pii, secrets=secrets, redact=redact))
-                    if redact:
-                        redactions.append(box)
+                lines, redactions = _scan_ocr_lines(ocr_lines, body.minScore)
 
                 # Face detection -- runs on the SAME decoded PNG, inside this pipeline, not a
                 # separate pass. PARTIAL FAILURE: if YuNet errors, withhold only the FACE
@@ -374,10 +459,81 @@ def create_analyzer_router() -> APIRouter:
                            lines=lines, textFindings=text_findings,
                            faces=faces, faceDetection=face_detection, redactions=redactions)
 
+    @router.post('/scene-text-only', response_model=SceneResult)
+    def scene_text_only(body: SceneTextOnlyRequest, request: Request):
+        """Client-vision migration Task 5 (docs/CLIENT-VISION-MIGRATION.md): the flag-ON
+        counterpart to /analyze/scene when extension/client-ocr.ts has already run OCR
+        in-browser. Takes already-recognised (text, box) lines instead of an image -- does NO
+        OCR itself, and (per the migration's scope: OCR only, not faces yet) does NOT run face
+        detection. faceEngine/faces/faceDetection are always the "not attempted" defaults; a
+        caller needing face redaction alongside this must still call /analyze/scene (or handle
+        faces via a separate path) until face detection is migrated too."""
+        blocked = _loopback_only(request)
+        if blocked is not None:
+            return blocked
+        if not body.ocrLines and not body.texts:
+            return JSONResponse(status_code=422, content={'error': 'invalid analyzer request'})
+
+        from server.pii import analyze_pii, PiiUnavailable
+
+        def scan(text: str) -> tuple[list[str], list[str]]:
+            if not text.strip():
+                return [], []
+            from server.secrets import find_secrets
+            pii = sorted({t for t, *_ in analyze_pii(text, min_score=body.minScore, redactable_only=True)})
+            secrets = sorted({k for k, *_ in find_secrets(text)})
+            return pii, secrets
+
+        try:
+            ocr_lines = [(ln.text, tuple(ln.box), 1.0) for ln in body.ocrLines]
+            lines, redactions = _scan_ocr_lines(ocr_lines, body.minScore)
+
+            text_findings: list[SceneTextFinding] = []
+            for i, text in enumerate(body.texts):
+                pii, secrets = scan(text)
+                if pii or secrets:
+                    text_findings.append(SceneTextFinding(index=i, pii=pii, secrets=secrets))
+        except PiiUnavailable:
+            return JSONResponse(status_code=503, content={'error': 'pii engine unavailable'})
+
+        return SceneResult(protocol=1, ocrEngine='client-ocr-onnxruntime-web' if body.ocrLines else None,
+                           faceEngine=None, lines=lines, textFindings=text_findings,
+                           faces=[], faceDetection='ok', redactions=redactions)
+
+    @router.post('/faces-only', response_model=FacesOnlyResult)
+    def faces_only(body: FacesOnlyRequest, request: Request):
+        """Client-vision migration Task 5: called ALONGSIDE /analyze/scene-text-only when
+        CLIENT_OCR_ENABLED is on, so turning on client-side OCR does not silently drop face
+        redaction (face detection is not migrated yet). Same YuNet call and partial-failure
+        semantics as /analyze/scene's face pass -- 'unavailable' means the detector itself
+        failed, not "no faces found"."""
+        blocked = _loopback_only(request)
+        if blocked is not None:
+            return blocked
+        png = _decode_png(body.imageBase64)
+        from server.faces import detect_faces, FacesUnavailable
+        faces: list[SceneFace] = []
+        try:
+            for (fx, fy, fw, fh, fscore) in detect_faces(png, body.devicePixelRatio):
+                faces.append(SceneFace(box=(fx, fy, fw, fh), score=fscore))
+            return FacesOnlyResult(protocol=1, faceEngine='yunet-2023mar', faces=faces, faceDetection='ok')
+        except FacesUnavailable:
+            return FacesOnlyResult(protocol=1, faceEngine=None, faces=[], faceDetection='unavailable')
+
     return router
 
 
 analyzer_app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+_extension_origin = _pinned_extension_origin()
+analyzer_app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        'http://localhost', 'http://127.0.0.1',
+        *([_extension_origin] if _extension_origin else []),
+    ],
+    allow_methods=['GET', 'POST', 'OPTIONS'],
+    allow_headers=['content-type'],
+)
 
 
 @analyzer_app.exception_handler(RequestValidationError)

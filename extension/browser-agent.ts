@@ -1,0 +1,170 @@
+import { ORIGIN } from './config';
+import { observeBrowser, executeBrowserAction, needsBrowserConfirmation, describeBrowserAction,
+  type BrowserAction, type BrowserSession } from './browser-tools';
+
+type Run = {
+  port: chrome.runtime.Port; chatId: string; controller: AbortController;
+  confirm?: { id: string; resolve: (approved: boolean) => void };
+};
+export type BrowserRunOptions = {
+  /** Invoked only after the current observation proves a visible login form exists. */
+  onLoginForm?: (tabId: number) => Promise<void> | void;
+  /** The tab the user selected when issuing the order, including from standalone chat. */
+  targetTabId?: number;
+};
+let activeBrowserRun: Run | null = null;
+
+function post(run: Run, message: object) {
+  try { run.port.postMessage({ ...message, chatId: run.chatId }); } catch { run.controller.abort(); }
+}
+export function answerBrowserConfirmation(port: chrome.runtime.Port, id: string, approved: boolean) {
+  const run = activeBrowserRun;
+  if (run?.port !== port || run.confirm?.id !== id) return;
+  const pending = run.confirm;
+  run.confirm = undefined;
+  pending.resolve(approved === true);
+}
+export function cancelBrowserChat(port?: chrome.runtime.Port) {
+  const run = activeBrowserRun;
+  if (!run || (port && run.port !== port)) return;
+  run.controller.abort();
+  run.confirm?.resolve(false);
+  run.confirm = undefined;
+}
+async function api(path: string, body: object, signal?: AbortSignal) {
+  const response = await fetch(`${ORIGIN}/api/browser/${path}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Aegis-Extension': chrome.runtime.id },
+    body: JSON.stringify(body), signal: signal ?? AbortSignal.timeout(5000),
+    redirect: 'error', credentials: 'omit', cache: 'no-store',
+  });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error || 'The local browser agent could not complete this request.');
+  return result;
+}
+function confirm(run: Run, action: BrowserAction, session: BrowserSession): Promise<boolean> {
+  return new Promise(resolve => {
+    const id = crypto.randomUUID();
+    run.confirm = { id, resolve };
+    post(run, { type: 'BROWSER_CONFIRM_REQUEST', confirmId: id, description: describeBrowserAction(action, session) });
+  });
+}
+/** One exclusive, bounded browser loop serves both chat surfaces. No model-generated code. */
+export async function runBrowserChat(
+  port: chrome.runtime.Port, chatId: string, text: string,
+  fallback: () => Promise<void> | void,
+  options: BrowserRunOptions = {},
+): Promise<boolean> {
+  const run: Run = { port, chatId, controller: new AbortController() };
+  if (activeBrowserRun) {
+    post(run, { type: 'SIDEPANEL_CHAT_RESULT', ok: false, error: 'A browser task is already running. Stop it or wait for it to finish.' });
+    return false;
+  }
+  activeBrowserRun = run;
+  const deadline = setTimeout(() => cancelBrowserChat(port), 240000);
+  let runId: string | undefined;
+  let useChat = false;
+  let loginHandoffTabId: number | undefined;
+  let completedSuccessfully = false;
+  const results: Array<{ action: BrowserAction; target: string; outcome: string }> = [];
+  const session: BrowserSession = options.targetTabId !== undefined ? { tabId: options.targetTabId } : {};
+  const targetFor = (action: BrowserAction) => {
+    const observation = session.observation;
+    if (action.ref) {
+      const element = observation?.elements.find(item => item.ref === action.ref);
+      return (element?.label || element?.tag || 'unavailable target').slice(0, 300);
+    }
+    if (action.url) return action.url.slice(0, 300);
+    if (action.tabId !== undefined) {
+      const tab = observation?.tabs.find(item => item.tabId === action.tabId);
+      return (tab?.title || `tab ${action.tabId}`).slice(0, 300);
+    }
+    return (observation?.url || action.direction || action.kind).slice(0, 300);
+  };
+  const resultLines = () => results.map(result =>
+    `${describeBrowserAction(result.action, session)}: ${result.outcome}`);
+  try {
+    if (!text.trim() || text.length > 4000) throw new Error('Enter a command under 4,000 characters.');
+    const started = await api('start', { text }, run.controller.signal);
+    runId = started.runId;
+    let observation: unknown = {};
+    let answer = '';
+    for (let step = 0; step < 12; step++) {
+      run.controller.signal.throwIfAborted();
+      post(run, { type: 'BROWSER_PROGRESS', text: step ? 'Checking the next step…' : 'Understanding your request…' });
+      const planned = await api('plan', { protocolVersion: 2, runId, observation, results }, run.controller.signal);
+      const action: BrowserAction = planned.action;
+      run.controller.signal.throwIfAborted();
+      if (action.kind === 'chat') {
+        if (results.length) throw new Error('The planner lost the browser task context. Completed steps are shown above.');
+        useChat = true;
+        break;
+      }
+      if (action.kind === 'done') {
+        answer = action.answer || 'Finished checking the page.';
+        break;
+      }
+      if (needsBrowserConfirmation(action)) {
+        const approved = await confirm(run, action, session);
+        run.controller.signal.throwIfAborted();
+        if (!approved) { answer = 'Stopped: you declined the proposed action.'; break; }
+      }
+      run.controller.signal.throwIfAborted();
+      post(run, { type: 'BROWSER_PROGRESS', text: describeBrowserAction(action, session) });
+      if (action.kind === 'observe') {
+        observation = await observeBrowser(session, port.sender?.tab?.id);
+        results.push({ action, target: targetFor(action), outcome: 'Read the current page and available browser tabs.' });
+      } else {
+        const description = describeBrowserAction(action, session);
+        const target = targetFor(action);
+        const outcome = await executeBrowserAction(action, session, port.sender?.tab?.id, run.controller.signal);
+        results.push({ action, target, outcome: outcome.slice(0, 1200) });
+        post(run, { type: 'BROWSER_PROGRESS', text: outcome });
+        run.controller.signal.throwIfAborted();
+        observation = session.observation ?? await observeBrowser(session, port.sender?.tab?.id);
+        if (planned.completeAfterAction === true) {
+          answer = 'Opened the requested page.';
+          break;
+        }
+      }
+      if (options.onLoginForm && session.tabId !== undefined && session.observation?.pageRoles?.includes('login_form')) {
+        loginHandoffTabId = session.tabId;
+        answer = 'Reached the login form. Continuing with your encrypted saved details.';
+        break;
+      }
+    }
+    if (!useChat) {
+      run.controller.signal.throwIfAborted();
+      const reply = [answer || 'Stopped at the 12-step limit. Ask me to continue.',
+        results.length ? '\nBrowser activity:\n' + resultLines().map(line => '• ' + line).join('\n') : ''].join('\n').slice(0, 4000);
+      const finished = await api('finish', { runId, reply }, run.controller.signal);
+      post(run, { type: 'SIDEPANEL_CHAT_RESULT', ok: true, ...finished });
+      completedSuccessfully = true;
+      runId = undefined;
+    }
+  } catch (error) {
+    const message = run.controller.signal.aborted ? 'Browser task stopped. Actions already completed are not undone.'
+      : error instanceof Error ? error.message : 'Browser action failed.';
+    const summary = (message + (results.length ? '\nCompleted steps:\n' + resultLines().join('\n') : '')).slice(0, 4000);
+    if (runId && results.length) {
+      // Preserve partial work as shared context; cancellation/reset may already have
+      // invalidated the lease, in which case do not resurrect the cleared conversation.
+      const finished = await api('finish', { runId, reply: summary }).catch(() => null);
+      if (finished) {
+        post(run, { type: 'SIDEPANEL_CHAT_RESULT', ok: true, ...finished });
+        runId = undefined;
+        return false;
+      }
+    }
+    post(run, { type: 'SIDEPANEL_CHAT_RESULT', ok: false,
+      error: summary });
+  } finally {
+    clearTimeout(deadline);
+    run.confirm?.resolve(false);
+    post(run, { type: 'BROWSER_CONFIRM_CLOSED' });
+    if (runId) await api('cancel', { runId }).catch(() => {});
+    if (activeBrowserRun === run) activeBrowserRun = null;
+  }
+  if (loginHandoffTabId !== undefined) await options.onLoginForm?.(loginHandoffTabId);
+  else if (useChat) await fallback();
+  return completedSuccessfully || useChat;
+}

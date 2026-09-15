@@ -1,9 +1,48 @@
+import { runBrowserChat, answerBrowserConfirmation, cancelBrowserChat } from './browser-agent';
 import { buildPayload } from './protocol';
 import { Task, type Binding } from './task';
 import { readCapped } from './planner-io';
-import { ORIGIN, FIXTURE_URL as FIXTURE, PLANNER_URL as PLANNER } from './config';
+import { ORIGIN, FIXTURE_URL as FIXTURE, PLANNER_URL as PLANNER, NAMED_PRADAN_URL } from './config';
 import { runScan, toggleOverlay, ScanError } from './scan';
-import { startAutofill, autofillVision, finishAutofill, getActiveAutofill, discoverAutofillFields, activeWebTab, RESTRICTED as AF_RESTRICTED } from './autofill-run';
+import { startAutofill, autofillVision, finishAutofill, getActiveAutofill, discoverAutofillFields, activeWebTab, watchNextAutofillFinish, RESTRICTED as AF_RESTRICTED } from './autofill-run';
+import { runAgentPlan, discoverClickableTargets, type AgentPlanStep } from './agent-actions';
+import { getAgentMode, setAgentMode, type AgentMode } from './agent-mode';
+import { getSharedChatHistory, clearSharedChatHistory } from './shared-chat';
+import { classifyChatIntent, extractNavigateTarget, ACT as ACT_PATTERN } from './chat-intent';
+import { executeBrowserAction, safeBrowserUrl, type BrowserSession } from './browser-tools';
+import { encryptLocal, decryptLocal } from './local-crypto';
+
+const PROFILE_STORE_KEY = 'aegis.sidepanel.profile';
+const PROFILE_REFS = new Set(['GIVEN_NAME_1', 'FAMILY_NAME_1', 'NAME_1', 'EMAIL_1', 'TEL_1',
+  'ADDRESS_LINE1_1', 'ADDRESS_LINE2_1', 'ADDRESS_LEVEL2_1', 'ADDRESS_LEVEL1_1',
+  'POSTAL_CODE_1', 'COUNTRY_NAME_1', 'ORGANIZATION_1', 'COORD_1', 'USERNAME_1', 'PASSWORD_1']);
+const CREDENTIAL_REFS = new Set(['USERNAME_1', 'PASSWORD_1']);
+
+async function extensionProfileEntries(): Promise<Array<[string, string]>> {
+  const stored = (await chrome.storage.local.get(PROFILE_STORE_KEY))[PROFILE_STORE_KEY] as Record<string, string> | undefined;
+  const entries: Array<[string, string]> = [];
+  for (const [ref, value] of Object.entries(stored || {})) {
+    if (!PROFILE_REFS.has(ref) || typeof value !== 'string' || !value) continue;
+    try { entries.push([ref, CREDENTIAL_REFS.has(ref) ? await decryptLocal(value) : value]); }
+    catch { /* corrupt local ciphertext is never sent or used */ }
+  }
+  return entries;
+}
+
+async function storeExternalProfile(port: chrome.runtime.Port, message: { requestId?: string; entries?: unknown }) {
+  const reject = () => { try { port.postMessage({ type: 'PROFILE_STORE_RESULT', requestId: message.requestId,
+    error: 'invalid-profile' }); } catch { /* closed */ } };
+  if (!port.sender?.tab || !Array.isArray(message.entries)) { reject(); return; }
+  const clean = message.entries.filter((entry): entry is [string, string] =>
+    Array.isArray(entry) && entry.length === 2 && PROFILE_REFS.has(entry[0]) &&
+    typeof entry[1] === 'string' && entry[1].length > 0 && entry[1].length <= 200);
+  if (clean.length !== message.entries.length || clean.length > PROFILE_REFS.size) { reject(); return; }
+  const prior = ((await chrome.storage.local.get(PROFILE_STORE_KEY))[PROFILE_STORE_KEY] || {}) as Record<string, string>;
+  for (const [ref, value] of clean) prior[ref] = CREDENTIAL_REFS.has(ref) ? await encryptLocal(value.trim()) : value.trim();
+  await chrome.storage.local.set({ [PROFILE_STORE_KEY]: prior });
+  try { port.postMessage({ type: 'PROFILE_STORE_RESULT', requestId: message.requestId,
+    refs: Object.keys(prior).filter(ref => PROFILE_REFS.has(ref)) }); } catch { /* closed */ }
+}
 
 const PLANNER_BODY_LIMIT = 4096;
 // Trims a trailing slash or an accidental ?query/#hash before the exact-match check below --
@@ -222,6 +261,49 @@ const SIDEPANEL_URLS = new Set([chrome.runtime.getURL('popup.html'), chrome.runt
 // below, so the two surfaces can never drift out of sync with each other.
 const STANDALONE_PORT_NAME = 'privacy-standalone';
 
+// --- Agent actions: navigate / click / submit, mode-gated confirmation round-trip ----------
+// A background service worker cannot show a dialog itself -- runAgentPlan()'s confirmStep
+// callback posts an AGENT_CONFIRM_REQUEST to the SAME port the plan came in on and waits for
+// an AGENT_CONFIRM_RESPONSE carrying the same confirmId. One pending confirm at a time per
+// run (runAgentPlan halts on the first unapproved/refused step, so there is never more than
+// one outstanding prompt for a given plan).
+const pendingConfirms = new Map<string, (approved: boolean) => void>();
+function resolvePendingConfirm(confirmId: string, approved: boolean) {
+  const resolve = pendingConfirms.get(confirmId);
+  if (resolve) { pendingConfirms.delete(confirmId); resolve(approved); }
+}
+
+async function runAgentPlanForPort(port: chrome.runtime.Port, message: {
+  windowId?: number; scanId?: string; observationId?: string; steps?: AgentPlanStep[];
+  confirmedHighOrigins?: string[]; confirmedNavigationUrls?: string[]; allowlistedNavigationUrls?: string[];
+}) {
+  const steps = Array.isArray(message.steps) ? message.steps : [];
+  const scanId = typeof message.scanId === 'string' ? message.scanId : '';
+  const observationId = typeof message.observationId === 'string' ? message.observationId : scanId;
+  if (!steps.length || !scanId) {
+    try { port.postMessage({ type: 'AGENT_PLAN_RESULT', results: [], error: 'empty-plan' }); } catch { /* closed */ }
+    return;
+  }
+  try {
+    const results = await runAgentPlan(
+      message.windowId, scanId, observationId, steps,
+      (step, reasons) => new Promise<boolean>(resolve => {
+        const confirmId = crypto.randomUUID();
+        pendingConfirms.set(confirmId, resolve);
+        try { port.postMessage({ type: 'AGENT_CONFIRM_REQUEST', confirmId, step, reasons }); } catch { resolve(false); }
+      }),
+      {
+        confirmedHighOrigins: new Set(message.confirmedHighOrigins ?? []),
+        confirmedNavigationUrls: new Set(message.confirmedNavigationUrls ?? []),
+        allowlistedNavigationUrls: new Set(message.allowlistedNavigationUrls ?? []),
+      },
+    );
+    try { port.postMessage({ type: 'AGENT_PLAN_RESULT', results }); } catch { /* closed */ }
+  } catch (e) {
+    try { port.postMessage({ type: 'AGENT_PLAN_RESULT', results: [], error: String((e as Error)?.message ?? e) }); } catch { /* closed */ }
+  }
+}
+
 /** The ONE message router for every internal caller (popup, side panel) AND the standalone
  *  page's externally_connectable port. Nothing about the pipeline (startAutofill,
  *  autofillVision, route_planner downstream, the validator) is duplicated per-caller -- this
@@ -229,7 +311,23 @@ const STANDALONE_PORT_NAME = 'privacy-standalone';
  *  between chrome.runtime.onConnect and chrome.runtime.onConnectExternal. */
 function handlePrivacyPort(port: chrome.runtime.Port) {
   port.onMessage.addListener(message => {
-    if (message.type === 'START') {
+    if (port.name === STANDALONE_PORT_NAME && message.type === 'PROFILE_STORE') {
+      void storeExternalProfile(port, message).catch(() => {
+        try { port.postMessage({ type: 'PROFILE_STORE_RESULT', requestId: message.requestId, error: 'storage-failed' }); } catch { /* closed */ }
+      });
+    } else if (port.name === STANDALONE_PORT_NAME && message.type === 'PROFILE_REFS_GET') {
+      void chrome.storage.local.get(PROFILE_STORE_KEY).then(got => {
+        const profile = got[PROFILE_STORE_KEY] as Record<string, string> | undefined;
+        try { port.postMessage({ type: 'PROFILE_REFS_RESULT', requestId: message.requestId,
+          refs: Object.keys(profile || {}).filter(ref => PROFILE_REFS.has(ref)) }); } catch { /* closed */ }
+      });
+    } else if (message.type === 'BROWSER_CONFIRM_RESPONSE') {
+      answerBrowserConfirmation(port, message.confirmId, message.approved === true);
+    } else if (message.type === 'BROWSER_CANCEL') {
+      cancelBrowserChat(port);
+    } else if (message.type === 'BROWSER_RESET') {
+      cancelBrowserChat();
+    } else if (message.type === 'START') {
       if (active) finish(active, STATUS.cancelled, 'cancelled');
       const run: Run = { port, abort: new AbortController(), stage: 'observe', timer: setTimeout(() => {
         finish(run, STATUS.timeout, 'timeout');
@@ -284,33 +382,130 @@ function handlePrivacyPort(port: chrome.runtime.Port) {
         try {
           port.postMessage({
             type: 'STANDALONE_HANDSHAKE_RESULT',
-            ok: !!tab?.id,
+            ok: true,
             tab: tab?.id !== undefined && tab.url ? { id: tab.id, host: new URL(tab.url).host || tab.url } : null,
           });
         } catch { /* port closed */ }
       }).catch(() => {
-        try { port.postMessage({ type: 'STANDALONE_HANDSHAKE_RESULT', ok: false, tab: null }); } catch { /* closed */ }
+        try { port.postMessage({ type: 'STANDALONE_HANDSHAKE_RESULT', ok: true, tab: null }); } catch { /* closed */ }
       });
+    } else if (message.type === 'INTENT_CLASSIFY') {
+      const intent = classifyChatIntent(typeof message.text === 'string' ? message.text : '');
+      try { port.postMessage({ type: 'INTENT_CLASSIFY_RESULT', requestId: message.requestId, intent }); } catch { /* closed */ }
+    } else if (message.type === 'AUTOMATED_TURN') {
+      const text = typeof message.text === 'string' ? message.text.trim() : '';
+      const intent = classifyChatIntent(text);
+      // "PRADAN" is a deliberate local-demo alias. Resolving it here keeps named-site
+      // navigation deterministic and prevents the planner from guessing a public URL.
+      const namedPradan = /\b(?:open|visit|go\s+to|navigate\s+to|browse\s+to|launch)\s+(?:the\s+)?pradan\b/i.test(text);
+      const navigateTarget = intent === 'navigate'
+        ? (namedPradan ? NAMED_PRADAN_URL : extractNavigateTarget(text))
+        : null;
+      const isCompound = intent === 'navigate' && !!navigateTarget && ACT_PATTERN.test(text);
+      const isDirectLogin = /^\s*(?:first\s+)?(?:(?:please|can you|could you|can u)\s+)?(?:log\s*in|login|sign\s*in)(?:\s+(?:to|with)\b.*)?[.!]?\s*$/i.test(text);
+      const { loginPart, continuation } = splitLoginContinuation(text);
+      const isLoginWithContinuation = /^\s*(?:first\s+)?(?:(?:please|can you|could you|can u)\s+)?(?:log\s*in|login|sign\s*in)\b/i.test(loginPart) && !!continuation;
+      const usesSavedDetails = /\b(form|saved|my\s+(?:name|email|phone|address|coordinate)|email|address|coordinate|contact\s+details?)\b/i.test(text) || isDirectLogin || isLoginWithContinuation;
+      // The client's audit-card UI keys off intent 'act'/'inspect' to show the scan/plan/
+      // validator trail -- a compound "navigate + act" instruction DOES scan and fill after
+      // navigating, so it gets that same UI, even though classifyChatIntent's own (routing)
+      // answer stays 'navigate' (checked above, unaffected by what the client is told here).
+      try { port.postMessage({ type: 'AUTOMATED_INTENT', chatId: message.chatId, intent: isCompound ? 'act' : intent }); } catch { /* closed */ }
+      if (isCompound) {
+        // Compound instruction ("open ilovepdf.com and login"): the navigation half is
+        // deterministic and unambiguous -- do it directly, no model judgment needed -- then
+        // hand the SAME instruction to the deterministic fill pipeline (scan -> Schema A/B ->
+        // local-validator -> PASSWORD_1 reference-resolution -> CRITICAL confirm gate) against
+        // the now-loaded page for the login/fill half. Browser-tools' own planner has no
+        // reference-resolution mechanism at all (its `fill` action takes literal text, which is
+        // exactly why it was previously telling the user "passwords require user takeover" --
+        // correct for ITS action vocabulary, wrong for what the user actually asked). A pure
+        // "open X" with nothing else requested still falls through to the plain navigate
+        // branch below, unchanged.
+        void navigateThenFill(port, message, text, navigateTarget);
+      } else if (intent === 'conversation') {
+        void plainChat(port, message.chatId, text);
+      } else if (intent === 'navigate') {
+        // Named local aliases are resolved above. Feed the resolved, literal destination to
+        // the browser service so its existing single-navigation completion path applies and
+        // Qwen never has to guess what "PRADAN" means.
+        const browserOrder = namedPradan && navigateTarget ? `open ${navigateTarget}` : text;
+        void runBrowserChat(port, message.chatId, browserOrder, () => plainChat(port, message.chatId, text));
+      } else if (intent === 'act' && (isDirectLogin || isLoginWithContinuation)) {
+        if (port.name === STANDALONE_PORT_NAME) {
+          void runStandaloneLoginBrowser(port, message, text, continuation);
+        } else {
+          void runBrowserChat(port, message.chatId, 'log in', () => plainChat(port, message.chatId, text), {
+            onLoginForm: tabId => startLoginAutofill(port, message, 'log in', tabId, continuation),
+          });
+        }
+      } else if (intent === 'act' && !usesSavedDetails) {
+        // Generic clicks/search-box interactions use the browser agent's extension-sanitized
+        // semantic observation. Personal-data/form fills stay in the vault/Schema-A path.
+        void runBrowserChat(port, message.chatId, text, () => plainChat(port, message.chatId, text));
+      } else {
+        void (async () => startAutofill(port, message.windowId,
+          port.name === STANDALONE_PORT_NAME ? await extensionProfileEntries() : message.entries ?? [], {
+          instruction: text, intent,
+          tabScope: message.tabScope,
+          targetTabId: typeof message.targetTabId === 'number' ? message.targetTabId : undefined,
+        }))();
+      }
     } else if (message.type === 'AUTOFILL_START') {
       // `instruction` / `tabScope` / `targetTabId` are optional -- the popup Autofill tab
       // sends none of them; the side panel AND the standalone page's connect flow send all
       // three. Passed straight through to the run, unchanged from Phase 1.
-      void startAutofill(port, message.windowId, message.entries ?? [], {
-        instruction: typeof message.instruction === 'string' ? message.instruction : undefined,
-        tabScope: message.tabScope,
-        targetTabId: typeof message.targetTabId === 'number' ? message.targetTabId : undefined,
-      });
+      void (async () => {
+        const entries = port.name === STANDALONE_PORT_NAME ? await extensionProfileEntries() : message.entries ?? [];
+        await startAutofill(port, message.windowId, entries, {
+          instruction: typeof message.instruction === 'string' ? message.instruction : undefined,
+          intent: message.intent,
+          tabScope: message.tabScope,
+          targetTabId: typeof message.targetTabId === 'number' ? message.targetTabId : undefined,
+        });
+      })();
     } else if (message.type === 'SIDEPANEL_CHAT') {
       // Plain conversation with local Qwen -- NO page access, NO scan. Shared by the side
-      // panel's general-chat mode and (when NOT connected) the standalone page.
-      void plainChat(port, message.chatId, message.messages);
+      // panel's general-chat mode and (when NOT connected) the standalone page. `text` is
+      // just the NEW user turn -- plainChat() builds the actual context from the shared,
+      // persisted history (shared-chat.ts), not from whatever the caller's own array holds.
+      const text = message.text ?? message.messages?.at(-1)?.content;
+      if (classifyChatIntent(typeof text === 'string' ? text : '') === 'conversation') {
+        void plainChat(port, message.chatId, text);
+      } else {
+        void runBrowserChat(port, message.chatId, typeof text === 'string' ? text : '', () => plainChat(port, message.chatId, text));
+      }
+    } else if (message.type === 'CHAT_HISTORY_GET') {
+      // Both surfaces call this on load to render whatever the OTHER surface already added,
+      // instead of starting from an empty thread every time a page/panel is (re)opened.
+      void getSharedChatHistory().then(history => { try { port.postMessage({ type: 'CHAT_HISTORY_RESULT', history }); } catch { /* closed */ } }).catch(() => { /* polling retries; sends report connectivity errors */ });
+    } else if (message.type === 'CHAT_HISTORY_CLEAR') {
+      cancelBrowserChat();
+      void clearSharedChatHistory().then(() => { try { port.postMessage({ type: 'CHAT_HISTORY_RESULT', history: [] }); } catch { /* closed */ } }).catch(() => { try { port.postMessage({ type: 'CHAT_HISTORY_ERROR' }); } catch { /* closed */ } });
     } else if (message.type === 'AUTOFILL_VISION') {
       void autofillVision(getActiveAutofill(), message);
     } else if (message.type === 'AUTOFILL_CANCEL') {
       finishAutofill(getActiveAutofill(), 'cancelled');
+    } else if (message.type === 'AGENT_MODE_GET') {
+      void getAgentMode().then(mode => { try { port.postMessage({ type: 'AGENT_MODE_RESULT', mode }); } catch { /* closed */ } });
+    } else if (message.type === 'AGENT_MODE_SET') {
+      // The one-time "this is what Bypass does and does not remove" confirmation dialog is
+      // the SIDE PANEL'S job (shown before this message is ever sent) -- this handler is the
+      // storage primitive, trusting the caller already gated the switch-to-bypass UX.
+      const mode: AgentMode = ['confirm', 'plan-approve', 'bypass'].includes(message.mode) ? message.mode : 'confirm';
+      void setAgentMode(mode).then(() => { try { port.postMessage({ type: 'AGENT_MODE_RESULT', mode }); } catch { /* closed */ } });
+    } else if (message.type === 'AGENT_PLAN_RUN') {
+      void runAgentPlanForPort(port, message);
+    } else if (message.type === 'AGENT_CONFIRM_RESPONSE') {
+      resolvePendingConfirm(message.confirmId, !!message.approved);
+    } else if (message.type === 'AGENT_DISCOVER_CLICKABLES') {
+      void discoverClickableTargets(message.windowId)
+        .then(r => { try { port.postMessage({ type: 'AGENT_CLICKABLES_RESULT', ...r }); } catch { /* closed */ } })
+        .catch(e => { try { port.postMessage({ type: 'AGENT_CLICKABLES_RESULT', error: String((e as Error)?.message ?? e) }); } catch { /* closed */ } });
     }
   });
   port.onDisconnect.addListener(() => {
+    cancelBrowserChat(port);
     if (active?.port === port) finish(active, STATUS.cancelled, 'cancelled');
     const af = getActiveAutofill();
     if (af?.port === port) finishAutofill(af, 'cancelled');
@@ -329,38 +524,163 @@ chrome.runtime.onConnect.addListener(port => {
 // one channel the standalone page's connect flow actually uses.
 try {
   chrome.runtime.onConnectExternal?.addListener(port => {
-    if (port.name !== STANDALONE_PORT_NAME) { port.disconnect(); return; }
+    const sender = port.sender?.url ? new URL(port.sender.url) : null;
+    const localOrigin = new URL(ORIGIN);
+    if (port.name !== STANDALONE_PORT_NAME || !sender || sender.protocol !== 'http:' ||
+        !['localhost', '127.0.0.1'].includes(sender.hostname) || sender.port !== localOrigin.port || sender.pathname !== '/') {
+      port.disconnect(); return;
+    }
     handlePrivacyPort(port);
   });
 } catch { /* no onConnectExternal (older Chrome) -- standalone Connect will report unavailable */ }
-/** General chat with local Qwen -- NO page context. Forwards the conversation to the backend
- *  /api/chat (same endpoint the standalone chat window uses) and streams a single reply back
- *  on the port. Nothing here scans a tab or touches the pipeline. */
-async function plainChat(port: chrome.runtime.Port, chatId: string, messages: unknown) {
+/** Forward one turn to the same local conversation used by the web UI. */
+async function plainChat(port: chrome.runtime.Port, chatId: string, newUserText: unknown) {
   const send = (m: unknown) => { try { port.postMessage(m); } catch { /* closed */ } };
-  const list = Array.isArray(messages) ? messages : [];
-  const clean = list
-    .filter((m): m is { role: string; content: string } =>
-      !!m && typeof m === 'object' && typeof (m as { content?: unknown }).content === 'string'
-      && ['user', 'assistant'].includes((m as { role?: string }).role ?? ''))
-    .slice(-12)
-    .map(m => ({ role: m.role, content: m.content.slice(0, 4000) }));
-  if (!clean.length) { send({ type: 'SIDEPANEL_CHAT_RESULT', chatId, ok: false }); return; }
+  const text = typeof newUserText === 'string' ? newUserText.trim() : '';
   try {
-    const res = await fetch(`${ORIGIN}/api/chat`, {
+    const response = await fetch(ORIGIN + '/api/conversation', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ messages: clean }),
-      redirect: 'error', credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
+      body: JSON.stringify({ text }), signal: AbortSignal.timeout(35000),
+      redirect: 'error', credentials: 'omit', cache: 'no-store',
     });
-    if (!res.ok) { send({ type: 'SIDEPANEL_CHAT_RESULT', chatId, ok: false }); return; }
-    const json = await res.json() as { reply?: unknown; provider?: unknown };
-    if (typeof json.reply !== 'string' || json.provider !== 'qwen-local') {
-      send({ type: 'SIDEPANEL_CHAT_RESULT', chatId, ok: false }); return;
-    }
-    send({ type: 'SIDEPANEL_CHAT_RESULT', chatId, ok: true, reply: json.reply });
+    const result = await response.json();
+    send({ type: 'SIDEPANEL_CHAT_RESULT', chatId, ok: response.ok,
+      ...result, reason: response.status === 403 ? 'origin-rejected' : 'model-unavailable' });
   } catch {
-    send({ type: 'SIDEPANEL_CHAT_RESULT', chatId, ok: false });
+    send({ type: 'SIDEPANEL_CHAT_RESULT', chatId, ok: false, reason: 'backend-unreachable' });
   }
+}
+
+/** Splits "go to X and login, then navigate to Y and download Z" into the login-relevant
+ *  clause and an optional CONTINUATION clause for further browser-agent-driven steps (catalog
+ *  navigation, a download) once the login fill actually completes. Deliberately simple: splits
+ *  on the first "then"/"after that" -- everything after is handed to the browser-agent chat
+ *  loop as its own plain-language instruction once login succeeds, not parsed further here.
+ *  Without this, a single real-world message combining "login" with further steps would
+ *  silently stop after the login fill -- the rest of the instruction was never acted on. */
+function splitLoginContinuation(text: string): { loginPart: string; continuation: string | null } {
+  const m = /,?\s*(?:and\s+)?then\b\s*|\bafter\s+that\b,?\s*/i.exec(text);
+  if (!m) return { loginPart: text, continuation: null };
+  const loginPart = text.slice(0, m.index).trim();
+  const continuation = text.slice(m.index + m[0].length).trim();
+  return { loginPart: loginPart || text, continuation: continuation || null };
+}
+
+async function runStandaloneLoginBrowser(
+  port: chrome.runtime.Port,
+  message: { chatId: string; windowId?: number; entries?: Parameters<typeof startAutofill>[2]; tabScope?: unknown; targetTabId?: number },
+  instruction: string, continuation: string | null,
+) {
+  let handedOff = false;
+  try {
+    await runBrowserChat(port, message.chatId, 'log in', () => plainChat(port, message.chatId, instruction), {
+      targetTabId: message.targetTabId,
+      onLoginForm: async tabId => {
+        handedOff = true;
+        await startLoginAutofill(port, message, 'log in', tabId, continuation);
+      },
+    });
+  } catch { /* a failed handoff is reported below without revealing page or vault values */ }
+  if (!handedOff) {
+    try { port.postMessage({ type: 'AUTOMATED_FLOW_RESULT', chatId: message.chatId, ok: false,
+      error: 'The login form was not reached. No credentials were submitted.' }); } catch { /* closed */ }
+  }
+}
+
+async function submitStandaloneLogin(
+  port: chrome.runtime.Port,
+  message: { chatId: string; windowId?: number },
+  tabId: number, continuation: string | null,
+) {
+  const send = (m: unknown) => { try { port.postMessage({ chatId: message.chatId, ...m as object }); } catch { /* closed */ } };
+  try {
+    const discovered = await discoverClickableTargets(message.windowId, tabId);
+    const submit = discovered.clickables.find(c => c.isSubmit);
+    if (!submit) throw new Error('No submit button was found on the login form.');
+    const step: AgentPlanStep = { type: 'submit', ref: submit.target, url: null, valueRef: null,
+      rationale: 'submit the locally filled login form' };
+    const results = await runAgentPlan(message.windowId, discovered.scanId, discovered.observationId,
+      [step], (candidate, reasons) => new Promise<boolean>(resolve => {
+        const confirmId = crypto.randomUUID();
+        pendingConfirms.set(confirmId, resolve);
+        try { port.postMessage({ type: 'AGENT_CONFIRM_REQUEST', chatId: message.chatId,
+          confirmId, step: candidate, reasons }); } catch { pendingConfirms.delete(confirmId); resolve(false); }
+      }), { targetTabId: tabId });
+    send({ type: 'AGENT_PLAN_RESULT', results });
+    if (results.length !== 1 || !results[0].executed) throw new Error('The login submission was refused or cancelled.');
+    if (continuation) {
+      const completed = await runBrowserChat(port, message.chatId, continuation,
+        () => plainChat(port, message.chatId, continuation), { targetTabId: tabId });
+      if (!completed) throw new Error('The follow-up browser task did not complete.');
+    }
+    send({ type: 'AUTOMATED_FLOW_RESULT', ok: true });
+  } catch (e) {
+    send({ type: 'AUTOMATED_FLOW_RESULT', ok: false,
+      error: e instanceof Error ? e.message.slice(0, 200) : 'The login workflow stopped.' });
+  }
+}
+
+/** Navigate only to the destination the user explicitly named, then let Qwen repeatedly
+ * inspect the current page and select semantic refs until it reaches a real login form.
+ * Internal routes are never predefined here. */
+async function navigateThenFill(
+  port: chrome.runtime.Port,
+  message: { chatId: string; windowId?: number; entries?: Parameters<typeof startAutofill>[2]; tabScope?: unknown; targetTabId?: number },
+  instruction: string, target: string,
+) {
+  const send = (m: unknown) => { try { port.postMessage(m); } catch { /* closed */ } };
+  const { continuation } = splitLoginContinuation(instruction);
+  try {
+    const url = safeBrowserUrl(target);
+    const session: BrowserSession = typeof message.targetTabId === 'number' ? { tabId: message.targetTabId } : {};
+    send({ type: 'BROWSER_PROGRESS', chatId: message.chatId, text: `Navigating to ${url}…` });
+    await executeBrowserAction({ kind: 'navigate', url }, session, port.sender?.tab?.id);
+    // The explicit destination was already opened. The browser planner now owns only the
+    // remaining login goal, which starts with a grounded observation of this loaded page.
+    if (port.name === STANDALONE_PORT_NAME) {
+      void runStandaloneLoginBrowser(port, message, instruction, continuation);
+    } else {
+      void runBrowserChat(port, message.chatId, 'log in', () => plainChat(port, message.chatId, instruction), {
+        onLoginForm: tabId => startLoginAutofill(port, message, 'log in', tabId, continuation),
+      });
+    }
+  } catch (e) {
+    send({ type: 'SIDEPANEL_CHAT_RESULT', chatId: message.chatId, ok: false,
+      error: e instanceof Error ? e.message : 'Navigation failed.' });
+    if (port.name === STANDALONE_PORT_NAME) send({ type: 'AUTOMATED_FLOW_RESULT', chatId: message.chatId,
+      ok: false, error: 'The requested site could not be opened.' });
+  }
+}
+
+/** The planner has proved the current page contains a visible username/password/submit
+ * structure. The credential pipeline alone resolves encrypted values and fills password refs. */
+async function startLoginAutofill(
+  port: chrome.runtime.Port,
+  message: { chatId: string; windowId?: number; entries?: Parameters<typeof startAutofill>[2]; tabScope?: unknown; targetTabId?: number },
+  instruction: string, tabId: number, continuation: string | null,
+) {
+  const send = (m: unknown) => { try { port.postMessage(m); } catch { /* closed */ } };
+  if (continuation || port.name === STANDALONE_PORT_NAME) {
+    watchNextAutofillFinish((reason, filled) => {
+      if (reason === 'success' && filled > 0) {
+        if (port.name === STANDALONE_PORT_NAME) {
+          void submitStandaloneLogin(port, message, tabId, continuation);
+        } else if (continuation) {
+          send({ type: 'AUTOFILL_CONTINUATION_READY', chatId: message.chatId, text: continuation });
+        }
+      } else if (port.name === STANDALONE_PORT_NAME) {
+        send({ type: 'AUTOMATED_FLOW_RESULT', chatId: message.chatId, ok: false,
+          error: 'The credential fill was not completed; nothing was submitted.' });
+      }
+    });
+  }
+  const entries = port.name === STANDALONE_PORT_NAME
+    ? await extensionProfileEntries()
+    : message.entries?.length ? message.entries : await extensionProfileEntries();
+  void startAutofill(port, message.windowId, entries, {
+    instruction, intent: 'act', tabScope: message.tabScope as never,
+    targetTabId: tabId,
+  });
 }
 
 chrome.tabs.onUpdated.addListener((tabId, change) => {

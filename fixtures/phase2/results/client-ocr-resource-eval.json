@@ -1,0 +1,994 @@
+{
+  "bundleFiles": {
+    "client-ocr.js": 178473,
+    "models/text-detector.onnx": 4745517,
+    "models/text-recognizer.onnx": 10857958,
+    "models/text-recognizer-dictionary.txt": 26249,
+    "vendor/ort.webgpu.min.mjs": 66348,
+    "vendor/ort-wasm-simd-threaded.asyncify.mjs": 51407,
+    "vendor/ort-wasm-simd-threaded.asyncify.wasm": 25749873,
+    "vendor/ort.wasm.min.mjs": 50126,
+    "vendor/ort-wasm-simd-threaded.mjs": 24218,
+    "vendor/ort-wasm-simd-threaded.wasm": 13961845
+  },
+  "totalNewBundleBytes": 26046101,
+  "modelBytes": 15629724,
+  "webgpuRuns": [
+    {
+      "provider": {
+        "detectorProvider": "webgpu",
+        "recognizerProvider": "webgpu"
+      },
+      "rendererPid": 9336,
+      "baselineHeapBytes": 697408,
+      "peakHeapBytes": 4642004,
+      "steadyStateHeapBytes": 4591796,
+      "heapSamples": [
+        {
+          "stage": "after-session-create",
+          "heap": 3750268
+        },
+        {
+          "stage": "after-address-tuning-00",
+          "heap": 4006520
+        },
+        {
+          "stage": "after-address-tuning-01",
+          "heap": 4435120
+        },
+        {
+          "stage": "after-address-tuning-02",
+          "heap": 3425572
+        },
+        {
+          "stage": "after-address-tuning-03",
+          "heap": 3666140
+        },
+        {
+          "stage": "after-address-tuning-04",
+          "heap": 3822668
+        },
+        {
+          "stage": "after-address-tuning-05",
+          "heap": 3481664
+        },
+        {
+          "stage": "after-address-holdout-06",
+          "heap": 4412080
+        },
+        {
+          "stage": "after-address-holdout-07",
+          "heap": 4224312
+        },
+        {
+          "stage": "after-address-holdout-08",
+          "heap": 4034060
+        },
+        {
+          "stage": "after-address-holdout-09",
+          "heap": 4381508
+        },
+        {
+          "stage": "after-phone-tuning-00",
+          "heap": 4574128
+        },
+        {
+          "stage": "after-phone-tuning-01",
+          "heap": 4591796
+        },
+        {
+          "stage": "after-release",
+          "heap": 4642004
+        }
+      ],
+      "workingSetSamples": [
+        {
+          "stage": "baseline",
+          "bytes": 70414336
+        },
+        {
+          "stage": "after-session-create",
+          "bytes": 386265088
+        },
+        {
+          "stage": "after-address-tuning-00",
+          "bytes": 276123648
+        },
+        {
+          "stage": "after-address-tuning-01",
+          "bytes": 288501760
+        },
+        {
+          "stage": "after-address-tuning-02",
+          "bytes": 271695872
+        },
+        {
+          "stage": "after-address-tuning-03",
+          "bytes": 274026496
+        },
+        {
+          "stage": "after-address-tuning-04",
+          "bytes": 278204416
+        },
+        {
+          "stage": "after-address-tuning-05",
+          "bytes": 272490496
+        },
+        {
+          "stage": "after-address-holdout-06",
+          "bytes": 277774336
+        },
+        {
+          "stage": "after-address-holdout-07",
+          "bytes": 277045248
+        },
+        {
+          "stage": "after-address-holdout-08",
+          "bytes": 415645696
+        },
+        {
+          "stage": "after-address-holdout-09",
+          "bytes": 377069568
+        },
+        {
+          "stage": "after-phone-tuning-00",
+          "bytes": 377077760
+        },
+        {
+          "stage": "after-phone-tuning-01",
+          "bytes": 377593856
+        },
+        {
+          "stage": "after-release",
+          "bytes": 377982976
+        }
+      ],
+      "peakWorkingSetBytes": 415645696,
+      "steadyStateWorkingSetBytes": 377593856,
+      "taskDurationSamples": [
+        2.373053,
+        2.659541,
+        2.926924,
+        3.200997,
+        3.415748,
+        3.611216,
+        3.872073,
+        4.080735,
+        4.50158,
+        4.748907,
+        4.976533,
+        5.142929
+      ],
+      "perFixtureMs": [
+        1852.8229000000001,
+        508.78160000000025,
+        311.5490000000009,
+        311.83580000000075,
+        255.85479999999916,
+        242.89879999999903,
+        318.84159999999974,
+        242.34659999999894,
+        684.6563000000006,
+        289.46240000000034,
+        268.16359999999986,
+        192.0576999999994
+      ]
+    },
+    {
+      "provider": {
+        "detectorProvider": "webgpu",
+        "recognizerProvider": "webgpu"
+      },
+      "rendererPid": 29140,
+      "baselineHeapBytes": 697408,
+      "peakHeapBytes": 4643272,
+      "steadyStateHeapBytes": 4593064,
+      "heapSamples": [
+        {
+          "stage": "after-session-create",
+          "heap": 3750196
+        },
+        {
+          "stage": "after-address-tuning-00",
+          "heap": 4107660
+        },
+        {
+          "stage": "after-address-tuning-01",
+          "heap": 4435300
+        },
+        {
+          "stage": "after-address-tuning-02",
+          "heap": 3425512
+        },
+        {
+          "stage": "after-address-tuning-03",
+          "heap": 3666136
+        },
+        {
+          "stage": "after-address-tuning-04",
+          "heap": 3822624
+        },
+        {
+          "stage": "after-address-tuning-05",
+          "heap": 3481624
+        },
+        {
+          "stage": "after-address-holdout-06",
+          "heap": 4412352
+        },
+        {
+          "stage": "after-address-holdout-07",
+          "heap": 4224516
+        },
+        {
+          "stage": "after-address-holdout-08",
+          "heap": 4039180
+        },
+        {
+          "stage": "after-address-holdout-09",
+          "heap": 4547288
+        },
+        {
+          "stage": "after-phone-tuning-00",
+          "heap": 4574376
+        },
+        {
+          "stage": "after-phone-tuning-01",
+          "heap": 4593064
+        },
+        {
+          "stage": "after-release",
+          "heap": 4643272
+        }
+      ],
+      "workingSetSamples": [
+        {
+          "stage": "baseline",
+          "bytes": 67616768
+        },
+        {
+          "stage": "after-session-create",
+          "bytes": 490938368
+        },
+        {
+          "stage": "after-address-tuning-00",
+          "bytes": 274329600
+        },
+        {
+          "stage": "after-address-tuning-01",
+          "bytes": 286228480
+        },
+        {
+          "stage": "after-address-tuning-02",
+          "bytes": 268976128
+        },
+        {
+          "stage": "after-address-tuning-03",
+          "bytes": 272146432
+        },
+        {
+          "stage": "after-address-tuning-04",
+          "bytes": 275820544
+        },
+        {
+          "stage": "after-address-tuning-05",
+          "bytes": 271060992
+        },
+        {
+          "stage": "after-address-holdout-06",
+          "bytes": 275271680
+        },
+        {
+          "stage": "after-address-holdout-07",
+          "bytes": 274427904
+        },
+        {
+          "stage": "after-address-holdout-08",
+          "bytes": 413069312
+        },
+        {
+          "stage": "after-address-holdout-09",
+          "bytes": 374665216
+        },
+        {
+          "stage": "after-phone-tuning-00",
+          "bytes": 374595584
+        },
+        {
+          "stage": "after-phone-tuning-01",
+          "bytes": 375558144
+        },
+        {
+          "stage": "after-release",
+          "bytes": 375943168
+        }
+      ],
+      "peakWorkingSetBytes": 490938368,
+      "steadyStateWorkingSetBytes": 375558144,
+      "taskDurationSamples": [
+        2.437005,
+        2.750187,
+        3.040763,
+        3.323425,
+        3.542617,
+        3.75783,
+        4.040084,
+        4.203483,
+        4.570532,
+        4.795719,
+        4.971392,
+        5.18671
+      ],
+      "perFixtureMs": [
+        1853.1958999999988,
+        387.1406999999999,
+        320.86409999999887,
+        313.2541999999994,
+        247.39199999999983,
+        240.2386000000006,
+        318.21220000000176,
+        187.40409999999974,
+        578.0764000000017,
+        266.5968999999968,
+        221.3566000000028,
+        242.90369999999893
+      ]
+    },
+    {
+      "provider": {
+        "detectorProvider": "webgpu",
+        "recognizerProvider": "webgpu"
+      },
+      "rendererPid": 16528,
+      "baselineHeapBytes": 697408,
+      "peakHeapBytes": 4646968,
+      "steadyStateHeapBytes": 4596760,
+      "heapSamples": [
+        {
+          "stage": "after-session-create",
+          "heap": 3750196
+        },
+        {
+          "stage": "after-address-tuning-00",
+          "heap": 4107612
+        },
+        {
+          "stage": "after-address-tuning-01",
+          "heap": 4435408
+        },
+        {
+          "stage": "after-address-tuning-02",
+          "heap": 3425476
+        },
+        {
+          "stage": "after-address-tuning-03",
+          "heap": 3665908
+        },
+        {
+          "stage": "after-address-tuning-04",
+          "heap": 3822504
+        },
+        {
+          "stage": "after-address-tuning-05",
+          "heap": 3481432
+        },
+        {
+          "stage": "after-address-holdout-06",
+          "heap": 4412160
+        },
+        {
+          "stage": "after-address-holdout-07",
+          "heap": 4224356
+        },
+        {
+          "stage": "after-address-holdout-08",
+          "heap": 3855924
+        },
+        {
+          "stage": "after-address-holdout-09",
+          "heap": 4381560
+        },
+        {
+          "stage": "after-phone-tuning-00",
+          "heap": 4574108
+        },
+        {
+          "stage": "after-phone-tuning-01",
+          "heap": 4596760
+        },
+        {
+          "stage": "after-release",
+          "heap": 4646968
+        }
+      ],
+      "workingSetSamples": [
+        {
+          "stage": "baseline",
+          "bytes": 69709824
+        },
+        {
+          "stage": "after-session-create",
+          "bytes": 492507136
+        },
+        {
+          "stage": "after-address-tuning-00",
+          "bytes": 276348928
+        },
+        {
+          "stage": "after-address-tuning-01",
+          "bytes": 288264192
+        },
+        {
+          "stage": "after-address-tuning-02",
+          "bytes": 270950400
+        },
+        {
+          "stage": "after-address-tuning-03",
+          "bytes": 277245952
+        },
+        {
+          "stage": "after-address-tuning-04",
+          "bytes": 280862720
+        },
+        {
+          "stage": "after-address-tuning-05",
+          "bytes": 275636224
+        },
+        {
+          "stage": "after-address-holdout-06",
+          "bytes": 280735744
+        },
+        {
+          "stage": "after-address-holdout-07",
+          "bytes": 280076288
+        },
+        {
+          "stage": "after-address-holdout-08",
+          "bytes": 418398208
+        },
+        {
+          "stage": "after-address-holdout-09",
+          "bytes": 380207104
+        },
+        {
+          "stage": "after-phone-tuning-00",
+          "bytes": 379731968
+        },
+        {
+          "stage": "after-phone-tuning-01",
+          "bytes": 380686336
+        },
+        {
+          "stage": "after-release",
+          "bytes": 381100032
+        }
+      ],
+      "peakWorkingSetBytes": 492507136,
+      "steadyStateWorkingSetBytes": 380686336,
+      "taskDurationSamples": [
+        2.112004,
+        2.394541,
+        2.662365,
+        2.937631,
+        3.151999,
+        3.349291,
+        3.618116,
+        3.813923,
+        4.286669,
+        4.529128,
+        4.78713,
+        4.961137
+      ],
+      "perFixtureMs": [
+        1934.8603999999978,
+        352.09270000000106,
+        307.349000000002,
+        313.4145000000062,
+        238.8784999999989,
+        225.1970999999976,
+        327.2427000000025,
+        228.76950000000215,
+        689.6982999999964,
+        277.25970000000234,
+        287.1670000000013,
+        198.78710000000137
+      ]
+    }
+  ],
+  "wasmRuns": [
+    {
+      "provider": {
+        "detectorProvider": "wasm",
+        "recognizerProvider": "wasm"
+      },
+      "rendererPid": 3860,
+      "baselineHeapBytes": 697408,
+      "peakHeapBytes": 3992100,
+      "steadyStateHeapBytes": 3763832,
+      "heapSamples": [
+        {
+          "stage": "after-session-create",
+          "heap": 2715364
+        },
+        {
+          "stage": "after-address-tuning-00",
+          "heap": 3194824
+        },
+        {
+          "stage": "after-address-tuning-01",
+          "heap": 3828516
+        },
+        {
+          "stage": "after-address-tuning-02",
+          "heap": 3526008
+        },
+        {
+          "stage": "after-address-tuning-03",
+          "heap": 3286380
+        },
+        {
+          "stage": "after-address-tuning-04",
+          "heap": 3225320
+        },
+        {
+          "stage": "after-address-tuning-05",
+          "heap": 3684688
+        },
+        {
+          "stage": "after-address-holdout-06",
+          "heap": 3882792
+        },
+        {
+          "stage": "after-address-holdout-07",
+          "heap": 3446168
+        },
+        {
+          "stage": "after-address-holdout-08",
+          "heap": 3992100
+        },
+        {
+          "stage": "after-address-holdout-09",
+          "heap": 3659436
+        },
+        {
+          "stage": "after-phone-tuning-00",
+          "heap": 3451916
+        },
+        {
+          "stage": "after-phone-tuning-01",
+          "heap": 3763832
+        },
+        {
+          "stage": "after-release",
+          "heap": 3777520
+        }
+      ],
+      "workingSetSamples": [
+        {
+          "stage": "baseline",
+          "bytes": 72597504
+        },
+        {
+          "stage": "after-session-create",
+          "bytes": 379412480
+        },
+        {
+          "stage": "after-address-tuning-00",
+          "bytes": 397279232
+        },
+        {
+          "stage": "after-address-tuning-01",
+          "bytes": 365314048
+        },
+        {
+          "stage": "after-address-tuning-02",
+          "bytes": 366125056
+        },
+        {
+          "stage": "after-address-tuning-03",
+          "bytes": 367067136
+        },
+        {
+          "stage": "after-address-tuning-04",
+          "bytes": 363986944
+        },
+        {
+          "stage": "after-address-tuning-05",
+          "bytes": 363421696
+        },
+        {
+          "stage": "after-address-holdout-06",
+          "bytes": 364838912
+        },
+        {
+          "stage": "after-address-holdout-07",
+          "bytes": 365514752
+        },
+        {
+          "stage": "after-address-holdout-08",
+          "bytes": 699629568
+        },
+        {
+          "stage": "after-address-holdout-09",
+          "bytes": 718958592
+        },
+        {
+          "stage": "after-phone-tuning-00",
+          "bytes": 647335936
+        },
+        {
+          "stage": "after-phone-tuning-01",
+          "bytes": 656379904
+        },
+        {
+          "stage": "after-release",
+          "bytes": 656539648
+        }
+      ],
+      "peakWorkingSetBytes": 718958592,
+      "steadyStateWorkingSetBytes": 656379904,
+      "taskDurationSamples": [
+        3.220033,
+        4.580667,
+        5.885117,
+        7.050764,
+        8.256347,
+        9.428029,
+        10.577734,
+        11.665225,
+        14.572292,
+        15.712271,
+        16.665875,
+        17.952269
+      ],
+      "perFixtureMs": [
+        1817.367299999998,
+        1361.321600000003,
+        1309.7897000000012,
+        1170.3381000000008,
+        1211.399900000004,
+        1177.819500000005,
+        1154.8790999999983,
+        1092.2513000000035,
+        2916.8905000000013,
+        1145.2931000000026,
+        956.0383999999976,
+        1292.2704999999987
+      ]
+    },
+    {
+      "provider": {
+        "detectorProvider": "wasm",
+        "recognizerProvider": "wasm"
+      },
+      "rendererPid": 29100,
+      "baselineHeapBytes": 697408,
+      "peakHeapBytes": 3992128,
+      "steadyStateHeapBytes": 3763924,
+      "heapSamples": [
+        {
+          "stage": "after-session-create",
+          "heap": 2715484
+        },
+        {
+          "stage": "after-address-tuning-00",
+          "heap": 3194908
+        },
+        {
+          "stage": "after-address-tuning-01",
+          "heap": 3828632
+        },
+        {
+          "stage": "after-address-tuning-02",
+          "heap": 3526368
+        },
+        {
+          "stage": "after-address-tuning-03",
+          "heap": 3286592
+        },
+        {
+          "stage": "after-address-tuning-04",
+          "heap": 3225384
+        },
+        {
+          "stage": "after-address-tuning-05",
+          "heap": 3684748
+        },
+        {
+          "stage": "after-address-holdout-06",
+          "heap": 3882760
+        },
+        {
+          "stage": "after-address-holdout-07",
+          "heap": 3446184
+        },
+        {
+          "stage": "after-address-holdout-08",
+          "heap": 3992128
+        },
+        {
+          "stage": "after-address-holdout-09",
+          "heap": 3659376
+        },
+        {
+          "stage": "after-phone-tuning-00",
+          "heap": 3451984
+        },
+        {
+          "stage": "after-phone-tuning-01",
+          "heap": 3763924
+        },
+        {
+          "stage": "after-release",
+          "heap": 3777612
+        }
+      ],
+      "workingSetSamples": [
+        {
+          "stage": "baseline",
+          "bytes": 69722112
+        },
+        {
+          "stage": "after-session-create",
+          "bytes": 387514368
+        },
+        {
+          "stage": "after-address-tuning-00",
+          "bytes": 368779264
+        },
+        {
+          "stage": "after-address-tuning-01",
+          "bytes": 362520576
+        },
+        {
+          "stage": "after-address-tuning-02",
+          "bytes": 363278336
+        },
+        {
+          "stage": "after-address-tuning-03",
+          "bytes": 364150784
+        },
+        {
+          "stage": "after-address-tuning-04",
+          "bytes": 361156608
+        },
+        {
+          "stage": "after-address-tuning-05",
+          "bytes": 360521728
+        },
+        {
+          "stage": "after-address-holdout-06",
+          "bytes": 361926656
+        },
+        {
+          "stage": "after-address-holdout-07",
+          "bytes": 362446848
+        },
+        {
+          "stage": "after-address-holdout-08",
+          "bytes": 696602624
+        },
+        {
+          "stage": "after-address-holdout-09",
+          "bytes": 715927552
+        },
+        {
+          "stage": "after-phone-tuning-00",
+          "bytes": 644304896
+        },
+        {
+          "stage": "after-phone-tuning-01",
+          "bytes": 653365248
+        },
+        {
+          "stage": "after-release",
+          "bytes": 653557760
+        }
+      ],
+      "peakWorkingSetBytes": 715927552,
+      "steadyStateWorkingSetBytes": 653365248,
+      "taskDurationSamples": [
+        3.521651,
+        5.086087,
+        6.450772,
+        7.690663,
+        9.033031,
+        10.266936,
+        11.546854,
+        12.663095,
+        15.68207,
+        16.806969,
+        17.779573,
+        18.766807
+      ],
+      "perFixtureMs": [
+        1830.510500000004,
+        1563.8190999999933,
+        1371.700399999987,
+        1245.2926000000007,
+        1347.7309999999998,
+        1239.8444000000018,
+        1286.2591000000102,
+        1120.9533000000083,
+        3028.248000000007,
+        1129.3739999999962,
+        976.2219000000041,
+        991.3883999999962
+      ]
+    },
+    {
+      "provider": {
+        "detectorProvider": "wasm",
+        "recognizerProvider": "wasm"
+      },
+      "rendererPid": 29448,
+      "baselineHeapBytes": 697408,
+      "peakHeapBytes": 3991716,
+      "steadyStateHeapBytes": 3763564,
+      "heapSamples": [
+        {
+          "stage": "after-session-create",
+          "heap": 2715364
+        },
+        {
+          "stage": "after-address-tuning-00",
+          "heap": 3194616
+        },
+        {
+          "stage": "after-address-tuning-01",
+          "heap": 3827768
+        },
+        {
+          "stage": "after-address-tuning-02",
+          "heap": 3525300
+        },
+        {
+          "stage": "after-address-tuning-03",
+          "heap": 3286496
+        },
+        {
+          "stage": "after-address-tuning-04",
+          "heap": 3225332
+        },
+        {
+          "stage": "after-address-tuning-05",
+          "heap": 3684572
+        },
+        {
+          "stage": "after-address-holdout-06",
+          "heap": 3882296
+        },
+        {
+          "stage": "after-address-holdout-07",
+          "heap": 3446184
+        },
+        {
+          "stage": "after-address-holdout-08",
+          "heap": 3991716
+        },
+        {
+          "stage": "after-address-holdout-09",
+          "heap": 3658464
+        },
+        {
+          "stage": "after-phone-tuning-00",
+          "heap": 3451936
+        },
+        {
+          "stage": "after-phone-tuning-01",
+          "heap": 3763564
+        },
+        {
+          "stage": "after-release",
+          "heap": 3777252
+        }
+      ],
+      "workingSetSamples": [
+        {
+          "stage": "baseline",
+          "bytes": 69558272
+        },
+        {
+          "stage": "after-session-create",
+          "bytes": 377806848
+        },
+        {
+          "stage": "after-address-tuning-00",
+          "bytes": 359632896
+        },
+        {
+          "stage": "after-address-tuning-01",
+          "bytes": 362393600
+        },
+        {
+          "stage": "after-address-tuning-02",
+          "bytes": 363110400
+        },
+        {
+          "stage": "after-address-tuning-03",
+          "bytes": 364036096
+        },
+        {
+          "stage": "after-address-tuning-04",
+          "bytes": 361025536
+        },
+        {
+          "stage": "after-address-tuning-05",
+          "bytes": 360407040
+        },
+        {
+          "stage": "after-address-holdout-06",
+          "bytes": 361840640
+        },
+        {
+          "stage": "after-address-holdout-07",
+          "bytes": 362381312
+        },
+        {
+          "stage": "after-address-holdout-08",
+          "bytes": 696512512
+        },
+        {
+          "stage": "after-address-holdout-09",
+          "bytes": 715841536
+        },
+        {
+          "stage": "after-phone-tuning-00",
+          "bytes": 644231168
+        },
+        {
+          "stage": "after-phone-tuning-01",
+          "bytes": 653307904
+        },
+        {
+          "stage": "after-release",
+          "bytes": 653492224
+        }
+      ],
+      "peakWorkingSetBytes": 715841536,
+      "steadyStateWorkingSetBytes": 653307904,
+      "taskDurationSamples": [
+        3.516414,
+        4.93655,
+        6.150278,
+        7.305829,
+        8.627465,
+        9.825006,
+        11.12947,
+        12.277744,
+        15.416905,
+        16.56118,
+        17.59071,
+        18.601618
+      ],
+      "perFixtureMs": [
+        1926.7222000000038,
+        1429.6888000000035,
+        1219.6342999999906,
+        1159.4045000000042,
+        1326.0681999999942,
+        1202.7595000000001,
+        1311.0973999999987,
+        1154.0146000000095,
+        3149.945000000007,
+        1149.8739999999962,
+        1031.5902999999962,
+        1015.8457000000053
+      ]
+    }
+  ],
+  "sampleFixtures": [
+    "address-tuning-00",
+    "address-tuning-01",
+    "address-tuning-02",
+    "address-tuning-03",
+    "address-tuning-04",
+    "address-tuning-05",
+    "address-holdout-06",
+    "address-holdout-07",
+    "address-holdout-08",
+    "address-holdout-09",
+    "phone-tuning-00",
+    "phone-tuning-01"
+  ]
+}

@@ -911,7 +911,7 @@ test('plan-context loop: Schema A built from a real scan, Schema B validated, ap
       country: 'COUNTRY_NAME_1', organization: 'ORGANIZATION_1',
     };
     const actions = (sentContext?.fields ?? []).map(f => ({
-      type: 'fill', ref: f.ref, value_ref: REF_FOR[f.kind] ?? null, rationale: `${f.kind} has a stored value`,
+      type: 'fill', ref: f.ref, value_ref: REF_FOR[f.kind] ?? null, rationale: `${f.kind} has a stored value`, url: null,
     })).filter(a => a.value_ref);
     await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ schema_version: '1.2.1', actions }) });
   });
@@ -987,8 +987,8 @@ test('plan-context loop: the local validator REFUSES a plan whose action targets
     await route.fulfill({ contentType: 'application/json', body: JSON.stringify({
       schema_version: '1.2.1',
       actions: [
-        { type: 'fill', ref: name.ref, value_ref: 'EMAIL_1', rationale: 'model thinks this is the email field' },
-        { type: 'fill', ref: email.ref, value_ref: 'NAME_1', rationale: 'model thinks this is the name field' },
+        { type: 'fill', ref: name.ref, value_ref: 'EMAIL_1', rationale: 'model thinks this is the email field', url: null },
+        { type: 'fill', ref: email.ref, value_ref: 'NAME_1', rationale: 'model thinks this is the name field', url: null },
       ],
     }) });
   });
@@ -1107,6 +1107,12 @@ async function openStandaloneChat(demo: Demo, baseURL: string | undefined): Prom
   // Skip the onboarding overlay (first-load animation) -- go straight to chat.
   await p.locator('#onboarding-skip').click({ timeout: 5000 }).catch(() => {});
   await p.locator('#connect-widget').waitFor({ state: 'visible', timeout: 5000 }).catch(() => {});
+  // The product now reconnects automatically when the extension is available. Tests below
+  // explicitly exercise both disconnected and connected states, so normalize the helper to
+  // disconnected and let each test opt in through the real Connect button.
+  if (await p.locator('#connect-widget').getAttribute('data-state') === 'connected') {
+    await p.locator('#disconnect-btn').click();
+  }
   return p;
 }
 
@@ -1124,9 +1130,11 @@ async function openSidePanel(demo: Demo): Promise<Page> {
 test('side panel: general chat mode reaches local Qwen with NO page access', async ({ demo }) => {
   const { context } = demo;
   let chatBody: { messages?: Array<{ role: string; content: string }> } | undefined;
-  await context.route('**/api/chat', async route => {
-    chatBody = JSON.parse(route.request().postData() || '{}');
-    await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ reply: 'Hello from local Qwen.', provider: 'qwen-local' }) });
+  await context.route('**/api/conversation', async route => {
+    chatBody = { messages: [{ role: 'user', content: JSON.parse(route.request().postData() || '{}').text }] };
+    await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ reply: 'Hello from local Qwen.', provider: 'qwen-local', history: [
+      { role: 'user', content: 'hi there' }, { role: 'assistant', content: 'Hello from local Qwen.' },
+    ] }) });
   });
   const sp = await openSidePanel(demo);
   await expect(sp.locator('#sp-mode')).toHaveAttribute('data-mode', 'general');
@@ -1138,6 +1146,24 @@ test('side panel: general chat mode reaches local Qwen with NO page access', asy
   expect(chatBody?.messages?.some(m => m.role === 'user' && m.content === 'hi there')).toBe(true);
 });
 
+test('side panel: backend unreachable shows a distinct message from "Qwen unavailable"', async ({ demo }) => {
+  // route.abort() makes background.ts's plainChat() fetch() itself throw -- a real network
+  // failure, matching server.main:app not running/reachable. Distinct from the 502 case below.
+  await demo.context.route('**/api/conversation', route => route.abort('connectionrefused'));
+  const sp = await openSidePanel(demo);
+  await sp.locator('#sp-input').fill('hello');
+  await sp.locator('#sp-send').click();
+  await expect(sp.locator('.sp-msg.error').last()).toHaveText("Can't reach the local server — is it running?", { timeout: 15_000 });
+});
+
+test('side panel: backend reachable but Qwen erroring (502) keeps the "unavailable or busy" message', async ({ demo }) => {
+  await demo.context.route('**/api/conversation', route => route.fulfill({ status: 502, contentType: 'application/json', body: JSON.stringify({ error: 'unavailable' }) }));
+  const sp = await openSidePanel(demo);
+  await sp.locator('#sp-input').fill('hello');
+  await sp.locator('#sp-send').click();
+  await expect(sp.locator('.sp-msg.error').last()).toHaveText('Local Qwen is unavailable or busy. Try again shortly.', { timeout: 15_000 });
+});
+
 test('side panel: "act on the current tab" runs the full scan -> Schema A -> /plan-context -> validator -> fill', async ({ demo }) => {
   const { context, page } = demo;
   await context.route('**/health', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ status: 'ok', plannerMode: 'vlm' }) }));
@@ -1146,7 +1172,7 @@ test('side panel: "act on the current tab" runs the full scan -> Schema A -> /pl
     ctxSent = JSON.parse(route.request().postData() || '{}');
     const REF_FOR: Record<string, string> = { given_name: 'GIVEN_NAME_1', email: 'EMAIL_1', postal_code: 'POSTAL_CODE_1' };
     const actions = (ctxSent?.fields ?? []).map((f) => ({
-      type: 'fill', ref: f.ref, value_ref: REF_FOR[f.kind] ?? null, rationale: 'has a stored value',
+      type: 'fill', ref: f.ref, value_ref: REF_FOR[f.kind] ?? null, rationale: 'has a stored value', url: null,
     })).filter(a => a.value_ref);
     await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ schema_version: '1.2.1', actions }) });
   });
@@ -1197,6 +1223,177 @@ test('side panel: "act on the current tab" runs the full scan -> Schema A -> /pl
   await expect(sp.locator('.sp-audit')).toContainText('validator verdict');
 });
 
+test('side panel: inspect is auto-routed, removes images, abstracts coordinates, and completes without a planner action', async ({ demo }) => {
+  const { context, page } = demo;
+  const rawEmail = 'mission.control@example.test';
+  const rawCoordinate = '12.9715987, 77.5945660';
+  await context.route('http://localhost:8271/analyze/scene', route => route.fulfill({
+    contentType: 'application/json',
+    body: JSON.stringify({ protocol: 1, ocrEngine: null, lines: [], textFindings: [], redactions: [], faces: [], faceDetection: 'ok' }),
+  }));
+  await context.route('https://mixed.example.test/**', route => route.fulfill({
+    contentType: 'text/html', body: `<!doctype html><form>
+      <label>Email<input autocomplete="email" value="${rawEmail}"></label>
+      <label>Landing coordinates<input name="landing_coordinates" value="${rawCoordinate}"></label>
+    </form><img width="360" height="180" alt="private map" src="data:image/svg+xml,abc">`,
+  }));
+  await page.goto('https://mixed.example.test/mission');
+  await page.bringToFront();
+  demo.requests.length = 0;
+
+  const sp = await openSidePanel(demo);
+  await expect(sp.locator('#sp-act-on-page')).not.toBeChecked();
+  await sp.locator('#sp-input').fill('inspect this page');
+  await page.bringToFront();
+  await sp.locator('#sp-send').click();
+
+  await expect(sp.locator('.sp-msg.assistant').last()).toContainText('Removed 1 embedded image', { timeout: 30_000 });
+  await expect(sp.locator('.sp-audit')).toContainText('coordinate');
+  expect(demo.requests.filter(r => JSON.parse(r).url.endsWith('/plan-context'))).toHaveLength(0);
+  expect(demo.requests.join('')).not.toContain(rawEmail);
+  expect(demo.requests.join('')).not.toContain(rawCoordinate);
+  expect(demo.requests.join('')).not.toContain('private map');
+});
+
+test('side panel: "what site is this?" with saved-details mode ON is answered directly from tab info, no scan', async ({ demo }) => {
+  const { context, page } = demo;
+  await context.route('https://shop.example.test/**', route => route.fulfill({
+    contentType: 'text/html', body: '<!doctype html><html><head><title>Acme Checkout</title></head><body>hi</body></html>',
+  }));
+  await page.goto('https://shop.example.test/checkout');
+  await page.bringToFront();
+  demo.requests.length = 0;
+
+  const sp = await openSidePanel(demo);
+  await sp.locator('#sp-act-on-page').check();
+  await sp.locator('#sp-input').fill('what site is this?');
+  // Opening the side panel as a real Playwright page (there is no such thing as a non-tab
+  // panel in this test harness) makes IT the "active tab" -- re-focus the real target page
+  // right before Send, same as every other "act on the current tab" test in this file.
+  await page.bringToFront();
+  await page.waitForTimeout(150);
+  await sp.locator('#sp-send').click();
+
+  await expect(sp.locator('.sp-msg.assistant').last()).toContainText('shop.example.test', { timeout: 10_000 });
+  // no scan of any kind was attempted -- a plain identity question never reaches the fill pipeline
+  expect(demo.requests.filter(r => JSON.parse(r).url.endsWith('/plan-context'))).toHaveLength(0);
+  await expect(sp.locator('.sp-msg.error')).toHaveCount(0);
+});
+
+test('side panel: a genuine fill request on a page with NO fillable-taxonomy fields at all (login form) names the specific missing kinds, not a generic refusal', async ({ demo }) => {
+  const { context, page } = demo;
+  // username/password are deliberately excluded from the personal-data FieldKind taxonomy
+  // (autofill-discover.ts's classifyField) -- this page has NOTHING classifyField accepts, so
+  // before this fix the run reported the generic "the page could not be read" / "none of your
+  // stored details match a field here" text. The broader field-signals.ts cascade still names
+  // them for the report.
+  await context.route('https://idp.example.test/**', route => route.fulfill({
+    contentType: 'text/html', body: `<!doctype html><html><body><form onsubmit="return false">
+      <label for="u">Username or email</label><input id="u" name="username">
+      <label for="p">Password</label><input id="p" type="password" name="password">
+      <button type="submit">Sign In</button></form></body></html>`,
+  }));
+  await page.goto('https://idp.example.test/login');
+  await page.bringToFront();
+  demo.requests.length = 0;
+
+  const sp = await openSidePanel(demo);
+  await sp.locator('#sp-act-on-page').check();
+  await sp.locator('#sp-input').fill('fill this form');
+  await page.bringToFront();
+  await sp.locator('#sp-send').click();
+
+  await expect(sp.locator('.sp-msg.error').last()).toContainText(
+    /No saved values match this page's fields:.*Username.*Password|No saved values match this page's fields:.*Password.*Username/,
+    { timeout: 15_000 },
+  );
+  // structural guarantee unaffected: no plan-context call was ever made (nothing to send)
+  expect(demo.requests.filter(r => JSON.parse(r).url.endsWith('/plan-context'))).toHaveLength(0);
+});
+
+test('side panel: partial fill -- one saved value present, the other detected field (password) is filled where possible and named as skipped otherwise', async ({ demo }) => {
+  const { context, page } = demo;
+  await context.route('**/health', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ status: 'ok', plannerMode: 'vlm' }) }));
+  await context.route('**/plan-context', async route => {
+    const ctx = JSON.parse(route.request().postData() || '{}') as { fields?: Array<{ ref: string; kind: string }> };
+    const REF_FOR: Record<string, string> = { email: 'EMAIL_1' };
+    const actions = (ctx.fields ?? []).map(f => ({
+      type: 'fill', ref: f.ref, value_ref: REF_FOR[f.kind] ?? null, rationale: 'has a stored value', url: null,
+    })).filter(a => a.value_ref !== null);
+    await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ schema_version: '1.2.1', actions }) });
+  });
+  await context.route('https://shop.example.test/**', route => route.fulfill({
+    contentType: 'text/html', body: `<!doctype html><html><body><form onsubmit="return false">
+      <label for="em">Email</label><input id="em" type="email" autocomplete="email">
+      <label for="p">Password</label><input id="p" type="password" name="password">
+      </form></body></html>`,
+  }));
+  await page.goto('https://shop.example.test/account');
+  await page.bringToFront();
+  demo.requests.length = 0;
+
+  const sp = await openSidePanel(demo);
+  await sp.locator('.sp-details > summary').click();
+  await sp.locator('#sp-details-grid input[data-ref="EMAIL_1"]').fill('ada@analytical.example');
+  await sp.locator('#sp-act-on-page').check();
+  await sp.locator('#sp-input').fill('fill this form');
+  await page.bringToFront();
+  await page.waitForTimeout(150);
+  await sp.locator('#sp-send').click();
+
+  await expect(page.locator('#em')).toHaveValue('ada@analytical.example', { timeout: 30_000 });
+  await expect(page.locator('#p')).toHaveValue('');
+  // named generically -- 'Password' is not in autofill-protocol's hardcoded KIND_LABEL map;
+  // this is the title-cased fallback, the same mechanism an org-defined category would hit.
+  await expect(sp.locator('.sp-msg.assistant').last()).toContainText('Skipped (no saved value): Password');
+});
+
+test('side panel: "open X and login" navigates deterministically THEN runs the fill pipeline, instead of the chat-only browser agent explaining it can\'t log in', async ({ demo }) => {
+  const { context, page } = demo;
+  await context.route('**/health', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ status: 'ok', plannerMode: 'vlm' }) }));
+  let ctxSent: { fields?: Array<{ ref: string; kind: string }> } | undefined;
+  await context.route('**/plan-context', async route => {
+    ctxSent = JSON.parse(route.request().postData() || '{}');
+    const REF_FOR: Record<string, string> = { email: 'EMAIL_1' };
+    const actions = (ctxSent?.fields ?? []).map(f => ({
+      type: 'fill', ref: f.ref, value_ref: REF_FOR[f.kind] ?? null, rationale: 'has a stored value', url: null,
+    })).filter(a => a.value_ref !== null);
+    await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ schema_version: '1.2.1', actions }) });
+  });
+  await context.route('https://loginfixture.example.test/**', route => route.fulfill({
+    contentType: 'text/html', body: `<!doctype html><html><body><form onsubmit="return false">
+      <label for="em">Email</label><input id="em" type="email" autocomplete="email">
+      <label for="pw">Password</label><input id="pw" type="password" name="password">
+      </form></body></html>`,
+  }));
+  demo.requests.length = 0;
+
+  const sp = await openSidePanel(demo);
+  await sp.locator('.sp-details > summary').click();
+  await sp.locator('#sp-details-grid input[data-ref="EMAIL_1"]').fill('ada@analytical.example');
+  await sp.locator('#sp-input').fill('open loginfixture.example.test and login');
+  // Opening the side panel as a real Playwright page makes IT the "active tab" -- re-focus
+  // the real target page right before Send, same pattern every other test in this file uses.
+  await page.bringToFront();
+  await page.waitForTimeout(150);
+  await sp.locator('#sp-send').click();
+
+  // The deterministic navigation half actually happened -- the same tab moved to the target,
+  // with NO planner call needed to decide that (proving this bypassed the chat-only agent for
+  // the navigate step, not just fell through to it and got lucky).
+  await expect.poll(() => page.url(), { timeout: 15_000 }).toContain('loginfixture.example.test');
+  // The fill half then ran through the REAL deterministic pipeline (Schema A -> /plan-context),
+  // not a conversational "I can't log you in" non-answer.
+  await expect(page.locator('#em')).toHaveValue('ada@analytical.example', { timeout: 20_000 });
+  // No saved PASSWORD_1 value exists in this test -- Schema A correctly REMOVES the password
+  // field entirely (CRITICAL sensitivity + no value to disclose = no necessity), exactly like
+  // any other field the vault holds nothing for. (A full login WITH a saved credential, where
+  // password legitimately reaches Schema A as an abstracted "has_local_value: true" field and
+  // gets reference-resolved, is covered end to end by tests/e2e/pradan-demo.spec.ts.)
+  expect(ctxSent?.fields?.some(f => f.kind === 'password')).toBe(false);
+  await expect(sp.locator('.sp-msg.assistant, .sp-msg.error').last()).not.toContainText(/can'?t.*log|handling login credentials/i);
+});
+
 test('side panel: instruction carrying a typed value is scanned and NOT forwarded to the model', async ({ demo }) => {
   const { context, page } = demo;
   await context.route('**/health', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ status: 'ok', plannerMode: 'vlm' }) }));
@@ -1244,7 +1441,7 @@ test('side panel: switching tabs while the plan is in flight still applies ONLY 
     const ctx = JSON.parse(route.request().postData() || '{}') as { fields?: Array<{ ref: string; kind: string }> };
     const REF_FOR: Record<string, string> = { given_name: 'GIVEN_NAME_1', email: 'EMAIL_1' };
     const actions = (ctx.fields ?? []).map(f => ({
-      type: 'fill', ref: f.ref, value_ref: REF_FOR[f.kind] ?? null, rationale: 'x',
+      type: 'fill', ref: f.ref, value_ref: REF_FOR[f.kind] ?? null, rationale: 'x', url: null,
     })).filter(a => a.value_ref !== null);
     await new Promise(r => setTimeout(r, 1500));
     await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ schema_version: '1.2.1', actions }) });
@@ -1300,7 +1497,7 @@ test('reference-integrity refuses a plan when the scanned tab\'s DOM changes bef
     const ctx = JSON.parse(route.request().postData() || '{}') as { fields?: Array<{ ref: string; kind: string }> };
     const REF_FOR: Record<string, string> = { given_name: 'GIVEN_NAME_1', email: 'EMAIL_1' };
     const actions = (ctx.fields ?? []).map(f => ({
-      type: 'fill', ref: f.ref, value_ref: REF_FOR[f.kind] ?? null, rationale: 'x',
+      type: 'fill', ref: f.ref, value_ref: REF_FOR[f.kind] ?? null, rationale: 'x', url: null,
     })).filter(a => a.value_ref !== null);
     await new Promise(r => setTimeout(r, 1200));
     await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ schema_version: '1.2.1', actions }) });
@@ -1349,9 +1546,11 @@ test('reference-integrity refuses a plan when the scanned tab\'s DOM changes bef
 
 test('standalone: not connected by default -- general chat only, honest state, no page access', async ({ demo, baseURL }) => {
   let chatBody: { messages?: Array<{ role: string; content: string }>; connectedTab?: string | null } | undefined;
-  await demo.context.route('**/api/chat', async route => {
-    chatBody = JSON.parse(route.request().postData() || '{}');
-    await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ reply: 'Hello, no page access here.', provider: 'qwen-local' }) });
+  await demo.context.route('**/api/conversation', async route => {
+    chatBody = { messages: [{ role: 'user', content: JSON.parse(route.request().postData() || '{}').text }], connectedTab: null };
+    await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ reply: 'Hello, no page access here.', provider: 'qwen-local', history: [
+      { role: 'user', content: 'hi there' }, { role: 'assistant', content: 'Hello, no page access here.' },
+    ] }) });
   });
   const p = await openStandaloneChat(demo, baseURL);
   await expect(p.locator('#connect-widget')).toHaveAttribute('data-state', 'not-connected');
@@ -1426,7 +1625,7 @@ test('standalone connected: same scan -> Schema A -> /plan-context -> validator 
     ctxSent = JSON.parse(route.request().postData() || '{}');
     const REF_FOR: Record<string, string> = { given_name: 'GIVEN_NAME_1', email: 'EMAIL_1' };
     const actions = (ctxSent?.fields ?? []).map(f => ({
-      type: 'fill', ref: f.ref, value_ref: REF_FOR[f.kind] ?? null, rationale: 'x',
+      type: 'fill', ref: f.ref, value_ref: REF_FOR[f.kind] ?? null, rationale: 'x', url: null,
     })).filter(a => a.value_ref);
     await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ schema_version: '1.2.1', actions }) });
   });
@@ -1439,18 +1638,19 @@ test('standalone connected: same scan -> Schema A -> /plan-context -> validator 
   await page.bringToFront();
 
   const p = await openStandaloneChat(demo, baseURL);
+  await page.bringToFront();
+  await p.locator('#connect-btn').click();
+  await expect(p.locator('#connect-widget')).toHaveAttribute('data-state', 'connected', { timeout: 10_000 });
   await p.locator('#open-settings').click();
   await p.locator('.setting-profile-grid input[data-ref="GIVEN_NAME_1"]').fill('Ada');
   await p.locator('.setting-profile-grid input[data-ref="EMAIL_1"]').fill('ada@analytical.example');
   await p.locator('#save-settings').click();
-
-  await page.bringToFront();
-  await p.locator('#connect-btn').click();
-  await expect(p.locator('#connect-widget')).toHaveAttribute('data-state', 'connected', { timeout: 10_000 });
+  expect(await p.evaluate(() => localStorage.getItem('aegis.standalone.profile'))).toBeNull();
 
   await page.bringToFront();
   await page.waitForTimeout(150);
   demo.requests.length = 0;
+  await p.locator('#act-on-page-toggle').check(); // page-aware turn, not shared general chat
   await p.locator('#prompt').fill('fill my contact details');
   await p.locator('#send').click();
 
@@ -1465,6 +1665,28 @@ test('standalone connected: same scan -> Schema A -> /plan-context -> validator 
   await expect(p.locator('.chat-audit-card')).toContainText('validator verdict');
 });
 
+test('connected chat scans a login page without sending username or password values to Qwen', async ({ demo, baseURL }) => {
+  const { context, page } = demo;
+  const username = 'private-user-sentinel';
+  const password = 'private-password-sentinel-9!';
+  await page.goto(`${baseURL}/fixture/pradan-mock/login`);
+  await page.locator('#username').fill(username);
+  await page.locator('#password').fill(password);
+  const chat = await openStandaloneChat(demo, baseURL);
+  await page.bringToFront();
+  await chat.locator('#connect-btn').click();
+  await expect(chat.locator('#connect-widget')).toHaveAttribute('data-state', 'connected', { timeout: 10_000 });
+  await chat.locator('#prompt').fill('scan this page');
+  await chat.locator('#send').click();
+  await expect(chat.locator('.chat-audit-card')).toContainText('NO page text', { timeout: 20_000 });
+  const wire = (await chat.locator('.chat-audit-card pre').first().innerText()).trim();
+  expect(JSON.parse(wire).fields).toEqual([]); // populated sensitive controls are removed entirely
+  expect(wire).not.toContain(username);
+  expect(wire).not.toContain(password);
+  expect(await page.locator('#username').inputValue()).toBe(username);
+  expect(await page.locator('#password').inputValue()).toBe(password);
+});
+
 test('standalone connected: switching tabs mid-flight still applies to the tab pinned at Connect time, never the newly-focused one', async ({ demo, baseURL }) => {
   const { context, page } = demo;
   await context.route('**/health', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ status: 'ok', plannerMode: 'vlm' }) }));
@@ -1476,7 +1698,7 @@ test('standalone connected: switching tabs mid-flight still applies to the tab p
     const ctx = JSON.parse(route.request().postData() || '{}') as { fields?: Array<{ ref: string; kind: string }> };
     const REF_FOR: Record<string, string> = { given_name: 'GIVEN_NAME_1', email: 'EMAIL_1' };
     const actions = (ctx.fields ?? []).map(f => ({
-      type: 'fill', ref: f.ref, value_ref: REF_FOR[f.kind] ?? null, rationale: 'x',
+      type: 'fill', ref: f.ref, value_ref: REF_FOR[f.kind] ?? null, rationale: 'x', url: null,
     })).filter(a => a.value_ref !== null);
     await new Promise(r => setTimeout(r, 1500));
     await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ schema_version: '1.2.1', actions }) });
@@ -1496,16 +1718,16 @@ test('standalone connected: switching tabs mid-flight still applies to the tab p
   await tabB.goto('https://other.example.test/x');
 
   const p = await openStandaloneChat(demo, baseURL);
+  await page.bringToFront(); // Tab A active at Connect time -> gets pinned
+  await p.locator('#connect-btn').click();
+  await expect(p.locator('#connect-widget')).toHaveAttribute('data-state', 'connected', { timeout: 10_000 });
   await p.locator('#open-settings').click();
   await p.locator('.setting-profile-grid input[data-ref="GIVEN_NAME_1"]').fill('Ada');
   await p.locator('.setting-profile-grid input[data-ref="EMAIL_1"]').fill('ada@x.example');
   await p.locator('#save-settings').click();
 
-  await page.bringToFront(); // Tab A active at Connect time -> gets pinned
-  await p.locator('#connect-btn').click();
-  await expect(p.locator('#connect-widget')).toHaveAttribute('data-state', 'connected', { timeout: 10_000 });
-
   await page.bringToFront();
+  await p.locator('#act-on-page-toggle').check(); // page-aware turn, not shared general chat
   await p.locator('#prompt').fill('fill the form');
   await p.locator('#send').click();
 
@@ -1529,7 +1751,7 @@ test('standalone connected: DOM-swap on the connected tab while the plan is in f
     const ctx = JSON.parse(route.request().postData() || '{}') as { fields?: Array<{ ref: string; kind: string }> };
     const REF_FOR: Record<string, string> = { given_name: 'GIVEN_NAME_1', email: 'EMAIL_1' };
     const actions = (ctx.fields ?? []).map(f => ({
-      type: 'fill', ref: f.ref, value_ref: REF_FOR[f.kind] ?? null, rationale: 'x',
+      type: 'fill', ref: f.ref, value_ref: REF_FOR[f.kind] ?? null, rationale: 'x', url: null,
     })).filter(a => a.value_ref !== null);
     await new Promise(r => setTimeout(r, 1200));
     await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ schema_version: '1.2.1', actions }) });
@@ -1543,16 +1765,16 @@ test('standalone connected: DOM-swap on the connected tab while the plan is in f
   await page.bringToFront();
 
   const p = await openStandaloneChat(demo, baseURL);
+  await page.bringToFront();
+  await p.locator('#connect-btn').click();
+  await expect(p.locator('#connect-widget')).toHaveAttribute('data-state', 'connected', { timeout: 10_000 });
   await p.locator('#open-settings').click();
   await p.locator('.setting-profile-grid input[data-ref="GIVEN_NAME_1"]').fill('Ada');
   await p.locator('.setting-profile-grid input[data-ref="EMAIL_1"]').fill('ada@x.example');
   await p.locator('#save-settings').click();
 
   await page.bringToFront();
-  await p.locator('#connect-btn').click();
-  await expect(p.locator('#connect-widget')).toHaveAttribute('data-state', 'connected', { timeout: 10_000 });
-
-  await page.bringToFront();
+  await p.locator('#act-on-page-toggle').check(); // page-aware turn, not shared general chat
   await p.locator('#prompt').fill('fill the form');
   await p.locator('#send').click();
 

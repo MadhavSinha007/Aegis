@@ -1,10 +1,13 @@
-// Local-only preview recognizer: a direct TypeScript port of scripts/phase2/ctc.mjs's decode
-// contract, run against the pinned PP-OCRv4 recognizer confirmed in models/README.md. This
-// module never sends anything anywhere -- it only decodes model output already computed
-// on-device into a string kept in memory.
+// Local-only preview recognizer. This module never sends anything anywhere -- it only decodes
+// model output already computed on-device into a string kept in memory.
 import * as ort from 'onnxruntime-web/wasm';
 import { RECOGNIZER_HEIGHT, planRecognizerInput, RecognizerInputOverflowError } from './recognize-bounds';
 export { planRecognizerInput, RecognizerInputOverflowError } from './recognize-bounds';
+// The decode algorithm + dictionary loading live in ctc-decode.ts (no ort/chrome-runtime-side-
+// effect dependency) so client-ocr.ts can reuse them without pulling in this module's
+// unconditional `import * as ort from 'onnxruntime-web/wasm'` -- see ctc-decode.ts's header.
+import { ctcGreedyDecode, loadDictionary, type RecognizeResult } from './ctc-decode';
+export { ctcGreedyDecode, loadDictionary, type RecognizeResult } from './ctc-decode';
 
 // Set here too, defensively -- vision.ts also sets these (and both modules share the same
 // bundled ort instance in popup.js), but recognize.ts must not depend on call-order luck with
@@ -13,40 +16,6 @@ ort.env.wasm.numThreads = 1;
 ort.env.wasm.proxy = false;
 ort.env.wasm.wasmPaths = chrome.runtime.getURL('vendor/');
 ort.env.logLevel = 'error';
-
-export interface RecognizeResult { text: string; meanConfidence: number }
-
-let dictionary: string[] | undefined;
-
-export async function loadDictionary(): Promise<string[]> {
-  if (dictionary) return dictionary;
-  const text = await (await fetch(chrome.runtime.getURL('models/text-recognizer-dictionary.txt'))).text();
-  dictionary = text.split(/\r?\n/).filter(line => line.length > 0);
-  return dictionary;
-}
-
-/** CTC greedy decode: class 0 = blank, classes 1..N = dictionary in order, class N+1 = the
- * trailing space class PaddleOCR appends (matches models/README.md's confirmed I/O). */
-export function ctcGreedyDecode(probs: Float32Array, timesteps: number, numClasses: number, dict: string[]): RecognizeResult {
-  let prev = -1;
-  const chars: string[] = [];
-  const confidences: number[] = [];
-  for (let t = 0; t < timesteps; t++) {
-    let best = 0, bestP = -Infinity;
-    for (let c = 0; c < numClasses; c++) {
-      const p = probs[t * numClasses + c];
-      if (p > bestP) { bestP = p; best = c; }
-    }
-    if (best !== 0 && best !== prev) {
-      chars.push(best === numClasses - 1 ? ' ' : (dict[best - 1] ?? ''));
-      confidences.push(bestP);
-    }
-    prev = best;
-  }
-  const text = chars.join('');
-  const meanConfidence = confidences.length ? confidences.reduce((a, b) => a + b, 0) / confidences.length : 0;
-  return { text, meanConfidence };
-}
 
 /** One recognizer session owned by ONE preview build. Not a module-global: overlapping builds
  * (a supersede lands mid-inference) must not share a session or race each other's cleanup --

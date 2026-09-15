@@ -6,8 +6,14 @@
 import { resolveFieldKind, decideSensitivity } from './field-signals';
 import { resolveAccessibleName } from './dom-accessible-name';
 import type { FieldFingerprint, VisibilityReport } from './local-validator';
+import type { SensitivityKind, SensitivityLevel } from './field-signals';
 
 type Fillable = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
+/** Anything a `click`/`submit` action can target -- a superset of Fillable (a submit
+ *  <input>/<button> is both fillable-shaped and clickable). fingerprintElement/visibilityReport
+ *  are pure DOM introspection with nothing fill-specific in them, so widening the accepted type
+ *  to plain Element is the whole change needed to reuse them for click targets. */
+type Clickable = Element;
 
 const r0 = (n: number) => Math.round(n);
 
@@ -29,7 +35,8 @@ function formPath(el: Element): string {
 /** The full scan-/fill-time fingerprint of one field. `ref` is the opaque handle the scan
  *  issued for it. Kind + sensitivity come from the layered engine (Signal 1 only here --
  *  no candidate value at fingerprint time). */
-export function fingerprintElement(el: Fillable, ref: string): FieldFingerprint {
+export function fingerprintElement(el: Clickable, ref: string,
+  override?: { kind: SensitivityKind; sensitivity: SensitivityLevel }): FieldFingerprint {
   const rect = el.getBoundingClientRect();
   const resolved = resolveAccessibleName(el);
   const kindRes = resolveFieldKind({
@@ -51,8 +58,8 @@ export function fingerprintElement(el: Fillable, ref: string): FieldFingerprint 
     nameAttr: `${el.getAttribute('name') || ''} ${el.id || ''}`.trim().toLowerCase(),
     formPath: formPath(el),
     rect: [r0(rect.x), r0(rect.y), r0(rect.width), r0(rect.height)],
-    kind: kindRes.kind,
-    sensitivity: decision.level,
+    kind: override?.kind ?? kindRes.kind,
+    sensitivity: override?.sensitivity ?? decision.level,
   };
 }
 

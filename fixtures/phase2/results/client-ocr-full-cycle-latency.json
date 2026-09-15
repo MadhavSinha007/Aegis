@@ -1,0 +1,1198 @@
+{
+  "runs": [
+    [
+      {
+        "id": "address-tuning-00",
+        "totalMs": 4234.700000000012,
+        "sessionCreateMs": 2243.399999999965,
+        "ocrMs": 1920.7000000000116,
+        "networkMergeMs": 70.60000000003492,
+        "ocrLineCount": 3,
+        "redactionCount": 0
+      },
+      {
+        "id": "address-tuning-01",
+        "totalMs": 1420.4000000000233,
+        "sessionCreateMs": 689.5999999999767,
+        "ocrMs": 716.5,
+        "networkMergeMs": 14.300000000046566,
+        "ocrLineCount": 3,
+        "redactionCount": 0
+      },
+      {
+        "id": "address-tuning-02",
+        "totalMs": 1205.5,
+        "sessionCreateMs": 591.5,
+        "ocrMs": 600.5,
+        "networkMergeMs": 13.5,
+        "ocrLineCount": 3,
+        "redactionCount": 0
+      },
+      {
+        "id": "address-tuning-03",
+        "totalMs": 1065.0999999999767,
+        "sessionCreateMs": 571.2000000000116,
+        "ocrMs": 480.69999999995343,
+        "networkMergeMs": 13.200000000011642,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "address-tuning-04",
+        "totalMs": 1159,
+        "sessionCreateMs": 565.9000000000233,
+        "ocrMs": 580.5,
+        "networkMergeMs": 12.599999999976717,
+        "ocrLineCount": 3,
+        "redactionCount": 0
+      },
+      {
+        "id": "address-tuning-05",
+        "totalMs": 1179.5,
+        "sessionCreateMs": 610.5,
+        "ocrMs": 556,
+        "networkMergeMs": 13,
+        "ocrLineCount": 3,
+        "redactionCount": 0
+      },
+      {
+        "id": "address-holdout-06",
+        "totalMs": 1188.7999999999884,
+        "sessionCreateMs": 598.1999999999534,
+        "ocrMs": 576.4000000000233,
+        "networkMergeMs": 14.200000000011642,
+        "ocrLineCount": 3,
+        "redactionCount": 0
+      },
+      {
+        "id": "address-holdout-07",
+        "totalMs": 1156.0999999999767,
+        "sessionCreateMs": 601.3999999999651,
+        "ocrMs": 542.4000000000233,
+        "networkMergeMs": 12.299999999988358,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "address-holdout-08",
+        "totalMs": 1434.2999999999884,
+        "sessionCreateMs": 605.8999999999651,
+        "ocrMs": 815.1000000000349,
+        "networkMergeMs": 13.299999999988358,
+        "ocrLineCount": 3,
+        "redactionCount": 0
+      },
+      {
+        "id": "address-holdout-09",
+        "totalMs": 1270.5999999999767,
+        "sessionCreateMs": 669.0999999999767,
+        "ocrMs": 587.7000000000116,
+        "networkMergeMs": 13.799999999988358,
+        "ocrLineCount": 3,
+        "redactionCount": 0
+      },
+      {
+        "id": "phone-tuning-00",
+        "totalMs": 1195.899999999965,
+        "sessionCreateMs": 692.0999999999767,
+        "ocrMs": 490.20000000001164,
+        "networkMergeMs": 13.599999999976717,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "phone-tuning-01",
+        "totalMs": 1029.4000000000233,
+        "sessionCreateMs": 570.2999999999884,
+        "ocrMs": 446,
+        "networkMergeMs": 13.100000000034925,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "phone-tuning-02",
+        "totalMs": 1125.8000000000466,
+        "sessionCreateMs": 616.1000000000349,
+        "ocrMs": 497.79999999998836,
+        "networkMergeMs": 11.900000000023283,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "phone-tuning-03",
+        "totalMs": 1189.9000000000233,
+        "sessionCreateMs": 646.7000000000116,
+        "ocrMs": 529.5,
+        "networkMergeMs": 13.700000000011642,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "phone-tuning-04",
+        "totalMs": 1264.2000000000116,
+        "sessionCreateMs": 676.4000000000233,
+        "ocrMs": 574,
+        "networkMergeMs": 13.799999999988358,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "phone-tuning-05",
+        "totalMs": 1165.399999999965,
+        "sessionCreateMs": 654.5,
+        "ocrMs": 498.29999999998836,
+        "networkMergeMs": 12.599999999976717,
+        "ocrLineCount": 3,
+        "redactionCount": 0
+      },
+      {
+        "id": "phone-holdout-06",
+        "totalMs": 1066,
+        "sessionCreateMs": 585.7999999999884,
+        "ocrMs": 465.5,
+        "networkMergeMs": 14.700000000011642,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "phone-holdout-07",
+        "totalMs": 1163.1999999999534,
+        "sessionCreateMs": 656.5,
+        "ocrMs": 495.8999999999651,
+        "networkMergeMs": 10.799999999988358,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "phone-holdout-08",
+        "totalMs": 1224.5,
+        "sessionCreateMs": 672.6000000000349,
+        "ocrMs": 539,
+        "networkMergeMs": 12.899999999965075,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "phone-holdout-09",
+        "totalMs": 1206.5999999999767,
+        "sessionCreateMs": 663.5999999999767,
+        "ocrMs": 529.2999999999884,
+        "networkMergeMs": 13.700000000011642,
+        "ocrLineCount": 3,
+        "redactionCount": 0
+      },
+      {
+        "id": "email-tuning-00",
+        "totalMs": 1179.100000000035,
+        "sessionCreateMs": 593.5,
+        "ocrMs": 571,
+        "networkMergeMs": 14.600000000034925,
+        "ocrLineCount": 4,
+        "redactionCount": 0
+      },
+      {
+        "id": "email-tuning-01",
+        "totalMs": 1178.2999999999884,
+        "sessionCreateMs": 619.3999999999651,
+        "ocrMs": 545.9000000000233,
+        "networkMergeMs": 13,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "email-tuning-02",
+        "totalMs": 1158.899999999965,
+        "sessionCreateMs": 583.2999999999884,
+        "ocrMs": 561.5,
+        "networkMergeMs": 14.099999999976717,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "email-tuning-03",
+        "totalMs": 1079.2999999999884,
+        "sessionCreateMs": 566.5999999999767,
+        "ocrMs": 499,
+        "networkMergeMs": 13.700000000011642,
+        "ocrLineCount": 3,
+        "redactionCount": 0
+      },
+      {
+        "id": "email-tuning-04",
+        "totalMs": 977.5,
+        "sessionCreateMs": 543.2000000000116,
+        "ocrMs": 419.5999999999767,
+        "networkMergeMs": 14.700000000011642,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "email-tuning-05",
+        "totalMs": 1078.5,
+        "sessionCreateMs": 557.8000000000466,
+        "ocrMs": 506.3999999999651,
+        "networkMergeMs": 14.299999999988358,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "email-holdout-06",
+        "totalMs": 1104,
+        "sessionCreateMs": 550.7999999999884,
+        "ocrMs": 540.2000000000116,
+        "networkMergeMs": 13,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "email-holdout-07",
+        "totalMs": 1106.5999999999767,
+        "sessionCreateMs": 555.0999999999767,
+        "ocrMs": 538.3000000000466,
+        "networkMergeMs": 13.199999999953434,
+        "ocrLineCount": 3,
+        "redactionCount": 0
+      },
+      {
+        "id": "email-holdout-08",
+        "totalMs": 1153.9000000000233,
+        "sessionCreateMs": 553.2000000000116,
+        "ocrMs": 587.2000000000116,
+        "networkMergeMs": 13.5,
+        "ocrLineCount": 4,
+        "redactionCount": 0
+      },
+      {
+        "id": "email-holdout-09",
+        "totalMs": 1054.4000000000233,
+        "sessionCreateMs": 543.2000000000116,
+        "ocrMs": 500.0999999999767,
+        "networkMergeMs": 11.100000000034925,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "ambiguous-tuning-00",
+        "totalMs": 964.7999999999884,
+        "sessionCreateMs": 528.1000000000349,
+        "ocrMs": 420.29999999998836,
+        "networkMergeMs": 16.399999999965075,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "ambiguous-tuning-01",
+        "totalMs": 1050.2999999999884,
+        "sessionCreateMs": 558.5,
+        "ocrMs": 479.5999999999767,
+        "networkMergeMs": 12.200000000011642,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "ambiguous-tuning-02",
+        "totalMs": 1043.600000000035,
+        "sessionCreateMs": 557.7000000000116,
+        "ocrMs": 473.9000000000233,
+        "networkMergeMs": 12,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "ambiguous-tuning-03",
+        "totalMs": 1184.4000000000233,
+        "sessionCreateMs": 603.1000000000349,
+        "ocrMs": 569.2000000000116,
+        "networkMergeMs": 12.099999999976717,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "ambiguous-holdout-04",
+        "totalMs": 1241.4000000000233,
+        "sessionCreateMs": 724.7000000000116,
+        "ocrMs": 503.5,
+        "networkMergeMs": 13.200000000011642,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "ambiguous-holdout-05",
+        "totalMs": 1221,
+        "sessionCreateMs": 634.0999999999767,
+        "ocrMs": 571.5999999999767,
+        "networkMergeMs": 15.300000000046566,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "ambiguous-holdout-06",
+        "totalMs": 1064.7999999999884,
+        "sessionCreateMs": 569.5,
+        "ocrMs": 481.4000000000233,
+        "networkMergeMs": 13.899999999965075,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "ambiguous-holdout-07",
+        "totalMs": 1126.7000000000116,
+        "sessionCreateMs": 608.7000000000116,
+        "ocrMs": 506.19999999995343,
+        "networkMergeMs": 11.800000000046566,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "benign-tuning-00",
+        "totalMs": 1102.899999999965,
+        "sessionCreateMs": 623.6999999999534,
+        "ocrMs": 465.1000000000349,
+        "networkMergeMs": 14.099999999976717,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "benign-tuning-01",
+        "totalMs": 1235,
+        "sessionCreateMs": 652.2999999999884,
+        "ocrMs": 571.3999999999651,
+        "networkMergeMs": 11.300000000046566,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "benign-tuning-02",
+        "totalMs": 1186.1999999999534,
+        "sessionCreateMs": 579.2999999999884,
+        "ocrMs": 594.8999999999651,
+        "networkMergeMs": 12,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "benign-holdout-03",
+        "totalMs": 1161.899999999965,
+        "sessionCreateMs": 722,
+        "ocrMs": 427.5999999999767,
+        "networkMergeMs": 12.299999999988358,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "benign-holdout-04",
+        "totalMs": 1153.5,
+        "sessionCreateMs": 594.3000000000466,
+        "ocrMs": 547.5999999999767,
+        "networkMergeMs": 11.599999999976717,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "benign-holdout-05",
+        "totalMs": 1088.5,
+        "sessionCreateMs": 603.5,
+        "ocrMs": 471.79999999998836,
+        "networkMergeMs": 13.200000000011642,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      }
+    ],
+    [
+      {
+        "id": "address-tuning-00",
+        "totalMs": 3984.1999999999534,
+        "sessionCreateMs": 2083.399999999965,
+        "ocrMs": 1880.600000000035,
+        "networkMergeMs": 20.199999999953434,
+        "ocrLineCount": 3,
+        "redactionCount": 0
+      },
+      {
+        "id": "address-tuning-01",
+        "totalMs": 1460.7999999999884,
+        "sessionCreateMs": 675.2000000000116,
+        "ocrMs": 768.5,
+        "networkMergeMs": 17.099999999976717,
+        "ocrLineCount": 3,
+        "redactionCount": 0
+      },
+      {
+        "id": "address-tuning-02",
+        "totalMs": 1446.4000000000233,
+        "sessionCreateMs": 846.6000000000349,
+        "ocrMs": 585.8999999999651,
+        "networkMergeMs": 13.900000000023283,
+        "ocrLineCount": 3,
+        "redactionCount": 0
+      },
+      {
+        "id": "address-tuning-03",
+        "totalMs": 1415.2000000000116,
+        "sessionCreateMs": 770,
+        "ocrMs": 631,
+        "networkMergeMs": 14.200000000011642,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "address-tuning-04",
+        "totalMs": 1283.0999999999767,
+        "sessionCreateMs": 712.4000000000233,
+        "ocrMs": 555.3999999999651,
+        "networkMergeMs": 15.299999999988358,
+        "ocrLineCount": 3,
+        "redactionCount": 0
+      },
+      {
+        "id": "address-tuning-05",
+        "totalMs": 1185.9000000000233,
+        "sessionCreateMs": 646.2000000000116,
+        "ocrMs": 525.4000000000233,
+        "networkMergeMs": 14.299999999988358,
+        "ocrLineCount": 3,
+        "redactionCount": 0
+      },
+      {
+        "id": "address-holdout-06",
+        "totalMs": 1316.899999999965,
+        "sessionCreateMs": 658,
+        "ocrMs": 645.5,
+        "networkMergeMs": 13.399999999965075,
+        "ocrLineCount": 3,
+        "redactionCount": 0
+      },
+      {
+        "id": "address-holdout-07",
+        "totalMs": 1363.2999999999884,
+        "sessionCreateMs": 715.6000000000349,
+        "ocrMs": 634.2999999999884,
+        "networkMergeMs": 13.399999999965075,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "address-holdout-08",
+        "totalMs": 1868.100000000035,
+        "sessionCreateMs": 692.6000000000349,
+        "ocrMs": 1163,
+        "networkMergeMs": 12.5,
+        "ocrLineCount": 3,
+        "redactionCount": 0
+      },
+      {
+        "id": "address-holdout-09",
+        "totalMs": 1289.7999999999884,
+        "sessionCreateMs": 735.5,
+        "ocrMs": 540.5999999999767,
+        "networkMergeMs": 13.700000000011642,
+        "ocrLineCount": 3,
+        "redactionCount": 0
+      },
+      {
+        "id": "phone-tuning-00",
+        "totalMs": 1119.2999999999884,
+        "sessionCreateMs": 640,
+        "ocrMs": 466.70000000001164,
+        "networkMergeMs": 12.599999999976717,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "phone-tuning-01",
+        "totalMs": 1201.5,
+        "sessionCreateMs": 679,
+        "ocrMs": 506.1000000000349,
+        "networkMergeMs": 16.399999999965075,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "phone-tuning-02",
+        "totalMs": 1224.2999999999884,
+        "sessionCreateMs": 674.2000000000116,
+        "ocrMs": 537.1999999999534,
+        "networkMergeMs": 12.900000000023283,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "phone-tuning-03",
+        "totalMs": 1181.4000000000233,
+        "sessionCreateMs": 702.2000000000116,
+        "ocrMs": 466,
+        "networkMergeMs": 13.200000000011642,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "phone-tuning-04",
+        "totalMs": 1427.7999999999884,
+        "sessionCreateMs": 762.4000000000233,
+        "ocrMs": 653.2999999999884,
+        "networkMergeMs": 12.099999999976717,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "phone-tuning-05",
+        "totalMs": 1240.8000000000466,
+        "sessionCreateMs": 605.4000000000233,
+        "ocrMs": 621.4000000000233,
+        "networkMergeMs": 14,
+        "ocrLineCount": 3,
+        "redactionCount": 0
+      },
+      {
+        "id": "phone-holdout-06",
+        "totalMs": 1280.1999999999534,
+        "sessionCreateMs": 738.0999999999767,
+        "ocrMs": 528.2000000000116,
+        "networkMergeMs": 13.899999999965075,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "phone-holdout-07",
+        "totalMs": 1302.5,
+        "sessionCreateMs": 692.4000000000233,
+        "ocrMs": 596.0999999999767,
+        "networkMergeMs": 14,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "phone-holdout-08",
+        "totalMs": 1195.399999999965,
+        "sessionCreateMs": 677.5999999999767,
+        "ocrMs": 498.9000000000233,
+        "networkMergeMs": 18.899999999965075,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "phone-holdout-09",
+        "totalMs": 1226.7000000000116,
+        "sessionCreateMs": 620.8999999999651,
+        "ocrMs": 594.2000000000116,
+        "networkMergeMs": 11.600000000034925,
+        "ocrLineCount": 3,
+        "redactionCount": 0
+      },
+      {
+        "id": "email-tuning-00",
+        "totalMs": 1319.7999999999884,
+        "sessionCreateMs": 688.9000000000233,
+        "ocrMs": 618.1999999999534,
+        "networkMergeMs": 12.700000000011642,
+        "ocrLineCount": 4,
+        "redactionCount": 0
+      },
+      {
+        "id": "email-tuning-01",
+        "totalMs": 1152.8000000000466,
+        "sessionCreateMs": 663.6000000000349,
+        "ocrMs": 477.5999999999767,
+        "networkMergeMs": 11.600000000034925,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "email-tuning-02",
+        "totalMs": 1175.600000000035,
+        "sessionCreateMs": 607.7999999999884,
+        "ocrMs": 551.6000000000349,
+        "networkMergeMs": 16.20000000001164,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "email-tuning-03",
+        "totalMs": 1258.5999999999767,
+        "sessionCreateMs": 645.1999999999534,
+        "ocrMs": 598.3000000000466,
+        "networkMergeMs": 15.099999999976717,
+        "ocrLineCount": 3,
+        "redactionCount": 0
+      },
+      {
+        "id": "email-tuning-04",
+        "totalMs": 1351.100000000035,
+        "sessionCreateMs": 745.2000000000116,
+        "ocrMs": 593.4000000000233,
+        "networkMergeMs": 12.5,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "email-tuning-05",
+        "totalMs": 1157.600000000035,
+        "sessionCreateMs": 667.5,
+        "ocrMs": 473.70000000001164,
+        "networkMergeMs": 16.400000000023283,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "email-holdout-06",
+        "totalMs": 1180.5999999999767,
+        "sessionCreateMs": 621.5999999999767,
+        "ocrMs": 542.9000000000233,
+        "networkMergeMs": 16.099999999976717,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "email-holdout-07",
+        "totalMs": 1408.9000000000233,
+        "sessionCreateMs": 737.6000000000349,
+        "ocrMs": 659.5,
+        "networkMergeMs": 11.799999999988358,
+        "ocrLineCount": 3,
+        "redactionCount": 0
+      },
+      {
+        "id": "email-holdout-08",
+        "totalMs": 1298.600000000035,
+        "sessionCreateMs": 681.1000000000349,
+        "ocrMs": 604.2999999999884,
+        "networkMergeMs": 13.200000000011642,
+        "ocrLineCount": 4,
+        "redactionCount": 0
+      },
+      {
+        "id": "email-holdout-09",
+        "totalMs": 1156.9000000000233,
+        "sessionCreateMs": 649.4000000000233,
+        "ocrMs": 492.3999999999651,
+        "networkMergeMs": 15.100000000034925,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "ambiguous-tuning-00",
+        "totalMs": 1318.2000000000116,
+        "sessionCreateMs": 704.2000000000116,
+        "ocrMs": 601.6000000000349,
+        "networkMergeMs": 12.399999999965075,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "ambiguous-tuning-01",
+        "totalMs": 1253.5,
+        "sessionCreateMs": 683.4000000000233,
+        "ocrMs": 553.3999999999651,
+        "networkMergeMs": 16.70000000001164,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "ambiguous-tuning-02",
+        "totalMs": 1389.7999999999884,
+        "sessionCreateMs": 765.7000000000116,
+        "ocrMs": 608.6999999999534,
+        "networkMergeMs": 15.400000000023283,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "ambiguous-tuning-03",
+        "totalMs": 1300,
+        "sessionCreateMs": 719.2999999999302,
+        "ocrMs": 561,
+        "networkMergeMs": 19.70000000006985,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "ambiguous-holdout-04",
+        "totalMs": 1199.6999999999534,
+        "sessionCreateMs": 673.2999999999302,
+        "ocrMs": 513.5,
+        "networkMergeMs": 12.900000000023283,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "ambiguous-holdout-05",
+        "totalMs": 1241.5999999999767,
+        "sessionCreateMs": 670.3000000000466,
+        "ocrMs": 555.7999999999302,
+        "networkMergeMs": 15.5,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "ambiguous-holdout-06",
+        "totalMs": 1246.1999999999534,
+        "sessionCreateMs": 690.2999999999302,
+        "ocrMs": 542.5999999999767,
+        "networkMergeMs": 13.300000000046566,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "ambiguous-holdout-07",
+        "totalMs": 1268.7999999999302,
+        "sessionCreateMs": 679.3999999999069,
+        "ocrMs": 577.4000000000233,
+        "networkMergeMs": 12,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "benign-tuning-00",
+        "totalMs": 1158.0999999999767,
+        "sessionCreateMs": 653,
+        "ocrMs": 490,
+        "networkMergeMs": 15.099999999976717,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "benign-tuning-01",
+        "totalMs": 1168,
+        "sessionCreateMs": 635.1999999999534,
+        "ocrMs": 519.9000000000233,
+        "networkMergeMs": 12.900000000023283,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "benign-tuning-02",
+        "totalMs": 1284.7000000000698,
+        "sessionCreateMs": 690.3000000000466,
+        "ocrMs": 581.4000000000233,
+        "networkMergeMs": 13,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "benign-holdout-03",
+        "totalMs": 1259.7999999999302,
+        "sessionCreateMs": 695.1999999999534,
+        "ocrMs": 547.3000000000466,
+        "networkMergeMs": 17.29999999993015,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "benign-holdout-04",
+        "totalMs": 1206.5,
+        "sessionCreateMs": 575.1999999999534,
+        "ocrMs": 619.3000000000466,
+        "networkMergeMs": 12,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "benign-holdout-05",
+        "totalMs": 1034,
+        "sessionCreateMs": 595.5,
+        "ocrMs": 428,
+        "networkMergeMs": 10.5,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      }
+    ],
+    [
+      {
+        "id": "address-tuning-00",
+        "totalMs": 3831.6999999999534,
+        "sessionCreateMs": 1960.5,
+        "ocrMs": 1848.0999999999767,
+        "networkMergeMs": 23.099999999976717,
+        "ocrLineCount": 3,
+        "redactionCount": 0
+      },
+      {
+        "id": "address-tuning-01",
+        "totalMs": 1416.5999999999767,
+        "sessionCreateMs": 697.1999999999534,
+        "ocrMs": 705.9000000000233,
+        "networkMergeMs": 13.5,
+        "ocrLineCount": 3,
+        "redactionCount": 0
+      },
+      {
+        "id": "address-tuning-02",
+        "totalMs": 1263.4000000000233,
+        "sessionCreateMs": 702.2999999999302,
+        "ocrMs": 548,
+        "networkMergeMs": 13.100000000093132,
+        "ocrLineCount": 3,
+        "redactionCount": 0
+      },
+      {
+        "id": "address-tuning-03",
+        "totalMs": 1269.0999999999767,
+        "sessionCreateMs": 631.5999999999767,
+        "ocrMs": 623.8000000000466,
+        "networkMergeMs": 13.699999999953434,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "address-tuning-04",
+        "totalMs": 1244.4000000000233,
+        "sessionCreateMs": 651.9000000000233,
+        "ocrMs": 578.7999999999302,
+        "networkMergeMs": 13.70000000006985,
+        "ocrLineCount": 3,
+        "redactionCount": 0
+      },
+      {
+        "id": "address-tuning-05",
+        "totalMs": 1194.8999999999069,
+        "sessionCreateMs": 635.5,
+        "ocrMs": 547.1999999999534,
+        "networkMergeMs": 12.199999999953434,
+        "ocrLineCount": 3,
+        "redactionCount": 0
+      },
+      {
+        "id": "address-holdout-06",
+        "totalMs": 1115.4000000000233,
+        "sessionCreateMs": 596.2000000000698,
+        "ocrMs": 507.5999999999767,
+        "networkMergeMs": 11.599999999976717,
+        "ocrLineCount": 3,
+        "redactionCount": 0
+      },
+      {
+        "id": "address-holdout-07",
+        "totalMs": 1107.8999999999069,
+        "sessionCreateMs": 535.0999999999767,
+        "ocrMs": 559.7999999999302,
+        "networkMergeMs": 13,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "address-holdout-08",
+        "totalMs": 1402.7999999999302,
+        "sessionCreateMs": 578.2999999999302,
+        "ocrMs": 810.9000000000233,
+        "networkMergeMs": 13.599999999976717,
+        "ocrLineCount": 3,
+        "redactionCount": 0
+      },
+      {
+        "id": "address-holdout-09",
+        "totalMs": 1093.9000000000233,
+        "sessionCreateMs": 580.9000000000233,
+        "ocrMs": 502.19999999995343,
+        "networkMergeMs": 10.800000000046566,
+        "ocrLineCount": 3,
+        "redactionCount": 0
+      },
+      {
+        "id": "phone-tuning-00",
+        "totalMs": 994.0999999999767,
+        "sessionCreateMs": 521.9000000000233,
+        "ocrMs": 458,
+        "networkMergeMs": 14.199999999953434,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "phone-tuning-01",
+        "totalMs": 1114.5,
+        "sessionCreateMs": 604.8000000000466,
+        "ocrMs": 497.4000000000233,
+        "networkMergeMs": 12.29999999993015,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "phone-tuning-02",
+        "totalMs": 1024.6999999999534,
+        "sessionCreateMs": 601.5999999999767,
+        "ocrMs": 411,
+        "networkMergeMs": 12.099999999976717,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "phone-tuning-03",
+        "totalMs": 978,
+        "sessionCreateMs": 555.7000000000698,
+        "ocrMs": 410.79999999993015,
+        "networkMergeMs": 11.5,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "phone-tuning-04",
+        "totalMs": 999.4000000000233,
+        "sessionCreateMs": 543,
+        "ocrMs": 443.69999999995343,
+        "networkMergeMs": 12.70000000006985,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "phone-tuning-05",
+        "totalMs": 1251.5999999999767,
+        "sessionCreateMs": 614.8999999999069,
+        "ocrMs": 623.7000000000698,
+        "networkMergeMs": 13,
+        "ocrLineCount": 3,
+        "redactionCount": 0
+      },
+      {
+        "id": "phone-holdout-06",
+        "totalMs": 1078.6999999999534,
+        "sessionCreateMs": 608.3000000000466,
+        "ocrMs": 458.69999999995343,
+        "networkMergeMs": 11.699999999953434,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "phone-holdout-07",
+        "totalMs": 1086.6000000000931,
+        "sessionCreateMs": 527.5,
+        "ocrMs": 542.8000000000466,
+        "networkMergeMs": 16.300000000046566,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "phone-holdout-08",
+        "totalMs": 1093.3000000000466,
+        "sessionCreateMs": 606.2000000000698,
+        "ocrMs": 474.79999999993015,
+        "networkMergeMs": 12.300000000046566,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "phone-holdout-09",
+        "totalMs": 1087.5,
+        "sessionCreateMs": 566.5,
+        "ocrMs": 507.69999999995343,
+        "networkMergeMs": 13.300000000046566,
+        "ocrLineCount": 3,
+        "redactionCount": 0
+      },
+      {
+        "id": "email-tuning-00",
+        "totalMs": 1114.3999999999069,
+        "sessionCreateMs": 556.5999999999767,
+        "ocrMs": 543.9000000000233,
+        "networkMergeMs": 13.899999999906868,
+        "ocrLineCount": 4,
+        "redactionCount": 0
+      },
+      {
+        "id": "email-tuning-01",
+        "totalMs": 1059,
+        "sessionCreateMs": 599.5,
+        "ocrMs": 447.79999999993015,
+        "networkMergeMs": 11.70000000006985,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "email-tuning-02",
+        "totalMs": 1176.5999999999767,
+        "sessionCreateMs": 545.6999999999534,
+        "ocrMs": 619,
+        "networkMergeMs": 11.900000000023283,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "email-tuning-03",
+        "totalMs": 1114.3000000000466,
+        "sessionCreateMs": 629.3000000000466,
+        "ocrMs": 472.69999999995343,
+        "networkMergeMs": 12.300000000046566,
+        "ocrLineCount": 3,
+        "redactionCount": 0
+      },
+      {
+        "id": "email-tuning-04",
+        "totalMs": 1138.5,
+        "sessionCreateMs": 600.8000000000466,
+        "ocrMs": 524.5,
+        "networkMergeMs": 13.199999999953434,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "email-tuning-05",
+        "totalMs": 1140.2000000000698,
+        "sessionCreateMs": 578.7000000000698,
+        "ocrMs": 546.8999999999069,
+        "networkMergeMs": 14.600000000093132,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "email-holdout-06",
+        "totalMs": 1162.1999999999534,
+        "sessionCreateMs": 569.5,
+        "ocrMs": 578,
+        "networkMergeMs": 14.699999999953434,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "email-holdout-07",
+        "totalMs": 971.7000000000698,
+        "sessionCreateMs": 520.9000000000233,
+        "ocrMs": 436.80000000004657,
+        "networkMergeMs": 14,
+        "ocrLineCount": 3,
+        "redactionCount": 0
+      },
+      {
+        "id": "email-holdout-08",
+        "totalMs": 1140.5999999999767,
+        "sessionCreateMs": 571.8000000000466,
+        "ocrMs": 554.6999999999534,
+        "networkMergeMs": 14.099999999976717,
+        "ocrLineCount": 4,
+        "redactionCount": 0
+      },
+      {
+        "id": "email-holdout-09",
+        "totalMs": 1154.4000000000233,
+        "sessionCreateMs": 626.4000000000233,
+        "ocrMs": 516.5999999999767,
+        "networkMergeMs": 11.400000000023283,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "ambiguous-tuning-00",
+        "totalMs": 1106.2000000000698,
+        "sessionCreateMs": 625.0999999999767,
+        "ocrMs": 469.80000000004657,
+        "networkMergeMs": 11.300000000046566,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "ambiguous-tuning-01",
+        "totalMs": 1200.5999999999767,
+        "sessionCreateMs": 580.5999999999767,
+        "ocrMs": 607.5999999999767,
+        "networkMergeMs": 12.400000000023283,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "ambiguous-tuning-02",
+        "totalMs": 1158.2999999999302,
+        "sessionCreateMs": 587.6999999999534,
+        "ocrMs": 558.8000000000466,
+        "networkMergeMs": 11.79999999993015,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "ambiguous-tuning-03",
+        "totalMs": 978.5999999999767,
+        "sessionCreateMs": 539.1999999999534,
+        "ocrMs": 424,
+        "networkMergeMs": 15.400000000023283,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "ambiguous-holdout-04",
+        "totalMs": 1166.5999999999767,
+        "sessionCreateMs": 625,
+        "ocrMs": 530.0999999999767,
+        "networkMergeMs": 11.5,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "ambiguous-holdout-05",
+        "totalMs": 1056.5999999999767,
+        "sessionCreateMs": 595.7000000000698,
+        "ocrMs": 446.0999999999767,
+        "networkMergeMs": 14.79999999993015,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "ambiguous-holdout-06",
+        "totalMs": 1006.0999999999767,
+        "sessionCreateMs": 538.3000000000466,
+        "ocrMs": 455.79999999993015,
+        "networkMergeMs": 12,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "ambiguous-holdout-07",
+        "totalMs": 1020.5999999999767,
+        "sessionCreateMs": 547.5999999999767,
+        "ocrMs": 457.20000000006985,
+        "networkMergeMs": 15.79999999993015,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "benign-tuning-00",
+        "totalMs": 1192.5,
+        "sessionCreateMs": 602.7999999999302,
+        "ocrMs": 577.9000000000233,
+        "networkMergeMs": 11.800000000046566,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "benign-tuning-01",
+        "totalMs": 1173.5,
+        "sessionCreateMs": 642.8000000000466,
+        "ocrMs": 517.5,
+        "networkMergeMs": 13.199999999953434,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "benign-tuning-02",
+        "totalMs": 1017.8999999999069,
+        "sessionCreateMs": 571.0999999999767,
+        "ocrMs": 435.9000000000233,
+        "networkMergeMs": 10.899999999906868,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "benign-holdout-03",
+        "totalMs": 941.5,
+        "sessionCreateMs": 513.4000000000233,
+        "ocrMs": 417.20000000006985,
+        "networkMergeMs": 10.899999999906868,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "benign-holdout-04",
+        "totalMs": 1005.9000000000233,
+        "sessionCreateMs": 523.5999999999767,
+        "ocrMs": 466.5999999999767,
+        "networkMergeMs": 15.70000000006985,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      },
+      {
+        "id": "benign-holdout-05",
+        "totalMs": 1115.8000000000466,
+        "sessionCreateMs": 574.3000000000466,
+        "ocrMs": 530.0999999999767,
+        "networkMergeMs": 11.400000000023283,
+        "ocrLineCount": 2,
+        "redactionCount": 0
+      }
+    ]
+  ]
+}

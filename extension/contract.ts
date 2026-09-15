@@ -13,14 +13,18 @@ export type OriginClass = 'same_origin_form' | 'cross_origin_form' | 'unknown';
 export type FieldKind =
   | 'given_name' | 'family_name' | 'full_name' | 'email' | 'phone'
   | 'street_address' | 'address_line2' | 'city' | 'region' | 'postal_code'
-  | 'country' | 'organization' | 'otp' | 'password' | 'unknown';
+  | 'country' | 'organization' | 'coordinate' | 'org_defined' | 'otp' | 'password' | 'username' | 'unknown';
 
 export type Sensitivity = 'NONE' | 'LOW' | 'HIGH' | 'CRITICAL';
 
 export type ResolutionSource =
   | 'autocomplete' | 'attributes' | 'accessible_name' | 'visual' | 'semantic' | 'unresolved';
 
-export type ActionType = 'fill' | 'focus' | 'select' | 'submit' | 'none';
+export type ActionType = 'fill' | 'focus' | 'select' | 'submit' | 'click' | 'navigate' | 'none';
+
+/** `ref` for a `navigate` action -- there is no field to reference, only a URL (carried in
+ *  `url`), so the schema fixes this sentinel rather than leaving `ref` meaningless. */
+export const NAVIGATE_REF = '*' as const;
 
 export type Necessity = 'high' | 'low';
 /** KEEP or ABSTRACT for a present element. REMOVE is not a value -- a removed element is
@@ -56,6 +60,8 @@ export interface PlannedAction {
   ref: string;
   value_ref: string | null;
   rationale: string;
+  /** Destination for `navigate`; MUST be null for every other action type. */
+  url: string | null;
 }
 
 /** SCHEMA B -- planner -> local. No literal values; value_ref is an opaque handle or null. */
@@ -96,6 +102,15 @@ export function assertActionPlan(data: unknown): asserts data is ActionPlan {
   for (const a of (data as ActionPlan).actions) {
     if (a.value_ref !== null && LOOKS_LIKE_VALUE.test(a.value_ref)) {
       throw new ContractViolation('ActionPlan', `action carries a literal value in value_ref (${a.type})`);
+    }
+    // Schema-level `oneOf` on `url` only enforces its own shape (null-or-string); the
+    // type<->url pairing is a cross-field rule Ajv's plain schema can't express, so it's
+    // re-checked here, same discipline as the value_ref literal-value guard above.
+    if (a.type === 'navigate') {
+      if (a.ref !== NAVIGATE_REF) throw new ContractViolation('ActionPlan', 'navigate action must use ref "*" (no field is referenced)');
+      if (typeof a.url !== 'string' || !a.url) throw new ContractViolation('ActionPlan', 'navigate action requires a non-null url');
+    } else if (a.url !== null) {
+      throw new ContractViolation('ActionPlan', `url must be null for a ${a.type} action`);
     }
   }
 }

@@ -2,21 +2,32 @@
 // from background.ts's single shipping-address state machine; rides the same authenticated
 // popup port. The only network call is the one POST to /autofill with buildAutofillPayload's
 // ids/enums/opaque-refs body -- no page text, no screenshot, no value.
-import { buildAutofillPayload, parseAutofillPlan, REF_FOR_KIND, type AutofillControl, type FieldKind, type ValueRef } from './autofill-protocol';
+import { buildAutofillPayload, parseAutofillPlan, REF_FOR_KIND, KIND_LABEL, type AutofillControl, type FieldKind, type ValueRef } from './autofill-protocol';
 import { AutofillVault } from './autofill-vault';
 import { readCapped } from './planner-io';
 import { ORIGIN } from './config';
 import { showPageScanEffect } from './page-scan-effect';
 import { assertActionPlan, ContractViolation, type ActionPlan, type SanitizedContext } from './contract';
 import { scanInstructionText } from './analyzer-io';
+import { loadOrgPolicy, type OrgPolicy } from './org-policy';
+import type { ChatIntent } from './chat-intent';
 
 const PLAN_BODY_LIMIT = 16_384;
 export const RESTRICTED = /^(chrome|edge|about|moz-extension|chrome-extension|devtools|view-source):/i;
 type Reason = 'success' | 'no-fields' | 'nothing-to-fill' | 'wrong-tab' | 'permission-needed'
-  | 'file-access' | 'observation-failed' | 'capture-failed' | 'vision-failed' | 'stale'
-  | 'planner-rejected' | 'timeout' | 'cancelled' | 'navigated';
-class RunError extends Error { constructor(public reason: Reason) { super(reason); } }
-function fail(r: Reason): never { throw new RunError(r); }
+  | 'file-access' | 'observation-failed' | 'origin-changed' | 'capture-failed' | 'vision-failed' | 'stale'
+  | 'planner-rejected' | 'timeout' | 'cancelled' | 'navigated' | 'inspected' | 'clickable-only';
+class RunError extends Error { constructor(public reason: Reason, public detail?: string) { super(reason); } }
+function fail(r: Reason, detail?: string): never { throw new RunError(r, detail); }
+
+/** Human label for ANY kind string -- the closed FieldKind set (via autofill-protocol's
+ *  KIND_LABEL) first, then a generic title-case fallback. The fallback is what makes this
+ *  work for kinds the fillable taxonomy doesn't know at all (password, username -- from the
+ *  broader field-signals.ts cascade) and for any future org-defined category: it never
+ *  switches on a hardcoded name list, so an unrecognised string still reads as a real label
+ *  instead of a raw enum-looking token. */
+const labelForKind = (kind: string): string =>
+  (KIND_LABEL as Record<string, string>)[kind] ?? kind.replace(/[-_]+/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
 
 /** Which tab a run is bound to, and HOW that tab came to be the target. Phase 1 only ever
  *  sets kind:'user-active' (the tab the user had focused when they sent the instruction).
@@ -30,12 +41,19 @@ type Run = {
   stage: 'observe' | 'vision' | 'plan';
   tabId?: number; documentId?: string; href?: string;
   observationId: string; taskId: string;
-  vault: AutofillVault; availableKinds: FieldKind[];
+  vault: AutofillVault; availableKinds: Array<FieldKind | 'password' | 'username'>;
   sentControls: AutofillControl[];
   pageKind: 'checkout' | 'signup' | 'form' | 'unknown';
+  /** Human-readable note on kinds detected on the page with no saved value, set once at scan
+   *  time -- surfaced alongside a partial-fill success so the user sees what was skipped and
+   *  why, not just a bare "filled N field(s)". Empty string when nothing was skipped. */
+  skippedNote: string;
   /** Chat directive from the side panel, PII-scanned server-side before it reaches the model.
    *  undefined for the popup Autofill tab (no instruction). */
   instruction?: string;
+  intent: 'act' | 'inspect';
+  orgPolicy: OrgPolicy;
+  exclusions?: { embeddedImagesRemoved: number; categories: Array<{ category: string; policy: 'remove'; severity: string }> };
   tabScope: TabScope;
 };
 let active: Run | undefined;
@@ -43,7 +61,18 @@ let active: Run | undefined;
 const post = (run: Run, m: unknown) => { try { run.port.postMessage(m); } catch { /* closed */ } };
 const live = (run: Run) => { if (active !== run || run.abort.signal.aborted) fail('cancelled'); };
 
-export function finishAutofill(run: Run | undefined, reason: Reason, filled = 0, planned = 0) {
+// A caller (background.ts's compound "navigate + login, THEN <continuation>" flow) can watch
+// for the NEXT run's outcome without racing a port.onMessage listener -- that only fires for
+// messages FROM the other end of the port, never for finishAutofill's own outgoing post() to
+// it. One-shot by design: sets itself back to undefined before invoking, so a callback can
+// never fire twice or leak into an unrelated later run.
+let onNextFinish: ((reason: Reason, filled: number, filledValueRefs: string[]) => void) | undefined;
+export function watchNextAutofillFinish(cb: (reason: Reason, filled: number, filledValueRefs: string[]) => void): void {
+  onNextFinish = cb;
+}
+
+export function finishAutofill(run: Run | undefined, reason: Reason, filled = 0, planned = 0,
+                               detail?: string, filledValueRefs: string[] = []) {
   if (!run || active !== run) return;
   active = undefined;
   clearTimeout(run.timer);
@@ -53,7 +82,11 @@ export function finishAutofill(run: Run | undefined, reason: Reason, filled = 0,
     void chrome.tabs.sendMessage(run.tabId, { type: 'AF_CANCEL', observationId: run.observationId },
       { documentId: run.documentId }).catch(() => {});
   }
-  post(run, { type: 'AUTOFILL_RESULT', reason, filled, planned });
+  const cb = onNextFinish; onNextFinish = undefined;
+  // `detail` is diagnostic only (the real thrown error, when known) -- never a value, never
+  // anything the validator/vault touched, safe to surface verbatim in the UI/console.
+  post(run, { type: 'AUTOFILL_RESULT', reason, filled, planned, detail, filledValueRefs });
+  cb?.(reason, filled, filledValueRefs);
 }
 
 async function afSend<T>(run: Run, message: unknown): Promise<T> {
@@ -65,21 +98,27 @@ async function afSend<T>(run: Run, message: unknown): Promise<T> {
 
 export async function startAutofill(port: chrome.runtime.Port, windowId: number | undefined,
                                     entries: Array<[ValueRef, string]>,
-                                    opts: { instruction?: string; tabScope?: TabScope; targetTabId?: number } = {}) {
+                                    opts: { instruction?: string; tabScope?: TabScope; targetTabId?: number; intent?: ChatIntent } = {}) {
   if (active) finishAutofill(active, 'cancelled');
   const vault = new AutofillVault(entries);
+  const orgPolicy = await loadOrgPolicy();
   const run: Run = {
     port, abort: new AbortController(), stage: 'observe',
     observationId: crypto.randomUUID(), taskId: crypto.randomUUID(),
-    vault, availableKinds: [], sentControls: [], pageKind: 'unknown',
+    vault, availableKinds: [], sentControls: [], pageKind: 'unknown', skippedNote: '',
     instruction: opts.instruction,
+    intent: opts.intent === 'inspect' ? 'inspect' : 'act',
+    orgPolicy,
     tabScope: opts.tabScope ?? { kind: 'user-active' },
     timer: setTimeout(() => finishAutofill(run, 'timeout'), 30_000),
   };
   active = run;
-  run.availableKinds = vault.availableKinds(r => REF_FOR_KIND_INVERSE(r as ValueRef)) as FieldKind[];
+  run.availableKinds = vault.availableKinds(r => REF_FOR_KIND_INVERSE(r as ValueRef)) as Array<FieldKind | 'password' | 'username'>;
   try {
-    if (!run.availableKinds.length) fail('nothing-to-fill');
+    // No early "you have no saved values at all" exit here: even with zero entries, the page
+    // still gets scanned so a genuine fill request can report SPECIFICALLY which field kinds
+    // it found and has no value for (see the 'nothing-to-fill' check below), rather than a
+    // blanket refusal before ever looking at the page.
     // Side panel: the caller captured the ACTIVE TAB at send-time and passes its id -- the
     // side panel's own page is a chrome-extension:// tab, so re-querying the active tab here
     // would target the panel, not the page. Popup Autofill tab: no targetTabId, falls back
@@ -98,21 +137,65 @@ export async function startAutofill(port: chrome.runtime.Port, windowId: number 
     run.tabId = tabId; run.href = tabUrl;
     const injected = await chrome.scripting
       .executeScript({ target: { tabId }, files: ['autofill-content.js'] })
-      .catch(() => fail(tabUrl.startsWith('file://') ? 'file-access' : 'permission-needed'));
+      .catch((e: unknown) => fail(
+        tabUrl.startsWith('file://') ? 'file-access' : 'permission-needed',
+        e instanceof Error ? `chrome.scripting.executeScript: ${e.message}` : undefined,
+      ));
     live(run);
     run.documentId = injected[0]?.documentId;
-    if (!run.documentId) fail('observation-failed');
+    if (!run.documentId) fail('observation-failed', 'executeScript resolved without a documentId');
 
-    const observed = await afSend<{ ok: boolean; reason?: string; origin?: string; pageKind?: string; controls?: AutofillControl[] }>(
-      run, { type: 'AF_OBSERVE', observationId: run.observationId });
-    const controls = observed?.controls ?? [];
-    if (!observed?.ok || !controls.length) fail(observed?.reason === 'no-fields' ? 'no-fields' : 'observation-failed');
-    if (observed.origin !== new URL(tabUrl).origin) fail('observation-failed');
+    const observed = await afSend<{ ok: boolean; reason?: string; detail?: string; origin?: string; pageKind?: string; controls?: AutofillControl[]; unfillableEmptyKinds?: string[]; clickables?: Array<{ target: string; isSubmit: boolean; label: string }> }>(
+      run, { type: 'AF_OBSERVE', observationId: run.observationId, orgPolicy: run.orgPolicy, intent: run.intent });
+    if (!observed?.ok) {
+      fail(observed?.reason === 'no-fields' ? 'no-fields' : 'observation-failed',
+        observed?.reason ? `content script reported '${observed.reason}'${observed.detail ? `: ${observed.detail}` : ''}` : undefined);
+    }
+    const controls = observed.controls ?? [];
+    run.exclusions = (observed as typeof observed & { exclusions?: Run['exclusions'] }).exclusions;
+    // Kinds the broader cascade recognised (password/username/etc, or an org-defined
+    // category) on an EMPTY control the fillable taxonomy itself rejects -- reporting only.
+    const detectedOnly = observed.unfillableEmptyKinds ?? [];
+    const clickableLabels = [...new Set(
+      (observed.clickables ?? []).map(c => c.label.trim()).filter(Boolean),
+    )].slice(0, 10);
+    if (!controls.length && !detectedOnly.length &&
+        !(run.intent === 'inspect' && (run.exclusions?.embeddedImagesRemoved ?? 0) > 0)) {
+      // A page can have NO fillable form field and STILL have real, actionable targets -- a
+      // nav-bar "Login"/"Sign up" link with no form on the page at all (ilovepdf.com's
+      // homepage is exactly this shape). Reporting a blanket "no actionable fields" here was
+      // wrong: discoverClickables() already found these, this was purely a reporting gap.
+      // Naming them lets the user (or a follow-up "click login" instruction, which the
+      // browser-agent chat path already executes) act on what is actually visible.
+      if (clickableLabels.length) {
+        fail('clickable-only', `No fillable form fields, but found: ${clickableLabels.join(', ')} — say which one to click (e.g. "click ${clickableLabels[0]}").`);
+      }
+      fail('no-fields');
+    }
+    // Distinct from a genuine injection/read failure: the tab navigated (e.g. an SSO redirect
+    // landing on a different subdomain) between when the run started and when the content
+    // script actually observed the DOM. Reported honestly rather than folded into the same
+    // generic "page could not be read" text, which was misleading for exactly this case.
+    if (observed.origin !== new URL(tabUrl).origin) fail('origin-changed');
 
     // Send only controls we actually have a value for -- tighter than describing the whole form.
-    const usable = controls.filter(c => run.availableKinds.includes(c.fieldKind));
-    if (!usable.some(c => c.state === 'empty')) fail('nothing-to-fill');
+    const usable = run.intent === 'inspect' ? controls : controls.filter(c => run.availableKinds.includes(c.fieldKind));
+    const usableEmpty = usable.filter(c => c.state === 'empty');
+    // Every kind detected on the page (fillable-taxonomy or cascade-only) that is EMPTY and
+    // has no saved value -- named generically (autofill-protocol's KIND_LABEL, else a
+    // title-cased fallback) so an org-defined category still reads as a real label. Reused
+    // for BOTH the "nothing to fill" refusal and, on a partial fill, the "skipped" note.
+    const missingFillable = [...new Set(
+      controls.filter(c => c.state === 'empty' && !run.availableKinds.includes(c.fieldKind)).map(c => c.fieldKind),
+    )];
+    const missingLabels = [...new Set([...missingFillable.map(labelForKind), ...detectedOnly.map(labelForKind)])];
+    if (run.intent !== 'inspect' && !usableEmpty.length) {
+      fail('nothing-to-fill', missingLabels.length
+        ? `No saved values match this page's fields: ${missingLabels.join(', ')}.`
+        : undefined);
+    }
     run.sentControls = usable;
+    run.skippedNote = missingLabels.length ? `Skipped (no saved value): ${missingLabels.join(', ')}.` : '';
     run.pageKind = (['checkout', 'signup', 'form', 'unknown'] as const).includes(observed.pageKind as never)
       ? observed.pageKind as 'checkout' | 'signup' | 'form' | 'unknown' : 'unknown';
 
@@ -131,7 +214,8 @@ export async function startAutofill(port: chrome.runtime.Port, windowId: number 
       controls: usable, pageKind: run.pageKind,
     });
   } catch (e) {
-    finishAutofill(run, e instanceof RunError ? e.reason : 'observation-failed');
+    finishAutofill(run, e instanceof RunError ? e.reason : 'observation-failed', 0, 0,
+      e instanceof RunError ? e.detail : (e instanceof Error ? e.message : undefined));
   }
 }
 
@@ -224,6 +308,8 @@ async function planViaContext(run: Run): Promise<Array<{ target: string; valueRe
     if (/POSTAL|POSTCODE|^ZIP|PIN(CODE)?$/.test(t)) return 'postal-code';
     if (/COUNTRY/.test(t)) return 'country-name';
     if (/ORG|COMPANY|EMPLOYER/.test(t)) return 'organization';
+    if (/COORD|LATITUDE|LONGITUDE|LATLONG|GPS/.test(t)) return 'coordinate';
+    if (/ORGDEFINED/.test(t)) return 'org-defined';
     return null;
   };
   const normRef = (vr: string): string => {
@@ -252,6 +338,19 @@ export async function autofillVision(run: Run | undefined, msg: { taskId: string
     const fresh = await afSend<{ ok: boolean; origin?: string }>(run, { type: 'AF_CHECK', observationId: run.observationId });
     if (!fresh?.ok) fail('stale');
 
+    if (run.intent === 'inspect') {
+      const built = await afSend<{ ok: boolean; context?: SanitizedContext; reasoning?: unknown; exclusions?: Run['exclusions'] }>(run, {
+        type: 'AF_SCHEMA_A', observationId: run.observationId, availableKinds: run.availableKinds,
+      });
+      if (!built?.ok || !built.context) fail('observation-failed');
+      post(run, { type: 'AUTOFILL_SCHEMA_A', context: built.context, reasoning: built.reasoning, exclusions: built.exclusions });
+      const kinds = [...new Set(built.context.fields.map(field => field.kind))];
+      const removed = built.exclusions?.embeddedImagesRemoved ?? 0;
+      finishAutofill(run, 'inspected', 0, 0,
+        `Found ${built.context.fields.length} field(s)${kinds.length ? `: ${kinds.join(', ')}` : ''}. Removed ${removed} embedded image(s) from model context.`);
+      return;
+    }
+
     const mode = await plannerModeOf(run);
     live(run);
 
@@ -261,9 +360,13 @@ export async function autofillVision(run: Run | undefined, msg: { taskId: string
     if (mode === 'vlm') {
       // Schema A -> Qwen -> Schema B -> (content) local validator.
       const proposed = await planViaContext(run);
-      if (!proposed.length) { finishAutofill(run, 'success', 0, 0); return; }
+      if (!proposed.length) { finishAutofill(run, 'success', 0, 0, run.skippedNote || undefined); return; }
       fills = [];
-      const knownRefs = new Set<string>(Object.values(REF_FOR_KIND));
+      // REF_FOR_KIND (the narrow personal-data taxonomy) plus the two login-credential
+      // handles -- not in that map (keyed by the FieldKind enum, which deliberately excludes
+      // password/username), but valid, resolvable refs the vault and the validator both
+      // recognise (see EXTRA_REF_KIND in autofill-content.ts and REF_FOR_KIND_INVERSE above).
+      const knownRefs = new Set<string>([...Object.values(REF_FOR_KIND), 'USERNAME_1', 'PASSWORD_1']);
       for (const p of proposed) {
         if (!knownRefs.has(p.valueRef)) continue;             // model named a handle we don't issue
         try { fills.push({ target: p.target, valueRef: p.valueRef, value: run.vault.resolve(p.valueRef as ValueRef) }); }
@@ -271,10 +374,20 @@ export async function autofillVision(run: Run | undefined, msg: { taskId: string
       }
       plannedCount = proposed.length;
     } else {
-      // Deterministic protocol-3 path (unchanged).
+      // Deterministic protocol-3 path (unchanged) -- its own JSON schema/validator never
+      // learned the two login-credential kinds (that protocol predates the login flow, and
+      // reference-resolved login only ever runs through the vlm/Schema-A-B branch above), so
+      // they are excluded here rather than widening a second, unrelated contract for a branch
+      // this demo never actually takes (PLANNER_MODE=vlm).
+      const deterministicKinds = run.availableKinds.filter(
+        (k): k is FieldKind => k !== 'password' && k !== 'username',
+      );
+      const deterministicControls = run.sentControls.filter(
+        c => c.fieldKind !== 'password' && c.fieldKind !== 'username',
+      ) as Array<AutofillControl & { fieldKind: FieldKind }>;
       const payload = buildAutofillPayload({
         taskId: run.taskId, observationId: run.observationId, pageKind: run.pageKind,
-        controls: run.sentControls, availableKinds: run.availableKinds, textPixels,
+        controls: deterministicControls, availableKinds: deterministicKinds, textPixels,
       });
       post(run, { type: 'AUTOFILL_PAYLOAD', payload });
 
@@ -289,9 +402,9 @@ export async function autofillVision(run: Run | undefined, msg: { taskId: string
 
       let actions: ReturnType<typeof parseAutofillPlan>;
       try {
-        actions = parseAutofillPlan(JSON.parse(text), run.sentControls, run.availableKinds);
+        actions = parseAutofillPlan(JSON.parse(text), deterministicControls, deterministicKinds);
       } catch { return fail('planner-rejected'); }
-      if (!actions.length) { finishAutofill(run, 'success', 0, 0); return; }
+      if (!actions.length) { finishAutofill(run, 'success', 0, 0, run.skippedNote || undefined); return; }
 
       fills = [];
       for (const a of actions) {
@@ -301,19 +414,20 @@ export async function autofillVision(run: Run | undefined, msg: { taskId: string
       plannedCount = actions.length;
     }
 
-    if (!fills.length) { finishAutofill(run, 'success', 0, plannedCount); return; }
+    if (!fills.length) { finishAutofill(run, 'success', 0, plannedCount, run.skippedNote || undefined); return; }
 
     const fresh2 = await afSend<{ ok: boolean }>(run, { type: 'AF_CHECK', observationId: run.observationId });
     if (!fresh2?.ok) fail('stale');
 
     // The content script runs the local validator (all 6 checks) over these before any DOM
     // write and reports back which it refused and why.
-    const result = await afSend<{ ok: boolean; filled?: number; refusals?: Array<{ check: string; ref: string; reason: string; needsConfirmation?: boolean }> }>(run, {
+    const result = await afSend<{ ok: boolean; filled?: number; filledValueRefs?: string[]; refusals?: Array<{ check: string; ref: string; reason: string; needsConfirmation?: boolean }> }>(run, {
       type: 'AF_FILL', observationId: run.observationId, scanId: run.observationId, fills,
     });
     if (!result?.ok) fail('stale');
     if (result.refusals?.length) post(run, { type: 'AUTOFILL_REFUSALS', refusals: result.refusals });
-    finishAutofill(run, 'success', result.filled ?? 0, plannedCount);
+    finishAutofill(run, 'success', result.filled ?? 0, plannedCount, run.skippedNote || undefined,
+      result.filledValueRefs ?? []);
   } catch (e) {
     finishAutofill(run, e instanceof RunError ? e.reason : 'stale');
   }
@@ -368,6 +482,13 @@ export async function discoverAutofillFields(port: chrome.runtime.Port, windowId
   }
 }
 
-// autofill-protocol exports REF_FOR_KIND (kind -> ref); the vault needs ref -> kind.
-const _INVERSE = Object.fromEntries(Object.entries(REF_FOR_KIND).map(([k, v]) => [v, k])) as Record<ValueRef, FieldKind>;
-function REF_FOR_KIND_INVERSE(ref: ValueRef): FieldKind { return _INVERSE[ref]; }
+// autofill-protocol exports REF_FOR_KIND (kind -> ref); the vault needs ref -> kind. Extended
+// with the two login-credential refs -- these aren't in REF_FOR_KIND (keyed by the narrow
+// FieldKind, which deliberately excludes password/username) but ARE valid ValueRefs a "Your
+// details" entry can use, resolving to the same 'password'/'username' kind discover() now
+// assigns those fields (see autofill-content.ts).
+const _INVERSE: Record<string, FieldKind | 'password' | 'username'> = {
+  ...Object.fromEntries(Object.entries(REF_FOR_KIND).map(([k, v]) => [v, k])),
+  USERNAME_1: 'username', PASSWORD_1: 'password',
+};
+function REF_FOR_KIND_INVERSE(ref: ValueRef): FieldKind | 'password' | 'username' { return _INVERSE[ref]; }

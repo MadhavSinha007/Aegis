@@ -1,0 +1,22 @@
+{
+  "fixture": "mixed-pii-coordinate-image",
+  "intent": "inspect",
+  "extension_scan": {
+    "detected_fields": ["email", "coordinate", "full_name"],
+    "removed_content": [{"category": "images", "policy": "remove", "severity": "high", "count": 1}],
+    "ui_chrome_images_ignored": 1
+  },
+  "planner_input": {
+    "schema_version": "1.2.1",
+    "origin_class": "same_origin_form",
+    "fields": [
+      {"ref": "opaque-email-ref", "kind": "email", "sensitivity": "HIGH", "has_local_value": false, "disclosure_policy": "abstract"},
+      {"ref": "opaque-coordinate-ref", "kind": "coordinate", "sensitivity": "HIGH", "has_local_value": true, "disclosure_policy": "abstract"},
+      {"ref": "opaque-name-ref", "kind": "full_name", "sensitivity": "HIGH", "has_local_value": false, "disclosure_policy": "abstract"}
+    ],
+    "constraints": ["fill"]
+  },
+  "planner_invoked": false,
+  "completion": {"state": "inspected", "actions_executed": 0},
+  "forbidden_properties_present": []
+}

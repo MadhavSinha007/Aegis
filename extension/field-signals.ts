@@ -57,7 +57,7 @@ export type SensitivityKind =
   | 'password' | 'otp' | 'cvv' | 'card-number'
   // A login identifier -- username / user ID / NetID / employee ID / student ID. Half of a
   // credential pair; identifying. HIGH, never "not personal data".
-  | 'username'
+  | 'username' | 'coordinate' | 'org-defined'
   // Recognised-and-benign: the field IS classified (not "no signal"), and it carries no PII.
   // These resolve at a real tier so the unknown/low-confidence floor does not fire on them.
   | 'search' | 'comment' | 'toggle' | 'captcha' | 'promo-code' | 'reference-number' | 'quantity'
@@ -146,7 +146,7 @@ const CRITICAL_KINDS = new Set<SensitivityKind>([
 const HIGH_KINDS = new Set<SensitivityKind>([
   'given-name', 'family-name', 'name', 'email', 'tel', 'tel-country-code',
   'address-line1', 'address-line2', 'address-level2', 'address-level1', 'postal-code',
-  'dob', 'nationality', 'username',
+  'dob', 'nationality', 'username', 'coordinate', 'org-defined',
 ]);
 /** LOW: non-identifying preference / demographic data. */
 const LOW_KINDS = new Set<SensitivityKind>([
@@ -176,6 +176,7 @@ export function sensitivityForKind(kind: SensitivityKind): SensitivityLevel {
 // Devanagari codepoint, so each Devanagari alternative is a bare substring match (outside the
 // `\b(...)\b` group), which is fine for a short label string.
 const HIGH_PHRASES: Array<[RegExp, SensitivityKind]> = [
+  [/\b(coordinates?|latitude|longitude|lat[\s_/-]*long?|gps|geolocation)\b/i, 'coordinate'],
   // Aadhaar / UIDAI -- Devanagari + Bengali (আধার) + Tamil (ஆதார்) + Telugu (ఆధార్) +
   // Kannada (ಆಧಾರ್) + Gujarati (આધાર) + Marathi shares Devanagari. "UID"/"enrolment id" too.
   [/\b(aadha?ar|aadhar|uidai|uid[\s_-]?(no|number|card)?|enrol?ment[\s_-]?id)\b|आधार|आधार\s?कार्ड|आधार\s?संख्या|আধার|ஆதார்|ఆధార్|ಆಧಾರ್|આધાર/i, 'aadhaar'],

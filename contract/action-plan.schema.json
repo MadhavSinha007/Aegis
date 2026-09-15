@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "urn:privacy-agent:contract:action-plan",
   "title": "ActionPlan",
-  "description": "SCHEMA B -- the ONLY structure a planner may return to the local pipeline. Planner-agnostic.\n\nHARD RULES (validators reject loudly, never coerce):\n  - An action MUST NOT carry a literal value. `value_ref` is an opaque handle to a locally stored value; a `value` property, or any string that looks like a real address/email/phone/number in place of a handle, is a hard schema violation.\n  - `ref` MUST be one issued in the matching SanitizedContext for this scan. The local side re-checks; the schema only enforces shape.\n  - `rationale` is for user display and audit ONLY. It is never parsed, never executed, never used to widen the action set.",
+  "description": "SCHEMA B -- the ONLY structure a planner may return to the local pipeline. Planner-agnostic.\n\nHARD RULES (validators reject loudly, never coerce):\n  - An action MUST NOT carry a literal value. `value_ref` is an opaque handle to a locally stored value; a `value` property, or any string that looks like a real address/email/phone/number in place of a handle, is a hard schema violation.\n  - `ref` MUST be one issued in the matching SanitizedContext for this scan. The local side re-checks; the schema only enforces shape. EXCEPTION: `navigate` actions carry no field ref at all (there is no field to reference) -- `ref` MUST be the fixed sentinel `\"*\"` for `navigate`, and `url` carries the destination instead.\n  - `rationale` is for user display and audit ONLY. It is never parsed, never executed, never used to widen the action set.\n  - `url` is REQUIRED and only meaningful for `navigate`; it MUST be absent (null) for every other action type.",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema_version", "actions"],
@@ -15,16 +15,19 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["type", "ref", "value_ref", "rationale"],
+        "required": ["type", "ref", "value_ref", "rationale", "url"],
         "properties": {
-          "type": { "enum": ["fill", "focus", "select", "submit", "none"] },
+          "type": { "enum": ["fill", "focus", "select", "submit", "click", "navigate", "none"] },
           "ref": {
-            "description": "Opaque field handle from the matching SanitizedContext.",
+            "description": "Opaque field/element handle from the matching SanitizedContext. For `navigate` (which targets a URL, not a field) this MUST be the fixed sentinel \"*\".",
             "type": "string",
-            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+            "oneOf": [
+              { "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$" },
+              { "const": "*" }
+            ]
           },
           "value_ref": {
-            "description": "Opaque handle to a locally stored value. NEVER a literal value. `null` when the action type carries no value (focus/submit/none).",
+            "description": "Opaque handle to a locally stored value. NEVER a literal value. `null` when the action type carries no value (focus/select-target/submit/click/navigate/none).",
             "oneOf": [
               { "type": "null" },
               { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*_[0-9]+$" }
@@ -34,6 +37,13 @@
             "description": "Short human-readable justification for the audit panel. Display only.",
             "type": "string",
             "maxLength": 200
+          },
+          "url": {
+            "description": "Destination for a `navigate` action. MUST be null for every other action type. Never parsed as anything but a URL string -- the local validator, not this schema, enforces it matches a confirmed/allowlisted destination.",
+            "oneOf": [
+              { "type": "null" },
+              { "type": "string", "minLength": 1, "maxLength": 2048 }
+            ]
           }
         }
       }

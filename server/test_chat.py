@@ -113,6 +113,46 @@ def test_cross_origin_chat_rejected_before_model(monkeypatch):
     assert response.status_code == 403
 
 
+def test_extension_origin_chat_allowed_when_it_matches_the_pinned_dev_id(monkeypatch, tmp_path):
+    """Regression: the side panel's fetch('/api/chat') carries Origin: chrome-extension://<id>
+    (a browser-level fact the extension can't suppress) -- this call was 403ing on every real
+    request before the origin check learned about this second legitimate caller shape,
+    surfacing to the user as a misleading "Local Qwen is unavailable" with no way to tell it
+    apart from a genuine model outage."""
+    p = tmp_path / 'extension-id.txt'
+    p.write_text('cogedlnopedoegndijabbaglakgliolh')
+    monkeypatch.setattr(chat_module, 'DEV_EXTENSION_ID_PATH', p)
+
+    def handler(request):
+        return httpx.Response(200, json={'choices': [{'message': {'content': 'hi from the panel'}}]})
+
+    mock_model(monkeypatch, handler)
+    response = TestClient(app).post(
+        '/api/chat', json={'messages': [{'role': 'user', 'content': 'hello'}]},
+        headers={'origin': 'chrome-extension://cogedlnopedoegndijabbaglakgliolh'},
+    )
+    assert response.status_code == 200
+    assert response.json()['reply'] == 'hi from the panel'
+
+
+def test_different_extension_id_still_rejected(monkeypatch, tmp_path):
+    """The allowlist is the ONE pinned dev extension id, not "any chrome-extension:// origin" --
+    a different/unknown extension id must still be refused."""
+    p = tmp_path / 'extension-id.txt'
+    p.write_text('cogedlnopedoegndijabbaglakgliolh')
+    monkeypatch.setattr(chat_module, 'DEV_EXTENSION_ID_PATH', p)
+
+    def handler(_):
+        pytest.fail('a different extension id reached the model')
+
+    mock_model(monkeypatch, handler)
+    response = TestClient(app).post(
+        '/api/chat', json={'messages': [{'role': 'user', 'content': 'hello'}]},
+        headers={'origin': 'chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'},
+    )
+    assert response.status_code == 403
+
+
 def test_chat_model_failure_is_generic(monkeypatch):
     mock_model(monkeypatch, lambda _: httpx.Response(503, text='internal private details'))
     response = TestClient(app).post('/api/chat', json={'messages': [{'role': 'user', 'content': 'hello'}]})

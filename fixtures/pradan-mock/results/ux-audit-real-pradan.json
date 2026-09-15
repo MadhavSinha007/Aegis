@@ -1,0 +1,230 @@
+{
+  "startedAt": "2026-09-14T01:27:43.048Z",
+  "site": "https://pradan.issdc.gov.in/",
+  "liveQwen": true,
+  "steps": [
+    {
+      "instruction": "open PRADAN",
+      "finalUrl": "https://pradan.issdc.gov.in/"
+    },
+    {
+      "instruction": "log in",
+      "secureDetailsPrompt": true
+    },
+    {
+      "instruction": "log in",
+      "reachedIssdcSso": true,
+      "usernameReferenceResolved": true,
+      "passwordReferenceResolved": true,
+      "plannerChosenActions": [
+        "Approve browser action\n\nclick — target: link\n\nAllow actionCancel action",
+        "Approve browser action\n\nclick — target: chandrayaan_2\n\nAllow actionCancel action",
+        "Approve browser action\n\nclick — target: browse_download\n\nAllow actionCancel action"
+      ],
+      "submitConfirmationShown": true,
+      "submitDeniedForSmokeAudit": true
+    }
+  ],
+  "plannerInputs": [
+    {
+      "pageRoles": [],
+      "semanticElements": [],
+      "verifiedKinds": []
+    },
+    {
+      "pageRoles": [],
+      "semanticElements": [],
+      "verifiedKinds": []
+    },
+    {
+      "pageRoles": [],
+      "semanticElements": [
+        {
+          "tag": "a",
+          "type": "",
+          "label": "link"
+        },
+        {
+          "tag": "a",
+          "type": "",
+          "label": "link"
+        },
+        {
+          "tag": "a",
+          "type": "",
+          "label": "link"
+        },
+        {
+          "tag": "a",
+          "type": "",
+          "label": "link"
+        },
+        {
+          "tag": "a",
+          "type": "",
+          "label": "chandrayaan_2"
+        },
+        {
+          "tag": "a",
+          "type": "",
+          "label": "link"
+        },
+        {
+          "tag": "a",
+          "type": "",
+          "label": "link"
+        }
+      ],
+      "verifiedKinds": [
+        "observe"
+      ]
+    },
+    {
+      "pageRoles": [],
+      "semanticElements": [
+        {
+          "tag": "a",
+          "type": "",
+          "label": "link"
+        },
+        {
+          "tag": "a",
+          "type": "",
+          "label": "link"
+        },
+        {
+          "tag": "a",
+          "type": "",
+          "label": "link"
+        },
+        {
+          "tag": "a",
+          "type": "",
+          "label": "link"
+        },
+        {
+          "tag": "a",
+          "type": "",
+          "label": "link"
+        },
+        {
+          "tag": "a",
+          "type": "",
+          "label": "link"
+        },
+        {
+          "tag": "a",
+          "type": "",
+          "label": "link"
+        },
+        {
+          "tag": "a",
+          "type": "",
+          "label": "link"
+        },
+        {
+          "tag": "a",
+          "type": "",
+          "label": "link"
+        },
+        {
+          "tag": "a",
+          "type": "",
+          "label": "chandrayaan_2"
+        },
+        {
+          "tag": "a",
+          "type": "",
+          "label": "link"
+        },
+        {
+          "tag": "a",
+          "type": "",
+          "label": "link"
+        }
+      ],
+      "verifiedKinds": [
+        "observe",
+        "click"
+      ]
+    },
+    {
+      "pageRoles": [],
+      "semanticElements": [
+        {
+          "tag": "a",
+          "type": "",
+          "label": "link"
+        },
+        {
+          "tag": "a",
+          "type": "",
+          "label": "browse_download"
+        },
+        {
+          "tag": "a",
+          "type": "",
+          "label": "link"
+        },
+        {
+          "tag": "a",
+          "type": "",
+          "label": "chandrayaan_2"
+        },
+        {
+          "tag": "a",
+          "type": "",
+          "label": "chandrayaan_2"
+        },
+        {
+          "tag": "a",
+          "type": "",
+          "label": "chandrayaan_2"
+        },
+        {
+          "tag": "a",
+          "type": "",
+          "label": "chandrayaan_2"
+        },
+        {
+          "tag": "a",
+          "type": "",
+          "label": "chandrayaan_2"
+        },
+        {
+          "tag": "a",
+          "type": "",
+          "label": "browse_download"
+        },
+        {
+          "tag": "a",
+          "type": "",
+          "label": "browse_download"
+        },
+        {
+          "tag": "a",
+          "type": "",
+          "label": "link"
+        },
+        {
+          "tag": "a",
+          "type": "",
+          "label": "browse_download"
+        }
+      ],
+      "verifiedKinds": [
+        "observe",
+        "click",
+        "click"
+      ]
+    }
+  ],
+  "plannerChosenActions": [
+    "Approve browser action\n\nclick — target: link\n\nAllow actionCancel action",
+    "Approve browser action\n\nclick — target: chandrayaan_2\n\nAllow actionCancel action",
+    "Approve browser action\n\nclick — target: browse_download\n\nAllow actionCancel action"
+  ],
+  "encryptedAtRest": true,
+  "dummyCredentialsAbsentFromTrace": true,
+  "completedAt": "2026-09-14T01:28:21.304Z"
+}

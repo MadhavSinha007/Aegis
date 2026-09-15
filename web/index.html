@@ -612,8 +612,8 @@
           <h1>Good ideas start<br>with a conversation.</h1>
           <p class="intro">Meet your local assistant. Explore an idea, untangle a problem,<br class="desktop-break"> or make a plan—all powered by Qwen on this device.</p>
           <div class="suggestions">
-            <button data-prompt="Explain how this project's browser privacy layer works in simple terms." title="Use suggestion prompt" aria-label="Explain browser privacy layer prompt">
-              <span class="card-icon">◇</span><strong>Understand the project</strong><span>Explore privacy, one step at a time.</span><b aria-hidden="true">↗</b>
+            <button data-prompt="Open the ISRO website" title="Use suggestion prompt" aria-label="Open ISRO website prompt">
+              <span class="card-icon">◇</span><strong>Open a website</strong><span>Ask Qwen to navigate for you.</span><b aria-hidden="true">↗</b>
             </button>
             <button data-prompt="Help me outline a short presentation for an on-device browser privacy agent." title="Use suggestion prompt" aria-label="Presentation outline prompt">
               <span class="card-icon">✧</span><strong>Shape an idea</strong><span>Turn a rough thought into a plan.</span><b aria-hidden="true">↗</b>
@@ -663,6 +663,15 @@
                 </div>
               </div>
 
+              <!-- Act-on-page toggle -- same meaning as the side panel's "Act on the current
+                   tab" checkbox: OFF (default) = general chat, shared with the side panel's
+                   memory; ON = page-aware turn (scan + fill), unchanged behavior. Only usable
+                   once connected. -->
+              <label id="act-on-page-wrap" class="act-on-page-wrap" hidden>
+                <input type="checkbox" id="act-on-page-toggle">
+                <span>Fill using saved details</span>
+              </label>
+
               <!-- Privacy Indicator & Status Popover -->
               <div class="composer-privacy-wrapper">
                 <button id="composer-privacy-pill" type="button" class="composer-privacy-pill" title="Click for Aegis Privacy Status" aria-label="Click for Aegis Privacy Status">
@@ -705,7 +714,7 @@
             </div>
           </div>
         </form>
-        <p class="privacy-note" id="privacy-note">Typed messages go to your local Qwen model without automatic redaction. <span id="privacy-note-connect-state">Not connected to a browser tab — this chat cannot act on any page right now.</span><br>Your recent messages are held in this tab and sent to local Qwen with each reply; this app does not save them.</p>
+        <p class="privacy-note" id="privacy-note">Typed messages go to your local Qwen model without automatic redaction. <span id="privacy-note-connect-state">Not connected to a browser tab — this chat cannot act on any page right now.</span><br>Chat memory is shared with the side panel on this device while the local server is running. New conversation clears both views; restarting the server clears memory.</p>
       </footer>
     </main>
   </div>
@@ -772,8 +781,10 @@
           <label>State / region<input data-ref="ADDRESS_LEVEL1_1" maxlength="120"></label>
           <label>Postal code<input data-ref="POSTAL_CODE_1" maxlength="20"></label>
           <label>Country<input data-ref="COUNTRY_NAME_1" maxlength="80"></label>
-          <label>Organisation<input data-ref="ORGANIZATION_1" maxlength="200"></label>
-        </div>
+                <label>Organisation<input data-ref="ORGANIZATION_1" maxlength="200"></label>
+                <label>Coordinates<input data-ref="COORD_1" maxlength="120" placeholder="12.9716, 77.5946"></label>
+          </div>
+          <p id="extension-profile-status">Connect to the extension to save your details there.</p>
       </div>
       <div class="modal-footer">
         <button id="save-settings" type="button" class="modal-primary-btn">Save Preferences</button>

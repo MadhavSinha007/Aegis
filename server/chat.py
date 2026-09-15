@@ -1,5 +1,8 @@
 """Local text chat. Never receives extension captures or executes model actions."""
 import asyncio
+import json
+import time
+import secrets
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -9,6 +12,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from server.vlm_client import VlmUnavailable, chat_with_vlm
+from server.browser_planner import BrowserAction, plan_browser, single_navigation_target
 
 WEB = Path(__file__).parents[1] / 'web'
 DEV_EXTENSION_ID_PATH = Path(__file__).parents[1] / '.dev-keys' / 'extension-id.txt'
@@ -28,7 +32,11 @@ SYSTEM_NOT_CONNECTED = (
     'any browser tab: you have no page/DOM access, no browser control, no file access, and no '
     'tools. Do not claim to have performed a browser action. If the user wants you to read or '
     'fill a page, tell them to use the "Connect to extension" control to link this chat to a '
-    'tab first. Never claim typed chat text was automatically redacted.'
+    'tab first. Never claim typed chat text was automatically redacted. '
+    'Never state, imply, or suggest a specific external URL, domain, or address (a government '
+    'portal, a data catalog, a company site, etc.) unless the user themselves supplied it in '
+    'their own message. Guessing a plausible-looking URL you have not verified is a real failure '
+    'even phrased as a suggestion -- if you do not know a real one, say so plainly instead.'
 )
 
 
@@ -46,7 +54,10 @@ def build_system_prompt(connected_tab_summary: str | None) -> str:
         'can request. You still have no direct DOM access in THIS conversation -- an actual '
         '"act on the page" instruction is handled by a SEPARATE, sanitized pipeline (scan -> '
         'enum-only field summary -> your own separate proposal -> an on-device validator), not by '
-        'you answering here. Never claim to have already performed a browser action in this reply.'
+        'you answering here. Never claim to have already performed a browser action in this reply. '
+        'Never state, imply, or suggest a specific external URL, domain, or address unless the '
+        'user themselves supplied it or it came from the enum-only field summary -- guessing a '
+        'plausible-looking one is a real failure even phrased as a suggestion.'
     )
 
 
@@ -57,6 +68,39 @@ class Message(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
     role: Literal['user', 'assistant']
     content: Annotated[str, Field(min_length=1, max_length=4000)]
+
+
+class SharedTurn(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    text: Annotated[str, Field(min_length=1, max_length=4000)]
+
+
+class BrowserRun(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    runId: Annotated[str, Field(min_length=1, max_length=100)]
+
+
+class BrowserResult(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    action: BrowserAction
+    target: Annotated[str, Field(min_length=1, max_length=300)]
+    outcome: Annotated[str, Field(min_length=1, max_length=1200)]
+
+
+class BrowserPlan(BrowserRun):
+    protocolVersion: Literal[2]
+    observation: dict
+    results: Annotated[list[BrowserResult], Field(max_length=12)]
+
+    @model_validator(mode='after')
+    def bounded(self):
+        if len(json.dumps(self.observation, ensure_ascii=False)) > 18000:
+            raise ValueError('observation too large')
+        return self
+
+
+class BrowserFinish(BrowserRun):
+    reply: Annotated[str, Field(min_length=1, max_length=4000)]
 
 
 class ChatRequest(BaseModel):
@@ -83,6 +127,161 @@ class ChatRequest(BaseModel):
 
 def create_chat_router(base_url: str) -> APIRouter:
     router = APIRouter()
+    # One local session for both surfaces. RAM only; restarting the server clears it.
+    history: list[dict[str, str]] = []
+    turn_lock = asyncio.Lock()
+    revision = 0
+    browser_run = None
+
+    def active_run():
+        nonlocal browser_run
+        if browser_run and time.monotonic() >= browser_run['expires']:
+            browser_run = None
+        return browser_run
+
+    def extension_allowed(request):
+        try:
+            pinned = DEV_EXTENSION_ID_PATH.read_text().strip()
+        except OSError:
+            return False
+        return bool(pinned) and allowed(request) and request.headers.get('x-aegis-extension') == pinned
+
+    def allowed(request: Request) -> bool:
+        origin = request.headers.get('origin')
+        if not origin or origin == f'{request.url.scheme}://{request.url.netloc}':
+            return True
+        try:
+            extension_id = DEV_EXTENSION_ID_PATH.read_text().strip()
+        except OSError:
+            return False
+        return bool(extension_id) and origin == f'chrome-extension://{extension_id}'
+
+    def snapshot():
+        return {'history': list(history), 'revision': revision, 'provider': 'qwen-local'}
+
+    @router.get('/api/conversation')
+    async def shared_history(request: Request):
+        if not allowed(request):
+            return JSONResponse(status_code=403, content={'error': 'Origin not allowed'})
+        return JSONResponse(snapshot(), headers={'Cache-Control': 'no-store'})
+
+    @router.delete('/api/conversation')
+    async def clear_history(request: Request):
+        nonlocal revision, browser_run
+        if not allowed(request):
+            return JSONResponse(status_code=403, content={'error': 'Origin not allowed'})
+        # Invalidate any in-flight reply so New cannot resurrect an old conversation.
+        history.clear()
+        browser_run = None
+        revision += 1
+        return snapshot()
+
+    @router.post('/api/conversation')
+    async def shared_turn(body: SharedTurn, request: Request):
+        nonlocal revision
+        if not allowed(request):
+            return JSONResponse(status_code=403, content={'error': 'Origin not allowed'})
+        text = body.text.strip()
+        if not text:
+            return JSONResponse(status_code=422, content={'error': 'Message is empty'})
+        # Serialize callers; reject a simultaneous send instead of queuing stale context.
+        if turn_lock.locked() or active_run():
+            return JSONResponse(status_code=409, content={'error': 'Qwen is replying in the other window. Try again shortly.'})
+        async with turn_lock:
+            started_revision = revision
+            context = history + [{'role': 'user', 'content': text}]
+            while len(context) > 11 or sum(len(t['content']) for t in context) > 4000:
+                context = context[2:]
+            try:
+                reply = await chat_with_vlm(
+                    base_url=base_url, system_prompt=build_system_prompt(None),
+                    conversation=context, max_output_tokens=512,
+                )
+                if not reply.strip():
+                    raise VlmUnavailable('empty reply')
+            except VlmUnavailable:
+                return JSONResponse(status_code=502, content={'error': 'Local model unavailable. Try again shortly.'})
+            if revision != started_revision:
+                return JSONResponse(status_code=409, content={'error': 'Conversation was cleared. Send your message again.'})
+            history.extend([{'role': 'user', 'content': text}, {'role': 'assistant', 'content': reply}])
+            del history[:-40]
+            revision += 1
+            return {**snapshot(), 'reply': reply}
+
+    @router.post('/api/browser/start')
+    async def browser_start(body: SharedTurn, request: Request):
+        nonlocal browser_run
+        if not extension_allowed(request):
+            return JSONResponse(status_code=403, content={'error': 'Extension authorization required'})
+        if active_run() or turn_lock.locked():
+            return JSONResponse(status_code=409, content={'error': 'Another conversation turn is running'})
+        if not body.text.strip():
+            return JSONResponse(status_code=422, content={'error': 'Message is empty'})
+        browser_run = {'id': secrets.token_urlsafe(24), 'text': body.text.strip(), 'expires': time.monotonic() + 240,
+                       'revision': revision, 'steps': 0, 'planning': False}
+        return {'runId': browser_run['id'], **snapshot()}
+
+    @router.post('/api/browser/plan')
+    async def browser_plan(body: BrowserPlan, request: Request):
+        nonlocal browser_run
+        if not extension_allowed(request):
+            return JSONResponse(status_code=403, content={'error': 'Extension authorization required'})
+        run = active_run()
+        if not run or run['id'] != body.runId or run['planning']:
+            return JSONResponse(status_code=409, content={'error': 'Browser run is no longer active or is planning'})
+        if run['steps'] >= 12:
+            browser_run = None
+            return JSONResponse(status_code=409, content={'error': 'Browser action limit reached'})
+        run['planning'] = True
+        try:
+            first_step = run['steps'] == 0
+            action = await plan_browser(base_url=base_url, order=run['text'], history=[],
+                                        observation=body.observation,
+                                        results=[result.model_dump(exclude_none=True) for result in body.results],
+                                        first_step=first_step)
+        except VlmUnavailable:
+            if browser_run is run:
+                browser_run = None
+            return JSONResponse(status_code=502, content={'error': 'Local browser planner unavailable or returned an invalid action'})
+        finally:
+            run['planning'] = False
+        if active_run() is not run or run['revision'] != revision:
+            return JSONResponse(status_code=409, content={'error': 'Browser run was cancelled or conversation cleared'})
+        run['steps'] += 1
+        # A single navigation instruction is complete once the browser operation has
+        # followed redirects, reached a loaded HTTP(S) page, and observed it. Tell the
+        # extension up front so it does not submit an unnecessary second planner request.
+        complete_after_action = bool(
+            first_step and action.kind == 'open' and single_navigation_target(run['text'])
+        )
+        return {'action': action.model_dump(exclude_none=True),
+                'completeAfterAction': complete_after_action}
+
+    @router.post('/api/browser/finish')
+    async def browser_finish(body: BrowserFinish, request: Request):
+        nonlocal browser_run, revision
+        if not extension_allowed(request):
+            return JSONResponse(status_code=403, content={'error': 'Extension authorization required'})
+        run = active_run()
+        if not run or run['id'] != body.runId or run['planning'] or run['revision'] != revision:
+            return JSONResponse(status_code=409, content={'error': 'Browser run is no longer active'})
+        if not body.reply.strip():
+            return JSONResponse(status_code=422, content={'error': 'Reply is empty'})
+        history.extend([{'role': 'user', 'content': run['text']}, {'role': 'assistant', 'content': body.reply}])
+        del history[:-40]
+        revision += 1
+        browser_run = None
+        return {**snapshot(), 'reply': body.reply}
+
+    @router.post('/api/browser/cancel')
+    async def browser_cancel(body: BrowserRun, request: Request):
+        nonlocal browser_run
+        if not extension_allowed(request):
+            return JSONResponse(status_code=403, content={'error': 'Extension authorization required'})
+        run = active_run()
+        if run and run['id'] == body.runId:
+            browser_run = None
+        return {'cancelled': True, **snapshot()}
 
     @router.get('/')
     def chat_page():
@@ -133,8 +332,22 @@ def create_chat_router(base_url: str) -> APIRouter:
 
     @router.post('/api/chat')
     async def chat(body: ChatRequest, request: Request):
+        # Two legitimate callers, two different Origin shapes: the standalone webpage (same
+        # origin as this server -- http://localhost:PORT) and the extension's side panel /
+        # popup, whose fetch() requests carry Origin: chrome-extension://<id> (a browser-level
+        # fact, not something the extension code can suppress or spoof around). The side panel
+        # driving general chat through this SAME endpoint (background.ts's plainChat()) is
+        # existing, intended behaviour -- the origin check must allow it, not just the page.
         origin = request.headers.get('origin')
-        if origin and origin != f'{request.url.scheme}://{request.url.netloc}':
+        same_origin = f'{request.url.scheme}://{request.url.netloc}'
+        allowed_extension_origin = None
+        try:
+            dev_id = DEV_EXTENSION_ID_PATH.read_text().strip()
+            if dev_id:
+                allowed_extension_origin = f'chrome-extension://{dev_id}'
+        except OSError:
+            pass
+        if origin and origin != same_origin and origin != allowed_extension_origin:
             return JSONResponse(status_code=403, content={'error': 'Origin not allowed'})
         try:
             reply = await chat_with_vlm(

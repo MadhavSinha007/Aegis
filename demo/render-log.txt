@@ -1,0 +1,30 @@
+ffmpeg version n7.0.1-playwright-build-1011 Copyright (c) 2000-2024 the FFmpeg developers
+  built with gcc 9.3-win32 (GCC) 20200320
+  configuration: --arch=x86_64 --target-os=mingw32 --cross-prefix=/usr/bin/x86_64-w64-mingw32- --disable-doc --pkg-config=pkg-config --pkg-config-flags=--static --extra-cflags=-I//root/prefix/include --extra-ldflags='-L//root/prefix/lib -static' --prefix=/root/prefix --bindir=/root/ffmpeg/bin --extra-version=playwright-build-1011 --disable-debug --disable-autodetect --disable-everything --enable-ffmpeg --enable-protocol=pipe --enable-protocol=file --enable-parser=mjpeg --enable-decoder=mjpeg --enable-demuxer=image2pipe --enable-filter=pad --enable-filter=crop --enable-filter=scale --enable-muxer=webm --enable-libvpx --enable-static --enable-encoder=libvpx_vp8 --enable-decoder=libvpx_vp8 --enable-demuxer=matroska --enable-encoder=png --enable-zlib --enable-muxer=image2 --disable-iconv --disable-bzlib
+  libavutil      59.  8.100 / 59.  8.100
+  libavcodec     61.  3.100 / 61.  3.100
+  libavformat    61.  1.100 / 61.  1.100
+  libavdevice    61.  1.100 / 61.  1.100
+  libavfilter    10.  1.100 / 10.  1.100
+  libswscale      8.  1.100 /  8.  1.100
+  libswresample   5.  1.100 /  5.  1.100
+Input #0, image2pipe, from 'pipe:0':
+  Duration: N/A, bitrate: N/A
+  Stream #0:0: Video: mjpeg (Baseline), yuvj420p(pc, bt470bg/unknown/unknown), 1280x720 [SAR 1:1 DAR 16:9], 30 fps, 30 tbr, 30 tbn
+Stream mapping:
+  Stream #0:0 -> #0:0 (mjpeg (native) -> vp8 (libvpx))
+[swscaler @ 000002251528cf00] deprecated pixel format used, make sure you did set range correctly
+[swscaler @ 0000022515020300] deprecated pixel format used, make sure you did set range correctly
+[swscaler @ 0000022515677000] deprecated pixel format used, make sure you did set range correctly
+[swscaler @ 000002251658d300] deprecated pixel format used, make sure you did set range correctly
+[libvpx @ 0000022515514180] v1.14.1
+Output #0, webm, to 'C:\Users\Jai Negi\Desktop\171\demo\aegis-privacy-walkthrough.webm':
+  Metadata:
+    encoder         : Lavf61.1.100
+  Stream #0:0: Video: vp8, yuv420p(progressive), 1280x720 [SAR 1:1 DAR 16:9], q=2-31, 2400 kb/s, 30 fps, 1k tbn
+      Metadata:
+        encoder         : Lavc61.3.100 libvpx
+      Side data:
+        cpb: bitrate max/min/avg: 0/0/0 buffer size: 0 vbv_delay: N/A
+frame=   85 fps=0.0 q=8.0 size=       0KiB time=00:00:02.83 bitrate=   1.3kbits/s speed=5.51x    frame=  106 fps=103 q=8.0 size=       0KiB time=00:00:03.53 bitrate=   1.1kbits/s speed=3.44x    frame=  126 fps= 82 q=4.0 size=       0KiB time=00:00:04.20 bitrate=   0.9kbits/s speed=2.73x    frame=  145 fps= 71 q=8.0 size=     512KiB time=00:00:04.83 bitrate= 867.8kbits/s speed=2.36x    frame=  163 fps= 64 q=8.0 size=     512KiB time=00:00:05.43 bitrate= 772.0kbits/s speed=2.12x    frame=  183 fps= 60 q=4.0 size=     512KiB time=00:00:06.10 bitrate= 687.6kbits/s speed=1.99x    frame=  201 fps= 56 q=8.0 size=     512KiB time=00:00:06.70 bitrate= 626.0kbits/s speed=1.87x    frame=  219 fps= 54 q=8.0 size=     512KiB time=00:00:07.30 bitrate= 574.6kbits/s speed=1.79x    frame=  237 fps= 52 q=8.0 size=     512KiB time=00:00:07.90 bitrate= 530.9kbits/s speed=1.72x    frame=  254 fps= 50 q=8.0 size=     512KiB time=00:00:08.46 bitrate= 495.4kbits/s speed=1.66x    frame=  272 fps= 48 q=8.0 size=    1024KiB time=00:00:09.06 bitrate= 925.2kbits/s speed=1.61x    frame=  290 fps= 47 q=8.0 size=    1024KiB time=00:00:09.66 bitrate= 867.8kbits/s speed=1.58x    frame=  311 fps= 47 q=4.0 size=    1024KiB time=00:00:10.36 bitrate= 809.2kbits/s speed=1.56x    frame=  330 fps= 46 q=8.0 size=    1024KiB time=00:00:11.00 bitrate= 762.6kbits/s speed=1.54x    frame=  349 fps= 45 q=8.0 size=    1024KiB time=00:00:11.63 bitrate= 721.1kbits/s speed=1.52x    frame=  369 fps= 45 q=8.0 size=    1024KiB time=00:00:12.30 bitrate= 682.0kbits/s speed= 1.5x    frame=  387 fps= 44 q=8.0 size=    1536KiB time=00:00:12.90 bitrate= 975.4kbits/s speed=1.48x    frame=  408 fps= 44 q=8.0 size=    1536KiB time=00:00:13.60 bitrate= 925.2kbits/s speed=1.48x    frame=  427 fps= 44 q=8.0 size=    1536KiB time=00:00:14.23 bitrate= 884.0kbits/s speed=1.46x    frame=  447 fps= 44 q=4.0 size=    1536KiB time=00:00:14.90 bitrate= 844.5kbits/s speed=1.46x    frame=  465 fps= 43 q=8.0 size=    1536KiB time=00:00:15.50 bitrate= 811.8kbits/s speed=1.44x    frame=  486 fps= 43 q=8.0 size=    1536KiB time=00:00:16.20 bitrate= 776.7kbits/s speed=1.44x    frame=  507 fps= 43 q=8.0 size=    1536KiB time=00:00:16.90 bitrate= 744.6kbits/s speed=1.44x    frame=  527 fps= 43 q=4.0 size=    1792KiB time=00:00:17.56 bitrate= 835.7kbits/s speed=1.43x    frame=  548 fps= 43 q=8.0 size=    1792KiB time=00:00:18.26 bitrate= 803.7kbits/s speed=1.43x    frame=  569 fps= 43 q=8.0 size=    1792KiB time=00:00:18.96 bitrate= 774.0kbits/s speed=1.43x    frame=  590 fps= 43 q=8.0 size=    1792KiB time=00:00:19.66 bitrate= 746.4kbits/s speed=1.43x    frame=  611 fps= 43 q=8.0 size=    1792KiB time=00:00:20.36 bitrate= 720.8kbits/s speed=1.42x    frame=  631 fps= 43 q=8.0 size=    1792KiB time=00:00:21.03 bitrate= 697.9kbits/s speed=1.42x    frame=  652 fps= 43 q=8.0 size=    2560KiB time=00:00:21.73 bitrate= 964.9kbits/s speed=1.42x    [out#0/webm @ 00000225137f6d40] video:2907KiB audio:0KiB subtitle:0KiB other streams:0KiB global headers:0KiB muxing overhead: 0.178103%
+frame=  660 fps= 43 q=8.0 Lsize=    2912KiB time=00:00:22.00 bitrate=1084.2kbits/s speed=1.42x    

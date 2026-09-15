@@ -33,6 +33,7 @@ describe('classifyField — fallbacks when no autocomplete token', () => {
   });
 
   it('uses conservative name/label heuristics', () => {
+    expect(classifyField(sig({ name: 'landing_coordinates', label: 'Latitude / Longitude' }))).toBe('coordinate');
     expect(classifyField(sig({ name: 'first_name' }))).toBe('given-name');
     expect(classifyField(sig({ label: 'last name' }))).toBe('family-name');
     expect(classifyField(sig({ name: 'user_email' }))).toBe('email');

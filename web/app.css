@@ -2110,6 +2110,17 @@ textarea::placeholder {
   position: relative;
 }
 
+.act-on-page-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-muted);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.act-on-page-wrap input { cursor: pointer; }
+
 .composer-tool-btn {
   display: flex;
   align-items: center;

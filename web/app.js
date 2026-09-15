@@ -474,6 +474,7 @@ const ExtensionBridge = (() => {
   let state = 'not-connected'; // not-connected | connecting | connected | not-found
   let connectedTab = null;     // { id, host } once connected
   let messageHandler = null;   // set by whoever is driving an in-flight run
+  let automatedRequest = null;
   const listeners = new Set();
 
   function setState(next, tab) {
@@ -515,7 +516,7 @@ const ExtensionBridge = (() => {
     port.onMessage.addListener(msg => {
       if (msg && msg.type === 'STANDALONE_HANDSHAKE_RESULT') {
         clearTimeout(discoveryTimeout);
-        if (msg.ok && msg.tab) {
+        if (msg.ok) {
           setState('connected', msg.tab);
         } else {
           setState('not-found');
@@ -532,9 +533,45 @@ const ExtensionBridge = (() => {
         try { port.postMessage({ type: 'AUTOFILL_VISION', taskId: msg.taskId, ok: true }); } catch { /* closed */ }
         return;
       }
+      if (msg.type === 'BROWSER_PROGRESS') {
+        pendingRequests.get(msg.chatId)?.progress?.(msg.text);
+        if (automatedRequest?.chatId === msg.chatId) automatedRequest.progress?.(msg.text);
+        return;
+      }
+      if (msg.type === 'BROWSER_CONFIRM_REQUEST') {
+        if (pendingRequests.has(msg.chatId) || automatedRequest?.chatId === msg.chatId) showBrowserConfirmation(msg);
+        return;
+      }
+      if (msg.type === 'BROWSER_CONFIRM_CLOSED') { closeBrowserConfirmation(); return; }
+      if (automatedRequest?.chatId === msg.chatId && msg.type === 'AGENT_CONFIRM_REQUEST') {
+        showBrowserConfirmation({ ...msg,
+          description: `Submit the locally filled login form on ${connectedTab?.host || 'the connected tab'}?` },
+        'AGENT_CONFIRM_RESPONSE');
+        return;
+      }
+      if (automatedRequest?.chatId === msg.chatId && msg.type === 'SIDEPANEL_CHAT_RESULT') {
+        automatedRequest.latestResult = msg;
+        return;
+      }
+      if (automatedRequest?.chatId === msg.chatId && msg.type === 'AUTOMATED_FLOW_RESULT') {
+        if (msg.ok) automatedRequest.resolve(automatedRequest.latestResult || { ok: true });
+        else automatedRequest.reject(new Error(msg.error || 'The login workflow stopped.'));
+        return;
+      }
+      if (automatedRequest && msg.type === 'AUTOFILL_RESULT') {
+        automatedRequest.progress?.(msg.reason === 'success'
+          ? `Filled ${msg.filled || 0} field(s) locally; checking the submit step…`
+          : `The credential fill stopped: ${msg.reason || 'unknown'}.`);
+        return;
+      }
+      if (handleOneShotReply(msg)) return; // SIDEPANEL_CHAT_RESULT / CHAT_HISTORY_RESULT
       if (messageHandler) messageHandler(msg);
     });
     port.onDisconnect.addListener(() => {
+      closeBrowserConfirmation();
+      automatedRequest?.reject(new Error('Lost connection to the browser extension.'));
+      for (const pending of pendingRequests.values()) pending.reject(new Error('Lost connection to the browser extension.'));
+      pendingRequests.clear();
       clearTimeout(discoveryTimeout);
       port = null;
       if (state !== 'not-connected') setState('not-found');
@@ -562,19 +599,165 @@ const ExtensionBridge = (() => {
   /** Send one page-aware turn: {instruction, entries}. `onMessage` receives every port
    *  message for this run (AUTOFILL_SCHEMA_A, AUTOFILL_PLAN_B, AUTOFILL_REFUSALS,
    *  AUTOFILL_INSTRUCTION_SCAN, AUTOFILL_RESULT) -- the SAME shape the side panel consumes. */
-  function actOnTab(instruction, entries, onMessage) {
+  function actOnTab(instruction, entries, onMessage, intent = 'act') {
     if (!port || state !== 'connected') { onMessage({ type: 'AUTOFILL_RESULT', reason: 'stale' }); return; }
     messageHandler = onMessage;
     port.postMessage({
-      type: 'AUTOFILL_START', entries, instruction,
+      type: 'AUTOFILL_START', entries, instruction, intent,
       tabScope: { kind: 'user-active' },
       targetTabId: connectedTab ? connectedTab.id : undefined,
     });
   }
 
+  // One-shot request/response messages (SIDEPANEL_CHAT / CHAT_HISTORY_GET / CHAT_HISTORY_CLEAR)
+  // -- separate from actOnTab()'s long-lived per-run `messageHandler` slot, correlated by an id
+  // the caller mints, exactly like the side panel's own chatId pattern for SIDEPANEL_CHAT_RESULT.
+  const pendingRequests = new Map();
+  function handleOneShotReply(msg) {
+    if (!msg) return false;
+    if (msg.type === 'SIDEPANEL_CHAT_RESULT' && pendingRequests.has(msg.chatId)) {
+      pendingRequests.get(msg.chatId).resolve(msg);
+      pendingRequests.delete(msg.chatId);
+      return true;
+    }
+    if (msg.type === 'INTENT_CLASSIFY_RESULT' && pendingRequests.has(msg.requestId)) {
+      pendingRequests.get(msg.requestId).resolve(msg.intent);
+      pendingRequests.delete(msg.requestId);
+      return true;
+    }
+    if ((msg.type === 'CHAT_HISTORY_RESULT') && pendingRequests.has('history')) {
+      pendingRequests.get('history').resolve(msg);
+      pendingRequests.delete('history');
+      return true;
+    }
+    if (['PROFILE_STORE_RESULT', 'PROFILE_REFS_RESULT'].includes(msg.type) && pendingRequests.has(msg.requestId)) {
+      pendingRequests.get(msg.requestId).resolve(msg);
+      pendingRequests.delete(msg.requestId);
+      return true;
+    }
+    return false;
+  }
+
+  function profileRequest(type, entries) {
+    if (!port || state !== 'connected') return Promise.reject(new Error('Connect to the extension before saving details.'));
+    const requestId = crypto.randomUUID();
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => { pendingRequests.delete(requestId); reject(new Error('Extension vault did not respond.')); }, 8000);
+      pendingRequests.set(requestId, {
+        resolve: message => {
+          clearTimeout(timer);
+          message.error ? reject(new Error('Extension vault could not save details.')) : resolve(message.refs || []);
+        },
+        reject: error => { clearTimeout(timer); reject(error); },
+      });
+      try { port.postMessage({ type, requestId, ...(entries ? { entries } : {}) }); }
+      catch (error) { clearTimeout(timer); pendingRequests.delete(requestId); reject(error); }
+    });
+  }
+  const storeProfile = entries => profileRequest('PROFILE_STORE', entries);
+  const getSavedProfileRefs = () => profileRequest('PROFILE_REFS_GET');
+
+  /** Sends ONE general-chat turn through the shared extension-owned history (shared-chat.ts) --
+   *  the SAME SIDEPANEL_CHAT message/response shape the side panel uses, so a reply here lands
+   *  in the one conversation both surfaces read from. Rejects if not connected. */
+  let browserConfirmation = null;
+  function closeBrowserConfirmation() {
+    browserConfirmation?.close(); browserConfirmation?.remove(); browserConfirmation = null;
+  }
+  function showBrowserConfirmation(msg, responseType = 'BROWSER_CONFIRM_RESPONSE') {
+    closeBrowserConfirmation();
+    const dialog = document.createElement('dialog'); browserConfirmation = dialog;
+    const title = document.createElement('h3'); title.textContent = 'Approve browser action';
+    const description = document.createElement('p'); description.textContent = msg.description;
+    const allow = document.createElement('button'); allow.textContent = 'Allow action';
+    const deny = document.createElement('button'); deny.textContent = 'Cancel action';
+    const answer = approved => {
+      try { port?.postMessage({ type: responseType, confirmId: msg.confirmId, approved }); } catch {}
+      closeBrowserConfirmation();
+    };
+    allow.addEventListener('click', () => answer(true)); deny.addEventListener('click', () => answer(false));
+    dialog.addEventListener('cancel', e => { e.preventDefault(); answer(false); });
+    dialog.append(title, description, allow, deny); document.body.append(dialog); dialog.showModal();
+  }
+  function cancelBrowser(reset = false) {
+    try { port?.postMessage({ type: reset ? 'BROWSER_RESET' : 'BROWSER_CANCEL' }); } catch {}
+    closeBrowserConfirmation();
+  }
+  function sendSharedChat(text, signal, progress) {
+    if (!port || state !== 'connected') return Promise.reject(new Error('Browser extension is not connected.'));
+    const chatId = crypto.randomUUID();
+    return new Promise((resolve, reject) => {
+      const finish = (fn, value) => {
+        clearTimeout(timer); signal?.removeEventListener('abort', abort);
+        pendingRequests.delete(chatId); closeBrowserConfirmation(); fn(value);
+      };
+      const abort = () => { cancelBrowser(); finish(reject, new Error('Browser task stopped.')); };
+      const timer = setTimeout(() => { cancelBrowser(); finish(reject, new Error('Browser task timed out.')); }, 250000);
+      pendingRequests.set(chatId, { resolve: value => finish(resolve, value), reject: error => finish(reject, error), progress });
+      signal?.addEventListener('abort', abort, { once: true });
+      if (signal?.aborted) { abort(); return; }
+      try { port.postMessage({ type: 'SIDEPANEL_CHAT', chatId, text }); }
+      catch (error) { finish(reject, error); }
+    });
+  }
+
+  function sendAutomatedLogin(text, signal, progress) {
+    if (!port || state !== 'connected') return Promise.reject(new Error('Browser extension is not connected.'));
+    if (automatedRequest) return Promise.reject(new Error('A login workflow is already running.'));
+    const chatId = crypto.randomUUID();
+    return new Promise((resolve, reject) => {
+      const finish = (fn, value) => {
+        clearTimeout(timer); signal?.removeEventListener('abort', abort);
+        automatedRequest = null; closeBrowserConfirmation(); fn(value);
+      };
+      const abort = () => { cancelBrowser(); finish(reject, new Error('Login workflow stopped.')); };
+      const timer = setTimeout(() => { cancelBrowser(); finish(reject, new Error('Login workflow timed out.')); }, 250000);
+      automatedRequest = { chatId, progress,
+        resolve: value => finish(resolve, value), reject: error => finish(reject, error), latestResult: null };
+      signal?.addEventListener('abort', abort, { once: true });
+      if (signal?.aborted) { abort(); return; }
+      try { port.postMessage({ type: 'AUTOMATED_TURN', chatId, text,
+        targetTabId: connectedTab?.id, tabScope: { kind: 'user-active' } }); }
+      catch (error) { finish(reject, error); }
+    });
+  }
+
+  function classifyIntent(text) {
+    if (!port || state !== 'connected') return Promise.resolve('conversation');
+    const requestId = crypto.randomUUID();
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => { pendingRequests.delete(requestId); reject(new Error('Intent routing timed out.')); }, 5000);
+      pendingRequests.set(requestId, {
+        resolve: value => { clearTimeout(timer); resolve(value); },
+        reject: error => { clearTimeout(timer); reject(error); },
+      });
+      try { port.postMessage({ type: 'INTENT_CLASSIFY', requestId, text }); }
+      catch (error) { clearTimeout(timer); pendingRequests.delete(requestId); reject(error); }
+    });
+  }
+
+  /** Fetches the shared history (for resyncing the thread on connect/load), or clears it
+   *  ("New conversation"). Both no-ops (resolve to an empty/whatever result) when not connected
+   *  -- there is nothing shared to read without an extension connection. */
+  function getSharedHistory() {
+    if (!port || state !== 'connected') return Promise.resolve({ history: [] });
+    return new Promise((resolve, reject) => {
+      pendingRequests.set('history', { resolve, reject });
+      try { port.postMessage({ type: 'CHAT_HISTORY_GET' }); } catch (e) { pendingRequests.delete('history'); reject(e); }
+    });
+  }
+  function clearSharedHistory() {
+    if (!port || state !== 'connected') return Promise.resolve({ history: [] });
+    return new Promise((resolve, reject) => {
+      pendingRequests.set('history', { resolve, reject });
+      try { port.postMessage({ type: 'CHAT_HISTORY_CLEAR' }); } catch (e) { pendingRequests.delete('history'); reject(e); }
+    });
+  }
+
   function getState() { return { state, connectedTab }; }
 
-  return { connect, disconnect, actOnTab, onStateChange, getState };
+  return { connect, disconnect, actOnTab, onStateChange, getState, sendSharedChat, sendAutomatedLogin, classifyIntent,
+    storeProfile, getSavedProfileRefs, cancelBrowser, getSharedHistory, clearSharedHistory, handleOneShotReply };
 })();
 
 function initMainChat() {
@@ -601,6 +784,8 @@ function initMainChat() {
   const connectDot = document.querySelector('#connect-dot');
   const connectLabel = document.querySelector('#connect-label');
   const privacyNoteConnectState = document.querySelector('#privacy-note-connect-state');
+  const actOnPageWrap = document.querySelector('#act-on-page-wrap');
+  const actOnPageToggle = document.querySelector('#act-on-page-toggle');
 
   // Modals & Drawers
   const settingsModal = document.querySelector('#settings-modal');
@@ -824,6 +1009,35 @@ function initMainChat() {
     return article;
   }
 
+  // General chat is synchronized with the local server regardless of extension connection.
+  let sharedSignature = "";
+  function resyncFromSharedHistory(turns) {
+    history = turns;
+    sharedSignature = JSON.stringify(turns);
+    if (messages) messages.replaceChildren();
+    if (welcome) welcome.hidden = history.length > 0;
+    for (const turn of history) addMessage(turn.role, turn.content);
+  }
+
+  let syncingHistory = false;
+  async function syncHistory() {
+    if (active || syncingHistory || document.hidden) return;
+    syncingHistory = true;
+    const before = sharedSignature;
+    try {
+      const response = await fetch('/api/conversation', { cache: 'no-store' });
+      if (!response.ok) return;
+      const result = await response.json();
+      if (!active && before === sharedSignature && Array.isArray(result.history) && JSON.stringify(result.history) !== sharedSignature) {
+        resyncFromSharedHistory(result.history);
+      }
+    } catch { /* send and readiness checks report connectivity errors */ }
+    finally { syncingHistory = false; }
+  }
+  void syncHistory();
+  setInterval(syncHistory, 1500);
+  document.addEventListener('visibilitychange', syncHistory);
+
   /** Inline transparency card for a page-aware turn -- SAME component/shape the side panel's
    *  addAuditCard() renders (literal Schema A + "NO screenshot/image" + removed-fields list,
    *  the model's Schema B proposal, the per-field validator verdict). Not a second, simpler
@@ -911,6 +1125,7 @@ function initMainChat() {
     'permission-needed': 'the extension could not access the connected tab',
     'file-access': 'enable "Allow access to file URLs" for the extension to use it on local files',
     'observation-failed': 'the page could not be read',
+    'origin-changed': 'the page navigated to a different site (e.g. a login redirect) while scanning — try again once it has finished loading',
     'capture-failed': 'screen capture failed — wait a moment and retry',
     timeout: 'the request timed out',
     cancelled: 'cancelled',
@@ -927,19 +1142,34 @@ function initMainChat() {
         : state === 'not-found' ? 'Extension not found'
         : 'Connect to extension';
     }
-    if (disconnectBtn && state === 'connected' && tab) disconnectBtn.textContent = `Disconnect (${tab.host})`;
+    if (disconnectBtn && state === 'connected') disconnectBtn.textContent = tab ? `Browser connected (${tab.host})` : 'Browser connected';
     if (privacyNoteConnectState) {
       privacyNoteConnectState.textContent = state === 'connected'
-        ? `Connected to ${tab ? tab.host : 'a browser tab'} — messages you send can act on that page through the sanitized on-device pipeline (see the card in each reply).`
+        ? `Connected${tab ? ` to ${tab.host}` : ''}. Browser commands use opaque references and structural roles; raw page text and field values are not sent to Qwen. Browser changes ask for confirmation.`
         : state === 'connecting' ? 'Connecting to the browser extension…'
         : state === 'not-found' ? 'Extension not found — this chat cannot act on any page right now. Install/enable the Aegis extension and try Connect again.'
         : 'Not connected to a browser tab — this chat cannot act on any page right now.';
     }
     if (state === 'connected') logActivity('system', 'Connected to extension', tab ? tab.host : '');
     if (state === 'not-found') logActivity('system', 'Extension not found', '');
+    // The act-on-page toggle only means anything once connected -- hidden otherwise, and
+    // reset to OFF (general chat, the shared-memory default) whenever the connection drops,
+    // so a stale "act on page" checked state never survives a disconnect/reconnect cycle.
+    if (actOnPageWrap) actOnPageWrap.hidden = state !== 'connected';
+    if (state !== 'connected' && actOnPageToggle) actOnPageToggle.checked = false;
+
   }
   ExtensionBridge.onStateChange(renderConnectState);
+  ExtensionBridge.onStateChange(state => {
+    if (state !== 'connected') return;
+    const legacy = loadStandaloneProfile();
+    if (!legacy.length) return;
+    void ExtensionBridge.storeProfile(legacy).then(() => {
+      try { localStorage.removeItem(STANDALONE_PROFILE_KEY); } catch { /* local copy inaccessible */ }
+    }).catch(() => { /* preserve old values until the extension can receive them */ });
+  });
   renderConnectState('not-connected', null);
+  void ExtensionBridge.connect();
 
   if (connectBtn) connectBtn.addEventListener('click', () => { void ExtensionBridge.connect(); });
   if (disconnectBtn) {
@@ -959,6 +1189,7 @@ function initMainChat() {
 
   function cancelRequest() {
     if (!active) return;
+    ExtensionBridge.cancelBrowser();
     active.abort();
     active = null;
     setBusy(false);
@@ -968,15 +1199,22 @@ function initMainChat() {
   }
 
   function performNewConversation() {
+    ExtensionBridge.cancelBrowser(true);
     cancelRequest();
     history = [];
     if (messages) messages.replaceChildren();
     if (welcome) welcome.hidden = false;
-    if (notice) notice.textContent = 'New conversation. Previous messages cleared from this tab.';
+    if (notice) notice.textContent = 'New conversation. Clearing the shared conversation…';
     if (prompt) {
       prompt.value = '';
       prompt.focus();
     }
+    // Also clears the SHARED conversation (extension/shared-chat.ts) when connected -- the
+    // side panel starts fresh too next time it resyncs, not just this tab's own render.
+    void fetch('/api/conversation', { method: 'DELETE' }).then(async r => {
+      if (!r.ok) throw new Error('Could not clear the shared conversation.');
+      resyncFromSharedHistory((await r.json()).history);
+    }).catch(e => { if (notice) notice.textContent = e.message; });
     logActivity('system', 'Conversation Cleared', 'Reset chat workspace context.');
     updateActivityLogUI();
     showToast('New conversation started.');
@@ -1054,10 +1292,15 @@ function initMainChat() {
 
   // Settings Modal Handlers
   const profileInputs = [...document.querySelectorAll('.setting-profile-grid input[data-ref]')];
-  function loadProfileIntoInputs() {
-    const stored = {};
-    for (const [k, v] of loadStandaloneProfile()) stored[k] = v;
-    for (const el of profileInputs) el.value = stored[el.dataset.ref] || '';
+  async function loadProfileIntoInputs() {
+    for (const el of profileInputs) el.value = '';
+    const status = document.querySelector('#extension-profile-status');
+    if (status) {
+      const refs = await ExtensionBridge.getSavedProfileRefs().catch(() => []);
+      status.textContent = refs.length
+        ? `${refs.length} detail field(s) saved in the extension. Values stay there and are never returned to this chat.`
+        : 'Connect to the extension to save your details there.';
+    }
   }
 
   if (openSettingsBtn) {
@@ -1074,7 +1317,7 @@ function initMainChat() {
   }
 
   if (saveSettingsBtn) {
-    saveSettingsBtn.addEventListener('click', () => {
+    saveSettingsBtn.addEventListener('click', async () => {
       settings.autoscroll = setAutoscroll ? setAutoscroll.checked : true;
       settings.privacyBadge = setPrivacyBadge ? setPrivacyBadge.checked : true;
       settings.soundCues = setSoundCues ? setSoundCues.checked : false;
@@ -1083,9 +1326,15 @@ function initMainChat() {
         localStorage.setItem('aegis_agent_settings', JSON.stringify(settings));
       } catch (e) {}
 
-      const profile = {};
-      for (const el of profileInputs) if (el.value.trim()) profile[el.dataset.ref] = el.value.trim();
-      try { localStorage.setItem(STANDALONE_PROFILE_KEY, JSON.stringify(profile)); } catch (e) {}
+      const entries = profileInputs
+        .filter(el => el.value.trim())
+        .map(el => [el.dataset.ref, el.value.trim()]);
+      if (entries.length) {
+        try { await ExtensionBridge.storeProfile(entries); }
+        catch (error) { showToast(error.message); return; }
+      }
+      for (const el of profileInputs) el.value = '';
+      try { localStorage.removeItem(STANDALONE_PROFILE_KEY); } catch { /* old local copy may be unavailable */ }
 
       if (settingsModal) settingsModal.hidden = true;
       logActivity('system', 'Settings Saved', `Autoscroll: ${settings.autoscroll}, Badge: ${settings.privacyBadge}`);
@@ -1405,32 +1654,87 @@ function initMainChat() {
       logActivity('turn', 'User Message Sent', text.substring(0, 60) + (text.length > 60 ? '…' : ''));
 
       if (connectState === 'connected') {
-        await sendPageAwareTurn(text, controller);
+        try {
+          const intent = await ExtensionBridge.classifyIntent(text);
+          const loginOrder = /^\s*(?:first\s+)?(?:(?:please|can you|could you|can u)\s+)?(?:log\s*in|login|sign\s*in)\b/i.test(text)
+            || /\b(?:open|visit|go\s+to|navigate\s+to)\s+(?:https?:\/\/\S+|(?:the\s+)?pradan\b).*\b(?:log\s*in|login|sign\s*in)\b/i.test(text);
+          if (loginOrder) await sendAutomatedLoginTurn(text, controller);
+          else if (intent === 'inspect' || intent === 'act') await sendPageAwareTurn(text, controller, intent);
+          else await sendBrowserTurn(text, controller);
+        } catch (error) {
+          if (active === controller) { if (notice) notice.textContent = error.message; active = null; setBusy(false); }
+        }
       } else {
         await sendGeneralChatTurn(text, controller);
       }
     });
 
-    /** NOT-CONNECTED route: current /api/chat behaviour, unchanged, plus the connectedTab
-     *  state (always null here) so the system prompt on the backend matches reality. */
-    async function sendGeneralChatTurn(text, controller) {
-      const context = [...history, { role: 'user', content: text }];
-      let trimmed = false;
-      while ((context.length > 11 || context.reduce((n, m) => n + m.content.length, 0) > 4000) && context.length > 1) {
-        context.splice(0, 2);
-        trimmed = true;
+    async function sendBrowserTurn(text, controller) {
+      try {
+        const result = await ExtensionBridge.sendSharedChat(text, controller.signal, progress => {
+          if (active === controller && notice) notice.textContent = progress;
+        });
+        if (active !== controller) return;
+        if (!result.ok) throw new Error(result.error || "Couldn't complete the browser request.");
+        resyncFromSharedHistory(result.history || []);
+        if (notice) notice.textContent = '';
+      } catch (error) {
+        if (active !== controller) return;
+        if (prompt) prompt.value = text;
+        if (notice) notice.textContent = error.message;
+      } finally {
+        if (active === controller) { active = null; setBusy(false); }
       }
-      if (trimmed && notice) notice.textContent = 'Earlier turns were left out to fit the local context window.';
+    }
 
+    async function sendAutomatedLoginTurn(text, controller) {
+      try {
+        const refs = await ExtensionBridge.getSavedProfileRefs();
+        if (!refs.includes('USERNAME_1') || !refs.includes('PASSWORD_1')) {
+          throw new Error('Save your username and password in the extension’s “Your details” panel before signing in.');
+        }
+        const result = await ExtensionBridge.sendAutomatedLogin(text, controller.signal, progress => {
+          if (active === controller && notice) notice.textContent = progress;
+        });
+        if (active !== controller) return;
+        if (!result.ok) throw new Error(result.error || 'The browser workflow did not complete.');
+        const history = await ExtensionBridge.getSharedHistory();
+        resyncFromSharedHistory(history.history || result.history || []);
+        if (notice) notice.textContent = 'Login workflow and requested follow-up completed.';
+      } catch (error) {
+        if (active !== controller) return;
+        if (prompt) prompt.value = text;
+        if (notice) notice.textContent = error.message;
+      } finally {
+        if (active === controller) { active = null; setBusy(false); }
+      }
+    }
+
+    async function sendGeneralChatTurn(text, controller) {
       const deadline = setTimeout(() => controller.abort(), 35000);
       try {
-        const response = await fetch('/api/chat', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ messages: context, connectedTab: null }),
-          signal: controller.signal,
-        });
+        let response;
+        try {
+          response = await fetch('/api/conversation', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ text }),
+            signal: controller.signal,
+          });
+        } catch (networkError) {
+          // fetch() itself threw -- no HTTP response was ever received (connection refused /
+          // DNS / offline). This is NOT a Qwen problem; the backend process (server.main:app)
+          // is down or unreachable. A raw "Failed to fetch" is not an accurate message for a
+          // user to act on -- distinguish it from the case where the backend answered but
+          // reported Qwen itself as unavailable (handled by the !response.ok branch below).
+          if (controller.signal.aborted) throw networkError; // let the abort path's own message win
+          throw new Error("Can't reach the local server — is it running?");
+        }
         if (!response.ok) {
+          if (response.status === 409) {
+            const conflict = await response.json();
+            throw new Error(conflict.error || 'Qwen is replying in the other window. Try again shortly.');
+          }
           if (response.status !== 422) void refreshModel();
           throw new Error(response.status === 422 ? 'Message could not be accepted. Start a new conversation and try again.' : 'Local Qwen is unavailable or busy. Try again shortly.');
         }
@@ -1439,8 +1743,7 @@ function initMainChat() {
           throw new Error('Unexpected model response. Please try again.');
         }
         if (active !== controller || controller.signal.aborted) return;
-        history = [...context, { role: 'assistant', content: result.reply }];
-        addMessage('assistant', result.reply);
+        resyncFromSharedHistory(result.history);
         playSoundCue(660, 'sine');
         logActivity('turn', 'Assistant Reply Received', `Provider: ${result.provider} (${result.reply.length} chars)`);
       } catch (error) {
@@ -1466,9 +1769,9 @@ function initMainChat() {
      *  reaches /plan-context, route_planner -> Schema A -> Qwen -> Schema B -> AF_FILL -> the
      *  6-check validator against the connected tab's live DOM). Renders inline status
      *  progression + the shared audit card, exactly like the side panel. */
-    async function sendPageAwareTurn(text, controller) {
-      const entries = loadStandaloneProfile();
-      if (!entries.length) {
+    async function sendPageAwareTurn(text, controller, intent = 'act') {
+      const savedRefs = await ExtensionBridge.getSavedProfileRefs().catch(() => []);
+      if (intent === 'act' && !savedRefs.length) {
         if (active === controller) {
           active = null;
           setBusy(false);
@@ -1495,7 +1798,9 @@ function initMainChat() {
         if (active === controller) settle('Timed out waiting for the extension. Nothing was filled.');
       }, 40000);
 
-      ExtensionBridge.actOnTab(text, entries, (msg) => {
+      // The external page sends no saved values. The extension resolves its own vault after
+      // the local scan and sends Qwen only field kinds and opaque references.
+      ExtensionBridge.actOnTab(text, [], (msg) => {
         if (active !== controller) return;
         switch (msg && msg.type) {
           case 'AUTOFILL_SCHEMA_A':
@@ -1514,11 +1819,26 @@ function initMainChat() {
             pendingRefusals = msg.refusals || [];
             break;
           case 'AUTOFILL_RESULT':
+            if (msg.reason === 'inspected') {
+              audit.setVerdict(0, 0, []);
+              settle(msg.detail || 'The page inspection completed locally.');
+              break;
+            }
             if (msg.reason === 'success') {
               audit.setVerdict(msg.filled || 0, msg.planned || 0, pendingRefusals);
               settle((msg.filled || 0) > 0
                 ? `Filled ${msg.filled} field(s) on the connected tab. See the card above for what the validator approved.`
                 : 'Nothing was filled — the validator refused every proposed action. See the card above for why.');
+            } else if (msg.reason === 'no-fields') {
+              audit.fail('No actionable fields exist on this page.');
+              settle('No actionable fields exist on this page.');
+            } else if (msg.reason === 'nothing-to-fill' && msg.detail) {
+              audit.fail(msg.detail);
+              settle(msg.detail);
+            } else if (msg.reason === 'observation-failed') {
+              const detail = msg.detail ? ` ${String(msg.detail).slice(0, 200)}` : '';
+              audit.fail(`The page could not be scanned.${detail}`);
+              settle(`The page could not be scanned.${detail}`);
             } else {
               audit.fail(AF_REASON_TEXT[msg.reason] || msg.reason || 'unknown error');
               settle(`Could not act on the page: ${AF_REASON_TEXT[msg.reason] || msg.reason || 'unknown error'}.`);
@@ -1528,14 +1848,12 @@ function initMainChat() {
           default:
             break;
         }
-      });
+      }, intent);
     }
   }
 }
 
-/** Minimal device-local contact profile for the standalone page's "act on tab" mode, mirroring
- *  the side panel's stored-details grid. Kept out of Settings' existing shape entirely --
- *  reads/writes its own localStorage key, independent of chat history/settings. */
+/** Read an older plaintext local profile only for one-time migration into extension storage. */
 const STANDALONE_PROFILE_KEY = 'aegis.standalone.profile';
 function loadStandaloneProfile() {
   try {
@@ -1552,5 +1870,3 @@ document.addEventListener('DOMContentLoaded', () => {
   new AegisOnboarding();
   initMainChat();
 });
-
-

@@ -1,0 +1,51 @@
+{
+  "startedAt": "2026-09-13T12:04:41.869Z",
+  "liveQwen": true,
+  "steps": [
+    {
+      "step": "open-pradan",
+      "messages": [
+        "open http://localhost:8171/fixture/pradan-mock",
+        "Opened the requested page.\n\nBrowser activity:\n• open — http://localhost:8171/fixture/pradan-mock: Page loaded."
+      ],
+      "targetUrl": "http://localhost:8171/fixture/pradan-mock"
+    },
+    {
+      "step": "click-login",
+      "messages": [
+        "open http://localhost:8171/fixture/pradan-mock",
+        "Opened the requested page.\n\nBrowser activity:\n• open — http://localhost:8171/fixture/pradan-mock: Page loaded.",
+        "go to the login page",
+        "Reached the requested page.\n\nBrowser activity:\n• observe: Read the current page and available browser tabs.\n• click — target: unavailable target: Click dispatched; inspect the next observation for its result."
+      ],
+      "targetUrl": "http://localhost:8171/fixture/pradan-mock/login",
+      "confirmation": "Approve browser action\n\nclick — target: login_link\n\nAllow actionCancel action"
+    },
+    {
+      "step": "credential-prompt",
+      "messages": [
+        "open http://localhost:8171/fixture/pradan-mock",
+        "Opened the requested page.\n\nBrowser activity:\n• open — http://localhost:8171/fixture/pradan-mock: Page loaded.",
+        "go to the login page",
+        "Reached the requested page.\n\nBrowser activity:\n• observe: Read the current page and available browser tabs.\n• click — target: unavailable target: Click dispatched; inspect the next observation for its result.",
+        "log in",
+        "Add the missing username and password under Your details. They are encrypted on this device and passed to the fill pipeline only as USERNAME_1 and PASSWORD_1. Then send “log in” again."
+      ],
+      "targetUrl": "http://localhost:8171/fixture/pradan-mock/login",
+      "promptShownInDetailsPanel": true
+    }
+  ],
+  "privacy": {
+    "encryptedAtRest": true
+  },
+  "failure": "page.waitForURL: Timeout 60000ms exceeded.\n=========================== logs ===========================\nwaiting for navigation until \"load\"\n============================================================",
+  "failedAt": "2026-09-13T12:05:59.261Z",
+  "visibleMessagesAtFailure": [
+    "open http://localhost:8171/fixture/pradan-mock",
+    "Opened the requested page.\n\nBrowser activity:\n• open — http://localhost:8171/fixture/pradan-mock: Page loaded.",
+    "go to the login page",
+    "Reached the requested page.\n\nBrowser activity:\n• observe: Read the current page and available browser tabs.\n• click — target: unavailable target: Click dispatched; inspect the next observation for its result.",
+    "open ilovepdf.com",
+    "Opened the requested page.\n\nBrowser activity:\n• open — https://ilovepdf.com: Page loaded: https://www.ilovepdf.com/"
+  ]
+}

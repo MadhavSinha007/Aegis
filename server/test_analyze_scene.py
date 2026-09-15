@@ -198,3 +198,146 @@ def test_loopback_only():
     r = client.post('/analyze/scene', json={'protocol': 1, 'texts': ['ada@x.io']},
                     headers={'origin': 'https://evil.example'})
     assert r.status_code == 403
+
+
+def test_exact_pinned_extension_origin_is_allowed(monkeypatch, tmp_path):
+    from server import analyzer
+    pinned = tmp_path / 'extension-id.txt'
+    pinned.write_text('a' * 32)
+    monkeypatch.setattr(analyzer, 'DEV_EXTENSION_ID_PATH', pinned)
+    r = client.post('/analyze/scene', json={'protocol': 1, 'texts': ['ordinary text']},
+                    headers={'origin': f"chrome-extension://{'a' * 32}"})
+    assert r.status_code == 200
+
+
+# --- /analyze/scene-text-only: client-vision migration Task 5 (docs/CLIENT-VISION-MIGRATION.md).
+# extension/client-ocr.ts recognises text IN-BROWSER; this endpoint receives the recognised
+# (text, box) lines and does PII/secrets scanning only -- no OCR, no image, no faces.
+
+def test_client_ocr_lines_get_redaction_boxes_for_pii_lines():
+    r = client.post('/analyze/scene-text-only', json={'protocol': 1, 'ocrLines': [
+        {'text': 'Order shipped today', 'box': [10, 10, 200, 20]},
+        {'text': 'email ada.lovelace@analytical.co', 'box': [10, 40, 250, 20]},
+    ]})
+    assert r.status_code == 200
+    body = r.json()
+    assert body['ocrEngine'] == 'client-ocr-onnxruntime-web'
+    assert body['faceEngine'] is None and body['faces'] == [] and body['faceDetection'] == 'ok'
+    redacted = [ln for ln in body['lines'] if ln['redact']]
+    assert redacted, 'the email line should be marked for redaction'
+    assert all(len(b) == 4 for b in body['redactions'])
+    assert len(body['redactions']) == len(redacted)
+    assert 'text' not in body['lines'][0]   # never returns recognised text, same as /scene
+
+
+def test_client_ocr_split_value_across_two_adjacent_lines_redacts_both():
+    # Same span-reconstruction pass /analyze/scene uses (shared helper) -- a value OCR-split
+    # into two adjacent boxes on one row must still redact both.
+    r = client.post('/analyze/scene-text-only', json={'protocol': 1, 'ocrLines': [
+        {'text': '95382', 'box': [10, 10, 60, 24]},
+        {'text': '71605', 'box': [78, 10, 60, 24]},
+    ]})
+    assert r.status_code == 200
+    body = r.json()
+    redacted = [ln for ln in body['lines'] if ln['redact']]
+    assert len(redacted) == 2, f'expected both fragment runs redacted, got {body["lines"]}'
+    assert all(ln['pii'] for ln in redacted)
+    assert len(body['redactions']) == 2
+
+
+def test_client_ocr_text_only_texts_field_flags_pii_and_secrets_by_index():
+    r = client.post('/analyze/scene-text-only', json={'protocol': 1, 'texts': [
+        'Your order shipped.',
+        'Reach Ada at ada.lovelace@x.io',
+        'export API_KEY=ghp_' + 'z' * 40,
+    ]})
+    assert r.status_code == 200
+    body = r.json()
+    assert body['ocrEngine'] is None and body['lines'] == []
+    by_index = {f['index']: f for f in body['textFindings']}
+    assert set(by_index) == {1, 2}
+    assert 'EMAIL_ADDRESS' in by_index[1]['pii']
+    assert by_index[2]['secrets']
+
+
+def test_client_ocr_parity_with_image_based_scene_for_the_same_text():
+    # The SAME recognised text, through both endpoints, must agree on the redaction verdict --
+    # this is the whole point of sharing _scan_ocr_lines between them.
+    line1, line2 = 'Order shipped today', 'email ada.lovelace@analytical.co'
+    r_image = client.post('/analyze/scene', json={
+        'protocol': 1, 'imageBase64': _png_b64(line1, line2),
+    })
+    r_client = client.post('/analyze/scene-text-only', json={
+        'protocol': 1, 'ocrLines': [
+            {'text': line1, 'box': [10.0, 10.0, 200.0, 20.0]},
+            {'text': line2, 'box': [10.0, 40.0, 250.0, 20.0]},
+        ],
+    })
+    assert r_image.status_code == 200 and r_client.status_code == 200
+    image_redacted = any(ln['redact'] for ln in r_image.json()['lines'])
+    client_redacted = any(ln['redact'] for ln in r_client.json()['lines'])
+    assert image_redacted and client_redacted
+
+
+def test_client_ocr_requires_lines_or_texts():
+    assert client.post('/analyze/scene-text-only', json={'protocol': 1}).status_code == 422
+
+
+@pytest.mark.parametrize('body', [
+    {'protocol': 1, 'texts': ['x'], 'extra': 1},
+    {'protocol': 2, 'texts': ['x']},
+    {'protocol': 1, 'ocrLines': [{'text': 'x', 'box': [0, 0, 1, 1]}], 'extra': 1},
+    {'protocol': 1, 'ocrLines': [{'text': 'x'}]},  # missing box
+])
+def test_client_ocr_rejects_bad_bodies(body):
+    assert client.post('/analyze/scene-text-only', json=body).status_code == 422
+
+
+def test_client_ocr_loopback_only():
+    r = client.post('/analyze/scene-text-only', json={'protocol': 1, 'texts': ['ada@x.io']},
+                    headers={'origin': 'https://evil.example'})
+    assert r.status_code == 403
+
+
+# --- /analyze/faces-only: called ALONGSIDE /analyze/scene-text-only when CLIENT_OCR_ENABLED is
+# on, so client-side OCR does not silently drop face redaction (faces aren't migrated yet).
+
+def test_faces_only_detects_a_face_and_matches_scene_endpoint():
+    r = client.post('/analyze/faces-only', json={'protocol': 1, 'imageBase64': _face_png_b64()})
+    assert r.status_code == 200
+    body = r.json()
+    assert body['faceEngine'] == 'yunet-2023mar'
+    assert body['faceDetection'] == 'ok'
+    assert len(body['faces']) == 1
+    assert 0.7 <= body['faces'][0]['score'] <= 1.0
+
+    # Same image through /analyze/scene must find the SAME face -- this endpoint is not a
+    # different code path with different behaviour, just a narrower surface.
+    r_scene = client.post('/analyze/scene', json={'protocol': 1, 'imageBase64': _face_png_b64()})
+    assert r_scene.json()['faces'] == body['faces']
+
+
+def test_faces_only_detector_failure_is_unavailable_not_a_500(monkeypatch):
+    from server import faces as faces_mod
+
+    def _boom(*_a, **_k):
+        raise faces_mod.FacesUnavailable('simulated YuNet crash')
+
+    monkeypatch.setattr(faces_mod, 'detect_faces', _boom)
+    r = client.post('/analyze/faces-only', json={'protocol': 1, 'imageBase64': _face_png_b64()})
+    assert r.status_code == 200
+    body = r.json()
+    assert body['faceDetection'] == 'unavailable'
+    assert body['faces'] == []
+    assert body['faceEngine'] is None
+
+
+def test_faces_only_requires_valid_image():
+    assert client.post('/analyze/faces-only', json={'protocol': 1}).status_code == 422
+    assert client.post('/analyze/faces-only', json={'protocol': 1, 'imageBase64': 'not-b64!!'}).status_code == 422
+
+
+def test_faces_only_loopback_only():
+    r = client.post('/analyze/faces-only', json={'protocol': 1, 'imageBase64': _face_png_b64()},
+                    headers={'origin': 'https://evil.example'})
+    assert r.status_code == 403

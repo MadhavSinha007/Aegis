@@ -1,0 +1,416 @@
+import { test, expect, chromium } from '@playwright/test';
+import { resolve } from 'node:path';
+
+/**
+ * Full demo loop (GOAL: build one complete, narrow, confirmed automation loop):
+ *   Part A -- capture username/password ONCE, encrypted, via the dedicated "Your details"
+ *             panel (never through chat).
+ *   Part B -- deterministic navigation to the mock PRADAN login page, then reference-resolved
+ *             login (TYPE_REFERENCE fill for username/password, no raw value on the wire).
+ *   Part B.3 -- submission via the existing agent-actions continuation, its own confirm.
+ *   Part C -- catalog page (this mock's login redirects straight there -- no extra menu
+ *             navigation needed for this demo site).
+ *   Part D -- exactly one confirmed download, verified via chrome.downloads.
+ *   Part E -- full-chain no-plaintext-leak check across every network body captured above.
+ *
+ * The mock PRADAN replica (fixtures/pradan-mock/) is a local, offline, repeatable stand-in --
+ * this suite never touches the real government site.
+ */
+async function browser() {
+  const extension = resolve(process.env.E2E_EXT_DIR || 'dist');
+  const context = await chromium.launchPersistentContext('', {
+    channel: 'chromium', headless: true, acceptDownloads: true,
+    args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
+  });
+  const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
+  return { context, id: new URL(worker.url()).host };
+}
+
+test('full demo loop: encrypted one-time credential capture -> reference-resolved login -> catalog -> one confirmed download', async ({ baseURL }) => {
+  test.setTimeout(90_000);
+  const { context, id } = await browser();
+  const REAL_USERNAME = 'demo.researcher';
+  const REAL_PASSWORD = 'tr0ub4dor&3-hunter2-do-not-leak-me';
+  const wireBodies: string[] = [];
+  context.on('request', req => {
+    const url = req.url();
+    if (/\/(plan-context|api\/browser\/plan|api\/conversation|api\/chat|autofill)\b/.test(url)) {
+      wireBodies.push(req.postData() || '');
+    }
+  });
+
+  try {
+    await context.route('**/health', r => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ status: 'ok', plannerMode: 'vlm' }) }));
+    // The local vision gate (device-local analyzer, loopback :8271) -- a liveness/sanitization
+    // check, not a "screenshot is safe" check (the /plan-context path never sends an image
+    // either way). A clean/empty response lets the gate pass, same as other e2e tests here.
+    const analyzerClean = { protocol: 1, ocrEngine: null, lines: [], textFindings: [], redactions: [], faces: [], faceDetection: 'ok' };
+    await context.route('http://localhost:8271/analyze/scene', r => r.fulfill({ contentType: 'application/json', body: JSON.stringify(analyzerClean) }));
+    await context.route('http://localhost:8271/analyze/scene-text-only', r => r.fulfill({ contentType: 'application/json', body: JSON.stringify(analyzerClean) }));
+
+    // Part B: the model proposes TYPE_REFERENCE fills for username/password -- it only ever
+    // sees the enum kind + has_local_value, never the value.
+    let ctxSent: { fields?: Array<{ ref: string; kind: string }> } | undefined;
+    await context.route('**/plan-context', async r => {
+      ctxSent = r.request().postDataJSON();
+      const REF: Record<string, string> = { username: 'USERNAME_1', password: 'PASSWORD_1' };
+      const actions = (ctxSent?.fields ?? [])
+        .map(f => ({ type: 'fill', ref: f.ref, value_ref: REF[f.kind] ?? null, rationale: 'has a stored value', url: null }))
+        .filter(a => a.value_ref !== null);
+      await r.fulfill({ contentType: 'application/json', body: JSON.stringify({ schema_version: '1.2.1', actions }) });
+    });
+
+    let target = await context.newPage();
+    await target.goto('about:blank');
+
+    const panel = await context.newPage();
+    await panel.goto(`chrome-extension://${id}/sidepanel.html`);
+
+    // --- Part B: the judge-style typed flow starts from a new blank tab. The PRADAN alias
+    //     resolves locally to the mock landing page; Qwen never guesses a destination URL.
+    await panel.locator('#sp-input').fill('open PRADAN');
+    await target.bringToFront();
+    await target.waitForTimeout(150);
+    await panel.locator('#sp-send').click();
+    // In production chrome.sidePanel does not become a tab. The E2E harness hosts it in an
+    // extension tab, so Chrome may create the destination beside the blank tab; follow the
+    // resulting page while still proving the command began from about:blank.
+    await expect.poll(() => context.pages().some(p => p.url().includes('/fixture/pradan-mock')), { timeout: 20_000 }).toBe(true);
+    target = context.pages().find(p => p.url().includes('/fixture/pradan-mock'))!;
+    await expect(target.locator('a', { hasText: 'Log in' })).toBeVisible();
+
+    // In-page navigation must use a real observed login link. The planner sees only the
+    // login_link semantic role and opaque ref; the click has its own confirmation.
+    await context.route('**/api/browser/plan', async r => {
+      const body = r.request().postDataJSON() as { observation?: { elements?: Array<{ ref: string; label: string; downloadName?: string }> }; results: unknown[] };
+      const elements = body.observation?.elements ?? [];
+      if (body.results.length === 0) { await r.fulfill({ json: { action: { kind: 'observe' } } }); return; }
+      const login = elements.find(e => e.label === 'login_link');
+      if (body.results.length === 1 && login) { await r.fulfill({ json: { action: { kind: 'click', ref: login.ref } } }); return; }
+      const terrain = elements.find(e => e.downloadName === 'chandrayaan2_terrain.csv');
+      if (body.results.length === 1 && terrain) { await r.fulfill({ json: { action: { kind: 'download', ref: terrain.ref } } }); return; }
+      await r.fulfill({ json: { action: { kind: 'done', answer: terrain ? 'Downloaded the requested dataset.' : 'Reached the login page.' } } });
+    });
+    await panel.locator('#sp-input').fill('go to the login page');
+    await target.bringToFront();
+    await panel.locator('#sp-send').click();
+    await expect(panel.getByRole('dialog')).toContainText(/login/i, { timeout: 20_000 });
+    await panel.getByRole('button', { name: 'Allow action', exact: true }).click();
+    await expect.poll(() => target.url(), { timeout: 20_000 }).toContain('/fixture/pradan-mock/login');
+
+    // --- Part A: no saved credentials. "log in" asks once in the secure details panel and
+    //     does not send a planner request or ask for secrets in the chat composer.
+    await panel.locator('#sp-input').fill('log in');
+    await panel.locator('#sp-send').click();
+    await expect(panel.locator('.sp-msg.system').last()).toContainText('Add the missing username and password');
+    await expect(panel.locator('.sp-details')).toHaveAttribute('open', '');
+    await panel.locator('#sp-username').fill(REAL_USERNAME);
+    await panel.locator('#sp-password').fill(REAL_PASSWORD);
+    await panel.locator('#sp-username').dispatchEvent('change');
+    await panel.locator('#sp-password').dispatchEvent('change');
+    const stored = await panel.evaluate(() => chrome.storage.local.get('aegis.sidepanel.profile'));
+    const storedJson = JSON.stringify(stored);
+    expect(storedJson).not.toContain(REAL_PASSWORD);
+    expect(storedJson).not.toContain(REAL_USERNAME);
+
+    // The credentials now exist, so the repeated direct instruction scans the actual form and
+    // sends only refs. Submission follows automatically through its own confirmation gate.
+    // Submission follows automatically, but always through its own confirmation gate.
+    await panel.locator('#sp-input').fill('log in');
+    await target.bringToFront();
+    await panel.locator('#sp-send').click();
+    await expect(target.locator('#username')).toHaveValue(REAL_USERNAME, { timeout: 20_000 });
+    await expect(target.locator('#password')).toHaveValue(REAL_PASSWORD, { timeout: 20_000 });
+    expect(ctxSent?.fields?.some(f => f.kind === 'username')).toBe(true);
+    expect(ctxSent?.fields?.some(f => f.kind === 'password')).toBe(true);
+
+    // --- Part B.3: submission gets its OWN, separate confirmation ------------------------
+    await expect(panel.locator('#sp-step-confirm-dialog')).toBeVisible({ timeout: 20_000 });
+    await expect(panel.locator('#sp-step-confirm-detail')).toContainText(/submit/i);
+    await panel.locator('#sp-step-confirm-approve').click();
+
+    // --- Part C: catalog (this mock's login redirects straight there) -------------------
+    await expect.poll(() => target.url(), { timeout: 20_000 }).toContain('/fixture/pradan-mock/catalog');
+
+    // --- Part D: exactly one confirmed download, via the browser-agent chat path --------
+    await panel.locator('#sp-input').fill('download the Chandrayaan-2 terrain dataset from this catalog');
+    await target.bringToFront();
+    await target.waitForTimeout(150);
+    await panel.locator('#sp-send').click();
+
+    await expect(panel.getByRole('dialog')).toContainText(/chandrayaan2_terrain\.csv/i, { timeout: 20_000 });
+    await expect(panel.getByRole('dialog')).toContainText(/CSV file/i);
+    const [download] = await Promise.all([
+      target.waitForEvent('download', { timeout: 20_000 }),
+      panel.getByRole('button', { name: 'Allow action', exact: true }).click(),
+    ]);
+    expect(download.suggestedFilename()).toBe('chandrayaan2_terrain.csv');
+    await expect(panel.locator('.sp-msg.assistant').last()).toContainText('Downloaded the requested dataset.');
+
+    // --- Part E: full-chain no-plaintext-leak check across EVERY captured request body --
+    const allWire = wireBodies.join('\n');
+    expect(allWire).not.toContain(REAL_PASSWORD);
+    expect(allWire).not.toContain(REAL_USERNAME);
+    expect(JSON.stringify(ctxSent)).not.toContain(REAL_PASSWORD);
+    expect(JSON.stringify(ctxSent)).not.toContain(REAL_USERNAME);
+  } finally {
+    await context.close();
+  }
+});
+
+for (const variant of [
+  { name: 'open and login, then download', order: (baseURL: string) => `go to ${baseURL}/fixture/pradan-mock/login and login, then navigate to chandrayaan 2 and download the terrain dataset` },
+  { name: 'login and download from the current form', order: (_baseURL: string) => 'log in, then navigate to chandrayaan 2 and download the terrain dataset' },
+]) test(`regression: ${variant.name} continues only after the confirmed submit`, async ({ baseURL }) => {
+  test.setTimeout(60_000);
+  const { context, id } = await browser();
+  const REAL_USERNAME = 'demo.researcher';
+  const REAL_PASSWORD = 'tr0ub4dor&3-hunter2-do-not-leak-me';
+  try {
+    await context.route('**/health', r => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ status: 'ok', plannerMode: 'vlm' }) }));
+    const analyzerClean = { protocol: 1, ocrEngine: null, lines: [], textFindings: [], redactions: [], faces: [], faceDetection: 'ok' };
+    await context.route('http://localhost:8271/analyze/scene', r => r.fulfill({ contentType: 'application/json', body: JSON.stringify(analyzerClean) }));
+    await context.route('http://localhost:8271/analyze/scene-text-only', r => r.fulfill({ contentType: 'application/json', body: JSON.stringify(analyzerClean) }));
+    await context.route('**/plan-context', async r => {
+      const ctx = r.request().postDataJSON() as { fields?: Array<{ ref: string; kind: string }> };
+      const REF: Record<string, string> = { username: 'USERNAME_1', password: 'PASSWORD_1' };
+      const actions = (ctx.fields ?? []).map(f => ({ type: 'fill', ref: f.ref, value_ref: REF[f.kind] ?? null, rationale: 'x', url: null })).filter(a => a.value_ref);
+      await r.fulfill({ contentType: 'application/json', body: JSON.stringify({ schema_version: '1.2.1', actions }) });
+    });
+    // The login half must first observe the page so the extension can prove the form exists.
+    // The later continuation is free-form text handed back to the browser agent after submit.
+    let browserPlanCalls = 0;
+    const browserGoals: string[] = [];
+    await context.route('**/api/browser/start', async r => {
+      browserGoals.push((r.request().postDataJSON() as { text: string }).text);
+      await r.fallback();
+    });
+    await context.route('**/api/browser/plan', async r => {
+      browserPlanCalls++;
+      const body = r.request().postDataJSON() as {
+        results?: Array<{ action?: { kind?: string } }>;
+        observation?: { elements?: Array<{ ref: string; downloadName?: string }> };
+      };
+      const terrain = body.observation?.elements?.find(element => element.downloadName === 'chandrayaan2_terrain.csv');
+      const action = (body.results?.length ?? 0) === 0 ? { kind: 'observe' }
+        : terrain && !body.results?.some(result => result.action?.kind === 'download')
+          ? { kind: 'download', ref: terrain.ref }
+          : { kind: 'done', answer: 'Downloaded the requested dataset.' };
+      await r.fulfill({ json: { action } });
+    });
+
+    const target = await context.newPage();
+    await target.goto(`${baseURL}/fixture/pradan-mock/login`);
+    const panel = await context.newPage();
+    await panel.goto(`chrome-extension://${id}/sidepanel.html`);
+
+    await panel.locator('.sp-details > summary').click();
+    await panel.locator('#sp-username').fill(REAL_USERNAME);
+    await panel.locator('#sp-password').fill(REAL_PASSWORD);
+    await panel.locator('#sp-username').dispatchEvent('change');
+    await panel.locator('#sp-password').dispatchEvent('change');
+
+    await panel.locator('#sp-input').fill(variant.order(baseURL!));
+    await target.bringToFront();
+    await target.waitForTimeout(150);
+    await panel.locator('#sp-send').click();
+
+    // Login half still completes exactly as the split-message flow does.
+    await expect.poll(() => target.url(), { timeout: 20_000 }).toContain('/fixture/pradan-mock');
+    await expect(target.locator('#username')).toHaveValue(REAL_USERNAME, { timeout: 20_000 });
+    await expect(target.locator('#password')).toHaveValue(REAL_PASSWORD, { timeout: 20_000 });
+
+    await expect(panel.locator('#sp-step-confirm-dialog')).toBeVisible({ timeout: 20_000 });
+    await panel.locator('#sp-step-confirm-approve').click();
+
+    // The same one-shot order reaches the catalog and downloads exactly one observed slice.
+    await expect.poll(() => browserPlanCalls, { timeout: 20_000 }).toBeGreaterThanOrEqual(2);
+    expect(browserGoals[0]).toBe('log in');
+    expect(browserGoals.some(goal => /chandrayaan.*download/i.test(goal))).toBe(true);
+    await expect.poll(() => target.url(), { timeout: 20_000 }).toContain('/fixture/pradan-mock/catalog');
+    await expect(panel.getByRole('dialog')).toContainText(/chandrayaan2_terrain\.csv/i, { timeout: 20_000 });
+    const [download] = await Promise.all([
+      target.waitForEvent('download', { timeout: 20_000 }),
+      panel.getByRole('button', { name: 'Allow action', exact: true }).click(),
+    ]);
+    expect(download.suggestedFilename()).toBe('chandrayaan2_terrain.csv');
+    await expect(panel.locator('.sp-msg.assistant').last()).toContainText('Downloaded the requested dataset.', { timeout: 20_000 });
+  } finally {
+    await context.close();
+  }
+});
+
+test('connected web chat uses extension-owned credential refs for sign in, then one confirmed Chandrayaan-2 download', async ({ baseURL }) => {
+  test.setTimeout(90_000);
+  const { context, id } = await browser();
+  const username = 'connected.researcher';
+  const password = 'web-chat-must-never-see-this-password';
+  const wireBodies: string[] = [];
+  context.on('request', request => {
+    if (/\/(plan-context|api\/browser\/(?:start|plan)|api\/conversation)\b/.test(request.url())) wireBodies.push(request.postData() || '');
+  });
+  try {
+    await context.route('**/health', r => r.fulfill({ json: { status: 'ok', plannerMode: 'vlm' } }));
+    const clean = { protocol: 1, ocrEngine: null, lines: [], textFindings: [], redactions: [], faces: [], faceDetection: 'ok' };
+    await context.route('http://localhost:8271/analyze/scene', r => r.fulfill({ json: clean }));
+    await context.route('http://localhost:8271/analyze/scene-text-only', r => r.fulfill({ json: clean }));
+    let sanitizedContext: unknown;
+    await context.route('**/plan-context', async r => {
+      sanitizedContext = r.request().postDataJSON();
+      const fields = (sanitizedContext as { fields?: Array<{ ref: string; kind: string }> }).fields || [];
+      const refs: Record<string, string> = { username: 'USERNAME_1', password: 'PASSWORD_1' };
+      await r.fulfill({ json: { schema_version: '1.2.1', actions: fields
+        .map(field => ({ type: 'fill', ref: field.ref, value_ref: refs[field.kind] || null, rationale: 'local saved reference', url: null }))
+        .filter(action => action.value_ref) } });
+    });
+    const goals: string[] = [];
+    await context.route('**/api/browser/start', async r => { goals.push(r.request().postDataJSON().text); await r.fallback(); });
+    await context.route('**/api/browser/plan', async r => {
+      const body = r.request().postDataJSON() as {
+        results?: Array<{ action?: { kind?: string } }>;
+        observation?: { elements?: Array<{ ref: string; downloadName?: string }> };
+      };
+      const file = body.observation?.elements?.find(element => element.downloadName === 'chandrayaan2_terrain.csv');
+      const action = !body.results?.length ? { kind: 'observe' }
+        : file && !body.results.some(result => result.action?.kind === 'download')
+          ? { kind: 'download', ref: file.ref }
+          : { kind: 'done', answer: 'Downloaded the requested Chandrayaan-2 dataset.' };
+      await r.fulfill({ json: { action } });
+    });
+
+    const target = await context.newPage();
+    await target.goto(`${baseURL}/fixture/pradan-mock/login`);
+    const panel = await context.newPage();
+    await panel.goto(`chrome-extension://${id}/sidepanel.html`);
+    await panel.locator('.sp-details > summary').click();
+    await panel.locator('#sp-username').fill(username);
+    await panel.locator('#sp-password').fill(password);
+    await panel.locator('#sp-username').dispatchEvent('change');
+    await panel.locator('#sp-password').dispatchEvent('change');
+    const chat = await context.newPage();
+    await chat.goto(`${baseURL}/`);
+    await chat.locator('#onboarding-skip').click({ timeout: 5000 }).catch(() => {});
+    await chat.locator('#connect-widget').waitFor({ state: 'visible', timeout: 5000 });
+    await target.bringToFront();
+    if (await chat.locator('#connect-widget').getAttribute('data-state') !== 'connected') await chat.locator('#connect-btn').click();
+    await expect(chat.locator('#connect-widget')).toHaveAttribute('data-state', 'connected', { timeout: 10_000 });
+
+    await chat.locator('#prompt').fill('First sign in, then go to Chandrayaan 2 and download one dataset');
+    await chat.locator('#send').click();
+    await expect(target.locator('#username')).toHaveValue(username, { timeout: 20_000 });
+    await expect(target.locator('#password')).toHaveValue(password, { timeout: 20_000 });
+    await expect(chat.getByRole('dialog')).toContainText(/Submit the locally filled login form/i, { timeout: 20_000 });
+    await chat.getByRole('button', { name: 'Allow action', exact: true }).click();
+    await expect.poll(() => target.url(), { timeout: 20_000 }).toContain('/fixture/pradan-mock/catalog');
+    await expect(chat.getByRole('dialog')).toContainText(/chandrayaan2_terrain\.csv/i, { timeout: 20_000 });
+    const [download] = await Promise.all([
+      target.waitForEvent('download', { timeout: 20_000 }),
+      chat.getByRole('button', { name: 'Allow action', exact: true }).click(),
+    ]);
+    expect(download.suggestedFilename()).toBe('chandrayaan2_terrain.csv');
+    await expect(chat.locator('#notice')).toContainText(/completed/i, { timeout: 20_000 });
+    expect(goals).toContain('log in');
+    expect(goals.some(goal => /Chandrayaan 2.*download/i.test(goal))).toBe(true);
+    expect(JSON.stringify(sanitizedContext)).not.toContain(username);
+    expect(JSON.stringify(sanitizedContext)).not.toContain(password);
+    expect(wireBodies.join('\n')).not.toContain(username);
+    expect(wireBodies.join('\n')).not.toContain(password);
+    expect(await chat.evaluate(() => localStorage.getItem('aegis.standalone.profile'))).toBeNull();
+    // Details saved from the connected page and later side-panel edits must coexist in the
+    // extension-owned vault. Credentials remain ciphertext there.
+    await chat.locator('#open-settings').click();
+    await chat.locator('.setting-profile-grid input[data-ref="EMAIL_1"]').fill('researcher@example.test');
+    await chat.locator('#save-settings').click();
+    await panel.locator('#sp-username').fill(username + '.updated');
+    await panel.locator('#sp-username').dispatchEvent('change');
+    await expect.poll(async () => panel.evaluate(async () =>
+      (await chrome.storage.local.get('aegis.sidepanel.profile'))['aegis.sidepanel.profile']?.EMAIL_1,
+    )).toBe('researcher@example.test');
+    const stored = await panel.evaluate(async () =>
+      (await chrome.storage.local.get('aegis.sidepanel.profile'))['aegis.sidepanel.profile'],
+    );
+    expect(JSON.stringify(stored)).not.toContain(username);
+    expect(JSON.stringify(stored)).not.toContain(password);
+  } finally {
+    await context.close();
+  }
+});
+
+test('SSO scan asks for missing credentials in extension details and automatically resumes without an example-email fill', async ({ baseURL }) => {
+  test.setTimeout(90_000);
+  const { context, id } = await browser();
+  const username = 'real-user-kept-local';
+  const password = 'real-password-kept-local';
+  const wireBodies: string[] = [];
+  context.on('request', request => {
+    if (/\/(plan-context|api\/browser\/(?:start|plan))\b/.test(request.url())) wireBodies.push(request.postData() || '');
+  });
+  try {
+    await context.route('**/health', r => r.fulfill({ json: { status: 'ok', plannerMode: 'vlm' } }));
+    const clean = { protocol: 1, ocrEngine: null, lines: [], textFindings: [], redactions: [], faces: [], faceDetection: 'ok' };
+    await context.route('http://localhost:8271/analyze/scene', r => r.fulfill({ json: clean }));
+    await context.route('http://localhost:8271/analyze/scene-text-only', r => r.fulfill({ json: clean }));
+    await context.route('**/fixture/pradan-mock/login', r => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
+      <form id="sso" onsubmit="event.preventDefault(); location.href='${baseURL}/fixture/pradan-mock/catalog';">
+        <label for="principal">Username or email</label><input id="principal" type="text">
+        <label for="secret">Password</label><input id="secret" type="password">
+        <button type="submit">Sign In</button>
+      </form></body></html>` }));
+    await context.route('**/plan-context', async r => {
+      const fields = (r.request().postDataJSON() as { fields?: Array<{ ref: string; kind: string }> }).fields || [];
+      const refs: Record<string, string> = { username: 'USERNAME_1', password: 'PASSWORD_1' };
+      await r.fulfill({ json: { schema_version: '1.2.1', actions: fields
+        .map(field => ({ type: 'fill', ref: field.ref, value_ref: refs[field.kind] || null, rationale: 'saved handle', url: null }))
+        .filter(action => action.value_ref) } });
+    });
+    const goals: string[] = [];
+    const planCalls: Record<string, number> = {};
+    await context.route('**/api/browser/start', async r => { goals.push(r.request().postDataJSON().text); await r.fallback(); });
+    await context.route('**/api/browser/plan', async r => {
+      const body = r.request().postDataJSON() as {
+        results?: Array<{ action?: { kind?: string } }>;
+        observation?: { elements?: Array<{ ref: string; downloadName?: string }> };
+      };
+      const goal = goals.at(-1) || '';
+      planCalls[goal] = (planCalls[goal] || 0) + 1;
+      const file = body.observation?.elements?.find(element => element.downloadName === 'chandrayaan2_terrain.csv');
+      const action = !body.results?.length ? { kind: 'observe' }
+        : /^log in$/i.test(goal) ? { kind: 'fill', ref: 'example-email-unissued', text: 'your_email@example.com' }
+          : file && !body.results.some(result => result.action?.kind === 'download')
+            ? { kind: 'download', ref: file.ref }
+            : { kind: 'done', answer: 'Downloaded the requested dataset.' };
+      await r.fulfill({ json: { action } });
+    });
+
+    const target = await context.newPage();
+    await target.goto(`${baseURL}/fixture/pradan-mock/login`);
+    const panel = await context.newPage();
+    await panel.goto(`chrome-extension://${id}/sidepanel.html`);
+    await panel.locator('#sp-input').fill('log in, then download the first Chandrayaan-2 dataset file');
+    await target.bringToFront();
+    await panel.locator('#sp-send').click();
+    await expect(panel.locator('.sp-details')).toHaveAttribute('open', '', { timeout: 20_000 });
+    await expect(panel.locator('.sp-msg.system').last()).toContainText(/username and password/i);
+    expect(planCalls['log in']).toBe(1);
+    await panel.locator('#sp-username').fill(username);
+    await panel.locator('#sp-username').dispatchEvent('change');
+    await panel.locator('#sp-password').fill(password);
+    await panel.locator('#sp-password').dispatchEvent('change');
+    await expect(target.locator('#principal')).toHaveValue(username, { timeout: 20_000 });
+    await expect(target.locator('#secret')).toHaveValue(password, { timeout: 20_000 });
+    await expect(panel.locator('#sp-step-confirm-dialog')).toBeVisible({ timeout: 20_000 });
+    await panel.locator('#sp-step-confirm-approve').click();
+    await expect.poll(() => target.url(), { timeout: 20_000 }).toContain('/fixture/pradan-mock/catalog');
+    await expect(panel.getByRole('dialog')).toContainText(/chandrayaan2_terrain\.csv/i, { timeout: 20_000 });
+    const [download] = await Promise.all([
+      target.waitForEvent('download', { timeout: 20_000 }),
+      panel.getByRole('button', { name: 'Allow action', exact: true }).click(),
+    ]);
+    expect(download.suggestedFilename()).toBe('chandrayaan2_terrain.csv');
+    expect(wireBodies.join('\n')).not.toContain(username);
+    expect(wireBodies.join('\n')).not.toContain(password);
+    expect(wireBodies.join('\n')).not.toContain('your_email@example.com');
+  } finally {
+    await context.close();
+  }
+});

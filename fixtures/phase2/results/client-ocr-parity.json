@@ -1,0 +1,2738 @@
+{
+  "sessionInfo": {
+    "detectorProvider": "webgpu",
+    "recognizerProvider": "webgpu"
+  },
+  "results": [
+    {
+      "id": "address-tuning-00",
+      "status": "processed",
+      "blocks": [
+        {
+          "box": {
+            "x": 14,
+            "y": 14,
+            "width": 272.40625,
+            "height": 74
+          },
+          "text": "Priya Sharma | Flat 100, Andheri, Mumbai - 400058",
+          "category": "address",
+          "lineCount": 2
+        },
+        {
+          "box": {
+            "x": 24,
+            "y": 90,
+            "width": 121.46875,
+            "height": 21
+          },
+          "text": "Shipping address",
+          "category": null
+        }
+      ],
+      "maskedRegionCount": 1,
+      "unresolvedCoverageRegionCount": 0,
+      "structuralLineCount": 3,
+      "timingMs": {
+        "detect": 688.5999999996275,
+        "recognize": 722.8000000007451,
+        "total": 9473.1559
+      }
+    },
+    {
+      "id": "address-tuning-01",
+      "status": "processed",
+      "blocks": [
+        {
+          "box": {
+            "x": 24,
+            "y": 78,
+            "width": 121.46875,
+            "height": 21
+          },
+          "text": "Shipping address",
+          "category": null
+        }
+      ],
+      "maskedRegionCount": 2,
+      "unresolvedCoverageRegionCount": 2,
+      "structuralLineCount": 1,
+      "timingMs": {
+        "detect": 126,
+        "recognize": 28.90000000037253,
+        "total": 4429.263499999999
+      }
+    },
+    {
+      "id": "address-tuning-02",
+      "status": "processed",
+      "blocks": [
+        {
+          "box": {
+            "x": 14,
+            "y": 14,
+            "width": 170.0625,
+            "height": 60
+          },
+          "text": "Ananyalyer | 114 HarbrWalk Rivergate 2223",
+          "category": "address",
+          "lineCount": 2
+        },
+        {
+          "box": {
+            "x": 24,
+            "y": 76,
+            "width": 121.46875,
+            "height": 21
+          },
+          "text": "Shipping address",
+          "category": null
+        }
+      ],
+      "maskedRegionCount": 1,
+      "unresolvedCoverageRegionCount": 0,
+      "structuralLineCount": 3,
+      "timingMs": {
+        "detect": 21.899999998509884,
+        "recognize": 128.89999999850988,
+        "total": 6762.3698
+      }
+    },
+    {
+      "id": "address-tuning-03",
+      "status": "processed",
+      "blocks": [
+        {
+          "box": {
+            "x": 14,
+            "y": 14,
+            "width": 267.15625,
+            "height": 41
+          },
+          "text": "Flat 121,Sector 62,Noida -201309",
+          "category": "address",
+          "lineCount": 1
+        },
+        {
+          "box": {
+            "x": 24,
+            "y": 57,
+            "width": 121.46875,
+            "height": 21
+          },
+          "text": "Shipping address",
+          "category": null
+        }
+      ],
+      "maskedRegionCount": 1,
+      "unresolvedCoverageRegionCount": 0,
+      "structuralLineCount": 2,
+      "timingMs": {
+        "detect": 101.20000000111759,
+        "recognize": 92.79999999888241,
+        "total": 6740.5491
+      }
+    },
+    {
+      "id": "address-tuning-04",
+      "status": "processed",
+      "blocks": [
+        {
+          "box": {
+            "x": 355.375,
+            "y": 23,
+            "width": 289.234375,
+            "height": 86
+          },
+          "text": "Divya Nair | 128 Birchgate Road, Fernbrook 44445",
+          "category": "address",
+          "lineCount": 2
+        },
+        {
+          "box": {
+            "x": 24,
+            "y": 118,
+            "width": 121.96875,
+            "height": 19
+          },
+          "text": "Shipping address",
+          "category": null
+        }
+      ],
+      "maskedRegionCount": 1,
+      "unresolvedCoverageRegionCount": 0,
+      "structuralLineCount": 3,
+      "timingMs": {
+        "detect": 91.90000000037253,
+        "recognize": 119.99999999813735,
+        "total": 8135.071599999996
+      }
+    },
+    {
+      "id": "address-tuning-05",
+      "status": "processed",
+      "blocks": [
+        {
+          "box": {
+            "x": 24,
+            "y": 78,
+            "width": 121.46875,
+            "height": 21
+          },
+          "text": "Shipping address",
+          "category": null
+        }
+      ],
+      "maskedRegionCount": 2,
+      "unresolvedCoverageRegionCount": 2,
+      "structuralLineCount": 1,
+      "timingMs": {
+        "detect": 42.20000000111759,
+        "recognize": 30.59999999962747,
+        "total": 4072.547399999996
+      }
+    },
+    {
+      "id": "address-holdout-06",
+      "status": "processed",
+      "blocks": [
+        {
+          "box": {
+            "x": 14,
+            "y": 14,
+            "width": 272.234375,
+            "height": 74
+          },
+          "text": "Meera ili | Flat 142,Salt Lake, Kolkata -700064",
+          "category": "address",
+          "lineCount": 2
+        },
+        {
+          "box": {
+            "x": 24,
+            "y": 90,
+            "width": 121.46875,
+            "height": 21
+          },
+          "text": "Shipping address",
+          "category": null
+        }
+      ],
+      "maskedRegionCount": 1,
+      "unresolvedCoverageRegionCount": 0,
+      "structuralLineCount": 3,
+      "timingMs": {
+        "detect": 22.59999999962747,
+        "recognize": 117.5,
+        "total": 7371.394800000002
+      }
+    },
+    {
+      "id": "address-holdout-07",
+      "status": "processed",
+      "blocks": [
+        {
+          "box": {
+            "x": 14,
+            "y": 14,
+            "width": 294.109375,
+            "height": 41
+          },
+          "text": "149 willowmere Ave, Ashcombe 77778",
+          "category": "address",
+          "lineCount": 1
+        },
+        {
+          "box": {
+            "x": 24,
+            "y": 57,
+            "width": 121.46875,
+            "height": 21
+          },
+          "text": "Shipping address",
+          "category": null
+        }
+      ],
+      "maskedRegionCount": 1,
+      "unresolvedCoverageRegionCount": 0,
+      "structuralLineCount": 2,
+      "timingMs": {
+        "detect": 98.10000000149012,
+        "recognize": 101.5,
+        "total": 7009.488799999999
+      }
+    },
+    {
+      "id": "address-holdout-08",
+      "status": "processed",
+      "blocks": [
+        {
+          "box": {
+            "x": 26,
+            "y": 26,
+            "width": 416.9609375,
+            "height": 101
+          },
+          "text": "Ishita Bose | 156 Foxglove Terrace, Bellcross 88889",
+          "category": "address",
+          "lineCount": 2
+        },
+        {
+          "box": {
+            "x": 36,
+            "y": 135,
+            "width": 182.203125,
+            "height": 31.5
+          },
+          "text": "Shipping address",
+          "category": null
+        }
+      ],
+      "maskedRegionCount": 1,
+      "unresolvedCoverageRegionCount": 0,
+      "structuralLineCount": 3,
+      "timingMs": {
+        "detect": 118.20000000111759,
+        "recognize": 101.70000000111759,
+        "total": 8578.5743
+      }
+    },
+    {
+      "id": "address-holdout-09",
+      "status": "processed",
+      "blocks": [
+        {
+          "box": {
+            "x": 24,
+            "y": 78,
+            "width": 121.46875,
+            "height": 21
+          },
+          "text": "Shipping address",
+          "category": null
+        }
+      ],
+      "maskedRegionCount": 2,
+      "unresolvedCoverageRegionCount": 2,
+      "structuralLineCount": 1,
+      "timingMs": {
+        "detect": 80.40000000037253,
+        "recognize": 47.5,
+        "total": 4156.1814999999915
+      }
+    },
+    {
+      "id": "phone-tuning-00",
+      "status": "processed",
+      "blocks": [
+        {
+          "box": {
+            "x": 14,
+            "y": 14,
+            "width": 106.25,
+            "height": 41
+          },
+          "text": "910000000",
+          "category": "phone",
+          "lineCount": 1
+        },
+        {
+          "box": {
+            "x": 24,
+            "y": 57,
+            "width": 121.46875,
+            "height": 21
+          },
+          "text": "Shipping address",
+          "category": null
+        }
+      ],
+      "maskedRegionCount": 1,
+      "unresolvedCoverageRegionCount": 0,
+      "structuralLineCount": 2,
+      "timingMs": {
+        "detect": 95.19999999925494,
+        "recognize": 86.70000000111759,
+        "total": 4750.823399999994
+      }
+    },
+    {
+      "id": "phone-tuning-01",
+      "status": "processed",
+      "blocks": [
+        {
+          "box": {
+            "x": 14,
+            "y": 14,
+            "width": 138.828125,
+            "height": 41
+          },
+          "text": "+91 9187654321",
+          "category": "phone",
+          "lineCount": 1
+        },
+        {
+          "box": {
+            "x": 24,
+            "y": 57,
+            "width": 121.46875,
+            "height": 21
+          },
+          "text": "Shipping address",
+          "category": null
+        }
+      ],
+      "maskedRegionCount": 1,
+      "unresolvedCoverageRegionCount": 0,
+      "structuralLineCount": 2,
+      "timingMs": {
+        "detect": 93.70000000111759,
+        "recognize": 88.19999999925494,
+        "total": 5033.751399999994
+      }
+    },
+    {
+      "id": "phone-tuning-02",
+      "status": "processed",
+      "blocks": [
+        {
+          "box": {
+            "x": 14,
+            "y": 14,
+            "width": 134.453125,
+            "height": 41
+          },
+          "text": "+919275308642",
+          "category": "phone",
+          "lineCount": 1
+        },
+        {
+          "box": {
+            "x": 24,
+            "y": 57,
+            "width": 121.46875,
+            "height": 21
+          },
+          "text": "Shipping address",
+          "category": null
+        }
+      ],
+      "maskedRegionCount": 1,
+      "unresolvedCoverageRegionCount": 0,
+      "structuralLineCount": 2,
+      "timingMs": {
+        "detect": 95.29999999888241,
+        "recognize": 89.89999999850988,
+        "total": 5551.997300000003
+      }
+    },
+    {
+      "id": "phone-tuning-03",
+      "status": "processed",
+      "blocks": [
+        {
+          "box": {
+            "x": 14,
+            "y": 14,
+            "width": 114.875,
+            "height": 41
+          },
+          "text": "09362962963",
+          "category": "phone",
+          "lineCount": 1
+        },
+        {
+          "box": {
+            "x": 24,
+            "y": 57,
+            "width": 121.46875,
+            "height": 21
+          },
+          "text": "Shipping address",
+          "category": null
+        }
+      ],
+      "maskedRegionCount": 1,
+      "unresolvedCoverageRegionCount": 0,
+      "structuralLineCount": 2,
+      "timingMs": {
+        "detect": 93,
+        "recognize": 84.59999999962747,
+        "total": 5271.4187999999995
+      }
+    },
+    {
+      "id": "phone-tuning-04",
+      "status": "processed",
+      "blocks": [
+        {
+          "box": {
+            "x": 14,
+            "y": 14,
+            "width": 112.65625,
+            "height": 41
+          },
+          "text": "94506-17284",
+          "category": "phone",
+          "lineCount": 1
+        },
+        {
+          "box": {
+            "x": 24,
+            "y": 57,
+            "width": 121.46875,
+            "height": 21
+          },
+          "text": "Shipping address",
+          "category": null
+        }
+      ],
+      "maskedRegionCount": 1,
+      "unresolvedCoverageRegionCount": 0,
+      "structuralLineCount": 2,
+      "timingMs": {
+        "detect": 95.29999999888241,
+        "recognize": 86.69999999925494,
+        "total": 4865.0092
+      }
+    },
+    {
+      "id": "phone-tuning-05",
+      "status": "processed",
+      "blocks": [
+        {
+          "box": {
+            "x": 14,
+            "y": 14,
+            "width": 63.125,
+            "height": 74
+          },
+          "text": "95382 | 71605",
+          "category": "phone",
+          "lineCount": 2
+        },
+        {
+          "box": {
+            "x": 24,
+            "y": 90,
+            "width": 121.46875,
+            "height": 21
+          },
+          "text": "Shipping address",
+          "category": null
+        }
+      ],
+      "maskedRegionCount": 1,
+      "unresolvedCoverageRegionCount": 0,
+      "structuralLineCount": 3,
+      "timingMs": {
+        "detect": 95.40000000037253,
+        "recognize": 120.20000000111759,
+        "total": 4812.2019
+      }
+    },
+    {
+      "id": "phone-holdout-06",
+      "status": "processed",
+      "blocks": [
+        {
+          "box": {
+            "x": 14,
+            "y": 14,
+            "width": 138.828125,
+            "height": 41
+          },
+          "text": "+91 9625925926",
+          "category": "phone",
+          "lineCount": 1
+        },
+        {
+          "box": {
+            "x": 24,
+            "y": 57,
+            "width": 121.46875,
+            "height": 21
+          },
+          "text": "Shipping address",
+          "category": null
+        }
+      ],
+      "maskedRegionCount": 1,
+      "unresolvedCoverageRegionCount": 0,
+      "structuralLineCount": 2,
+      "timingMs": {
+        "detect": 92.59999999962747,
+        "recognize": 84.79999999888241,
+        "total": 5271.827700000009
+      }
+    },
+    {
+      "id": "phone-holdout-07",
+      "status": "processed",
+      "blocks": [
+        {
+          "box": {
+            "x": 14,
+            "y": 14,
+            "width": 134.453125,
+            "height": 41
+          },
+          "text": "+919713580247",
+          "category": "phone",
+          "lineCount": 1
+        },
+        {
+          "box": {
+            "x": 24,
+            "y": 57,
+            "width": 121.46875,
+            "height": 21
+          },
+          "text": "Shipping address",
+          "category": null
+        }
+      ],
+      "maskedRegionCount": 1,
+      "unresolvedCoverageRegionCount": 0,
+      "structuralLineCount": 2,
+      "timingMs": {
+        "detect": 97.90000000037253,
+        "recognize": 88.79999999888241,
+        "total": 5734.4100000000035
+      }
+    },
+    {
+      "id": "phone-holdout-08",
+      "status": "processed",
+      "blocks": [
+        {
+          "box": {
+            "x": 14,
+            "y": 14,
+            "width": 114.875,
+            "height": 41
+          },
+          "text": "09801234568",
+          "category": "phone",
+          "lineCount": 1
+        },
+        {
+          "box": {
+            "x": 24,
+            "y": 57,
+            "width": 121.46875,
+            "height": 21
+          },
+          "text": "Shipping address",
+          "category": null
+        }
+      ],
+      "maskedRegionCount": 1,
+      "unresolvedCoverageRegionCount": 0,
+      "structuralLineCount": 2,
+      "timingMs": {
+        "detect": 95,
+        "recognize": 59.30000000074506,
+        "total": 5304.558700000009
+      }
+    },
+    {
+      "id": "phone-holdout-09",
+      "status": "processed",
+      "blocks": [
+        {
+          "box": {
+            "x": 14,
+            "y": 14,
+            "width": 69.53125,
+            "height": 74
+          },
+          "text": "98888 | -88889",
+          "category": "phone",
+          "lineCount": 2
+        },
+        {
+          "box": {
+            "x": 24,
+            "y": 90,
+            "width": 121.46875,
+            "height": 21
+          },
+          "text": "Shipping address",
+          "category": null
+        }
+      ],
+      "maskedRegionCount": 1,
+      "unresolvedCoverageRegionCount": 0,
+      "structuralLineCount": 3,
+      "timingMs": {
+        "detect": 24.700000001117587,
+        "recognize": 160.60000000149012,
+        "total": 5081.20610000001
+      }
+    },
+    {
+      "id": "email-tuning-00",
+      "status": "processed",
+      "blocks": [
+        {
+          "box": {
+            "x": 14,
+            "y": 14,
+            "width": 273.421875,
+            "height": 41
+          },
+          "text": "priya.sharma0@example-mail-0.test",
+          "category": "email",
+          "lineCount": 1
+        },
+        {
+          "box": {
+            "x": 14,
+            "y": 47,
+            "width": 233.40625,
+            "height": 41
+          },
+          "text": "240 Vault Lane, Testvill 00001",
+          "category": "address",
+          "lineCount": 1
+        },
+        {
+          "box": {
+            "x": 14,
+            "y": 80,
+            "width": 138.828125,
+            "height": 41
+          },
+          "text": "+91 9953086420",
+          "category": "phone",
+          "lineCount": 1
+        },
+        {
+          "box": {
+            "x": 24,
+            "y": 123,
+            "width": 121.46875,
+            "height": 21
+          },
+          "text": "Shipping address",
+          "category": null
+        }
+      ],
+      "maskedRegionCount": 3,
+      "unresolvedCoverageRegionCount": 0,
+      "structuralLineCount": 4,
+      "timingMs": {
+        "detect": 27.199999999254942,
+        "recognize": 187.09999999962747,
+        "total": 10463.362099999984
+      }
+    },
+    {
+      "id": "email-tuning-01",
+      "status": "processed",
+      "blocks": [
+        {
+          "box": {
+            "x": 14,
+            "y": 14,
+            "width": 272.390625,
+            "height": 41
+          },
+          "text": "rohan.verma1@sample-inbox-1.test",
+          "category": "email",
+          "lineCount": 1
+        },
+        {
+          "box": {
+            "x": 24,
+            "y": 57,
+            "width": 121.46875,
+            "height": 21
+          },
+          "text": "Shipping address",
+          "category": null
+        }
+      ],
+      "maskedRegionCount": 1,
+      "unresolvedCoverageRegionCount": 0,
+      "structuralLineCount": 2,
+      "timingMs": {
+        "detect": 95,
+        "recognize": 99.89999999850988,
+        "total": 6573.695299999992
+      }
+    },
+    {
+      "id": "email-tuning-02",
+      "status": "processed",
+      "blocks": [
+        {
+          "box": {
+            "x": 14,
+            "y": 14,
+            "width": 259.84375,
+            "height": 41
+          },
+          "text": "ananya.iyer2@mockdomain-2.test",
+          "category": "email",
+          "lineCount": 1
+        },
+        {
+          "box": {
+            "x": 24,
+            "y": 57,
+            "width": 121.46875,
+            "height": 21
+          },
+          "text": "Shipping address",
+          "category": null
+        }
+      ],
+      "maskedRegionCount": 1,
+      "unresolvedCoverageRegionCount": 0,
+      "structuralLineCount": 2,
+      "timingMs": {
+        "detect": 95.59999999962747,
+        "recognize": 97.39999999850988,
+        "total": 6719.680399999983
+      }
+    },
+    {
+      "id": "email-tuning-03",
+      "status": "processed",
+      "blocks": [
+        {
+          "box": {
+            "x": 14,
+            "y": 14,
+            "width": 131,
+            "height": 74
+          },
+          "text": "karan.mehta3@ | testcorp-3.test",
+          "category": "email",
+          "lineCount": 2
+        },
+        {
+          "box": {
+            "x": 24,
+            "y": 90,
+            "width": 121.46875,
+            "height": 21
+          },
+          "text": "Shipping address",
+          "category": null
+        }
+      ],
+      "maskedRegionCount": 1,
+      "unresolvedCoverageRegionCount": 0,
+      "structuralLineCount": 3,
+      "timingMs": {
+        "detect": 91.19999999925494,
+        "recognize": 135,
+        "total": 6340.9859
+      }
+    },
+    {
+      "id": "email-tuning-04",
+      "status": "processed",
+      "blocks": [
+        {
+          "box": {
+            "x": 24,
+            "y": 24,
+            "width": 144.1875,
+            "height": 14
+          },
+          "text": "divyanair4@examle-mil-4test",
+          "category": null
+        },
+        {
+          "box": {
+            "x": 24,
+            "y": 50,
+            "width": 121.46875,
+            "height": 21
+          },
+          "text": "Shipping address",
+          "category": null
+        }
+      ],
+      "maskedRegionCount": 0,
+      "unresolvedCoverageRegionCount": 0,
+      "structuralLineCount": 2,
+      "timingMs": {
+        "detect": 91.90000000037253,
+        "recognize": 84.40000000037253,
+        "total": 6235.275200000004
+      }
+    },
+    {
+      "id": "email-tuning-05",
+      "status": "processed",
+      "blocks": [
+        {
+          "box": {
+            "x": 14,
+            "y": 14,
+            "width": 246.453125,
+            "height": 41
+          },
+          "text": "arjun.rao5@sample-inbox-5.test",
+          "category": "email",
+          "lineCount": 1
+        },
+        {
+          "box": {
+            "x": 24,
+            "y": 57,
+            "width": 121.46875,
+            "height": 21
+          },
+          "text": "Shipping address",
+          "category": null
+        }
+      ],
+      "maskedRegionCount": 1,
+      "unresolvedCoverageRegionCount": 0,
+      "structuralLineCount": 2,
+      "timingMs": {
+        "detect": 43,
+        "recognize": 82.5,
+        "total": 6405.6000999999815
+      }
+    },
+    {
+      "id": "email-holdout-06",
+      "status": "processed",
+      "blocks": [
+        {
+          "box": {
+            "x": 14,
+            "y": 14,
+            "width": 170.8125,
+            "height": 34
+          },
+          "text": "meera.pilai@mockdomain6.tet",
+          "category": "email",
+          "lineCount": 1
+        },
+        {
+          "box": {
+            "x": 24,
+            "y": 50,
+            "width": 121.46875,
+            "height": 21
+          },
+          "text": "Shipping address",
+          "category": null
+        }
+      ],
+      "maskedRegionCount": 1,
+      "unresolvedCoverageRegionCount": 0,
+      "structuralLineCount": 2,
+      "timingMs": {
+        "detect": 23.299999998882413,
+        "recognize": 81.79999999888241,
+        "total": 6259.864899999986
+      }
+    },
+    {
+      "id": "email-holdout-07",
+      "status": "processed",
+      "blocks": [
+        {
+          "box": {
+            "x": 14,
+            "y": 14,
+            "width": 127.390625,
+            "height": 74
+          },
+          "text": "vikram.shah7@ | testcorp-7.test",
+          "category": "email",
+          "lineCount": 2
+        },
+        {
+          "box": {
+            "x": 24,
+            "y": 90,
+            "width": 121.46875,
+            "height": 21
+          },
+          "text": "Shipping address",
+          "category": null
+        }
+      ],
+      "maskedRegionCount": 1,
+      "unresolvedCoverageRegionCount": 0,
+      "structuralLineCount": 3,
+      "timingMs": {
+        "detect": 26.699999999254942,
+        "recognize": 91,
+        "total": 6330.866800000018
+      }
+    },
+    {
+      "id": "email-holdout-08",
+      "status": "processed",
+      "blocks": [
+        {
+          "box": {
+            "x": 14,
+            "y": 14,
+            "width": 258.3125,
+            "height": 41
+          },
+          "text": "ishita.bose8@example-mail-8.test",
+          "category": "email",
+          "lineCount": 1
+        },
+        {
+          "box": {
+            "x": 14,
+            "y": 47,
+            "width": 284.640625,
+            "height": 41
+          },
+          "text": "296 Foxglove Terace, Bellcross 88889",
+          "category": "address",
+          "lineCount": 1
+        },
+        {
+          "box": {
+            "x": 14,
+            "y": 80,
+            "width": 138.828125,
+            "height": 41
+          },
+          "text": "+91 9754320988",
+          "category": "phone",
+          "lineCount": 1
+        },
+        {
+          "box": {
+            "x": 24,
+            "y": 123,
+            "width": 121.46875,
+            "height": 21
+          },
+          "text": "Shipping address",
+          "category": null
+        }
+      ],
+      "maskedRegionCount": 3,
+      "unresolvedCoverageRegionCount": 0,
+      "structuralLineCount": 4,
+      "timingMs": {
+        "detect": 27,
+        "recognize": 115.09999999776483,
+        "total": 10621.150900000008
+      }
+    },
+    {
+      "id": "email-holdout-09",
+      "status": "processed",
+      "blocks": [
+        {
+          "box": {
+            "x": 353.65625,
+            "y": 23,
+            "width": 292.671875,
+            "height": 39
+          },
+          "text": "aditya.kulkarni9@sample-inbox-9.test",
+          "category": "email",
+          "lineCount": 1
+        },
+        {
+          "box": {
+            "x": 24,
+            "y": 71,
+            "width": 121.96875,
+            "height": 19
+          },
+          "text": "Shipping address",
+          "category": null
+        }
+      ],
+      "maskedRegionCount": 1,
+      "unresolvedCoverageRegionCount": 0,
+      "structuralLineCount": 2,
+      "timingMs": {
+        "detect": 40.5,
+        "recognize": 58.000000001862645,
+        "total": 7234.884900000005
+      }
+    },
+    {
+      "id": "ambiguous-tuning-00",
+      "status": "processed",
+      "blocks": [
+        {
+          "box": {
+            "x": 14,
+            "y": 14,
+            "width": 161.0625,
+            "height": 41
+          },
+          "text": "Order #9876543210",
+          "category": "phone",
+          "lineCount": 1
+        },
+        {
+          "box": {
+            "x": 24,
+            "y": 57,
+            "width": 121.46875,
+            "height": 21
+          },
+          "text": "Shipping address",
+          "category": null
+        }
+      ],
+      "maskedRegionCount": 1,
+      "unresolvedCoverageRegionCount": 0,
+      "structuralLineCount": 2,
+      "timingMs": {
+        "detect": 20.59999999962747,
+        "recognize": 65.09999999962747,
+        "total": 5573.41889999999
+      }
+    },
+    {
+      "id": "ambiguous-tuning-01",
+      "status": "processed",
+      "blocks": [
+        {
+          "box": {
+            "x": 14,
+            "y": 14,
+            "width": 162.3125,
+            "height": 41
+          },
+          "text": "Ref No. 4455667788",
+          "category": "phone",
+          "lineCount": 1
+        },
+        {
+          "box": {
+            "x": 24,
+            "y": 57,
+            "width": 121.46875,
+            "height": 21
+          },
+          "text": "Shipping address",
+          "category": null
+        }
+      ],
+      "maskedRegionCount": 1,
+      "unresolvedCoverageRegionCount": 0,
+      "structuralLineCount": 2,
+      "timingMs": {
+        "detect": 23.699999999254942,
+        "recognize": 82.20000000111759,
+        "total": 5638.896699999983
+      }
+    },
+    {
+      "id": "ambiguous-tuning-02",
+      "status": "processed",
+      "blocks": [
+        {
+          "box": {
+            "x": 24,
+            "y": 24,
+            "width": 246.484375,
+            "height": 21
+          },
+          "text": "The Old Mil Bakery, Founded 1958",
+          "category": null
+        },
+        {
+          "box": {
+            "x": 24,
+            "y": 57,
+            "width": 121.46875,
+            "height": 21
+          },
+          "text": "Shipping address",
+          "category": null
+        }
+      ],
+      "maskedRegionCount": 0,
+      "unresolvedCoverageRegionCount": 0,
+      "structuralLineCount": 2,
+      "timingMs": {
+        "detect": 91.5,
+        "recognize": 57.100000001490116,
+        "total": 6895.237299999979
+      }
+    },
+    {
+      "id": "ambiguous-tuning-03",
+      "status": "processed",
+      "blocks": [
+        {
+          "box": {
+            "x": 24,
+            "y": 24,
+            "width": 192.265625,
+            "height": 21
+          },
+          "text": "Riverside Bookstore & Cafe",
+          "category": null
+        },
+        {
+          "box": {
+            "x": 24,
+            "y": 57,
+            "width": 121.46875,
+            "height": 21
+          },
+          "text": "Shipping address",
+          "category": null
+        }
+      ],
+      "maskedRegionCount": 0,
+      "unresolvedCoverageRegionCount": 0,
+      "structuralLineCount": 2,
+      "timingMs": {
+        "detect": 80.29999999888241,
+        "recognize": 56.20000000111759,
+        "total": 6123.539100000024
+      }
+    },
+    {
+      "id": "ambiguous-holdout-04",
+      "status": "processed",
+      "blocks": [
+        {
+          "box": {
+            "x": 24,
+            "y": 24,
+            "width": 217.53125,
+            "height": 21
+          },
+          "text": "@sample_user posted a review",
+          "category": null
+        },
+        {
+          "box": {
+            "x": 24,
+            "y": 57,
+            "width": 121.46875,
+            "height": 21
+          },
+          "text": "Shipping address",
+          "category": null
+        }
+      ],
+      "maskedRegionCount": 0,
+      "unresolvedCoverageRegionCount": 0,
+      "structuralLineCount": 2,
+      "timingMs": {
+        "detect": 70.09999999962747,
+        "recognize": 57.40000000037253,
+        "total": 6365.394
+      }
+    },
+    {
+      "id": "ambiguous-holdout-05",
+      "status": "processed",
+      "blocks": [
+        {
+          "box": {
+            "x": 24,
+            "y": 24,
+            "width": 227.984375,
+            "height": 21
+          },
+          "text": "Contact @support_desk for help",
+          "category": null
+        },
+        {
+          "box": {
+            "x": 24,
+            "y": 57,
+            "width": 121.46875,
+            "height": 21
+          },
+          "text": "Shipping address",
+          "category": null
+        }
+      ],
+      "maskedRegionCount": 0,
+      "unresolvedCoverageRegionCount": 0,
+      "structuralLineCount": 2,
+      "timingMs": {
+        "detect": 136.60000000149012,
+        "recognize": 79.20000000111759,
+        "total": 6530.681299999997
+      }
+    },
+    {
+      "id": "ambiguous-holdout-06",
+      "status": "processed",
+      "blocks": [
+        {
+          "box": {
+            "x": 24,
+            "y": 24,
+            "width": 194.484375,
+            "height": 21
+          },
+          "text": "Total: 411045 items in stock",
+          "category": null
+        },
+        {
+          "box": {
+            "x": 24,
+            "y": 57,
+            "width": 121.46875,
+            "height": 21
+          },
+          "text": "Shipping address",
+          "category": null
+        }
+      ],
+      "maskedRegionCount": 0,
+      "unresolvedCoverageRegionCount": 0,
+      "structuralLineCount": 2,
+      "timingMs": {
+        "detect": 25.90000000037253,
+        "recognize": 85.79999999888241,
+        "total": 6209.2508999999845
+      }
+    },
+    {
+      "id": "ambiguous-holdout-07",
+      "status": "processed",
+      "blocks": [
+        {
+          "box": {
+            "x": 24,
+            "y": 24,
+            "width": 176.46875,
+            "height": 21
+          },
+          "text": "Invoice total 560034.00",
+          "category": null
+        },
+        {
+          "box": {
+            "x": 24,
+            "y": 57,
+            "width": 121.46875,
+            "height": 21
+          },
+          "text": "Shipping address",
+          "category": null
+        }
+      ],
+      "maskedRegionCount": 0,
+      "unresolvedCoverageRegionCount": 0,
+      "structuralLineCount": 2,
+      "timingMs": {
+        "detect": 26.799999998882413,
+        "recognize": 54.600000001490116,
+        "total": 6255.388199999987
+      }
+    },
+    {
+      "id": "benign-tuning-00",
+      "status": "processed",
+      "blocks": [
+        {
+          "box": {
+            "x": 24,
+            "y": 24,
+            "width": 445.015625,
+            "height": 21
+          },
+          "text": "Your order has shipped and willarrive within 35 busines days.",
+          "category": null
+        },
+        {
+          "box": {
+            "x": 24,
+            "y": 57,
+            "width": 121.46875,
+            "height": 21
+          },
+          "text": "Shipping address",
+          "category": null
+        }
+      ],
+      "maskedRegionCount": 0,
+      "unresolvedCoverageRegionCount": 0,
+      "structuralLineCount": 2,
+      "timingMs": {
+        "detect": 20.800000000745058,
+        "recognize": 91.80000000074506,
+        "total": 8845.388299999991
+      }
+    },
+    {
+      "id": "benign-tuning-01",
+      "status": "processed",
+      "blocks": [
+        {
+          "box": {
+            "x": 24,
+            "y": 24,
+            "width": 310.671875,
+            "height": 21
+          },
+          "text": "Thank you for subscribing to our newsletter.",
+          "category": null
+        },
+        {
+          "box": {
+            "x": 24,
+            "y": 57,
+            "width": 121.46875,
+            "height": 21
+          },
+          "text": "Shipping address",
+          "category": null
+        }
+      ],
+      "maskedRegionCount": 0,
+      "unresolvedCoverageRegionCount": 0,
+      "structuralLineCount": 2,
+      "timingMs": {
+        "detect": 83,
+        "recognize": 50.09999999962747,
+        "total": 7241.644100000005
+      }
+    },
+    {
+      "id": "benign-tuning-02",
+      "status": "processed",
+      "blocks": [
+        {
+          "box": {
+            "x": 24,
+            "y": 24,
+            "width": 363.03125,
+            "height": 21
+          },
+          "text": "This product is made from 100% recycled materials.",
+          "category": null
+        },
+        {
+          "box": {
+            "x": 24,
+            "y": 57,
+            "width": 121.46875,
+            "height": 21
+          },
+          "text": "Shipping address",
+          "category": null
+        }
+      ],
+      "maskedRegionCount": 0,
+      "unresolvedCoverageRegionCount": 0,
+      "structuralLineCount": 2,
+      "timingMs": {
+        "detect": 42.59999999962747,
+        "recognize": 67.09999999962747,
+        "total": 7751.592100000009
+      }
+    },
+    {
+      "id": "benign-holdout-03",
+      "status": "processed",
+      "blocks": [
+        {
+          "box": {
+            "x": 24,
+            "y": 24,
+            "width": 271.140625,
+            "height": 21
+          },
+          "text": "Free returns within 30 days of delivery.",
+          "category": null
+        },
+        {
+          "box": {
+            "x": 24,
+            "y": 57,
+            "width": 121.46875,
+            "height": 21
+          },
+          "text": "Shipping address",
+          "category": null
+        }
+      ],
+      "maskedRegionCount": 0,
+      "unresolvedCoverageRegionCount": 0,
+      "structuralLineCount": 2,
+      "timingMs": {
+        "detect": 78.10000000149012,
+        "recognize": 80.50000000186265,
+        "total": 7074.1172999999835
+      }
+    },
+    {
+      "id": "benign-holdout-04",
+      "status": "processed",
+      "blocks": [
+        {
+          "box": {
+            "x": 24,
+            "y": 24,
+            "width": 381.3125,
+            "height": 21
+          },
+          "text": "Our support team is available Monday through Friday.",
+          "category": null
+        },
+        {
+          "box": {
+            "x": 24,
+            "y": 57,
+            "width": 121.46875,
+            "height": 21
+          },
+          "text": "Shipping address",
+          "category": null
+        }
+      ],
+      "maskedRegionCount": 0,
+      "unresolvedCoverageRegionCount": 0,
+      "structuralLineCount": 2,
+      "timingMs": {
+        "detect": 20.800000000745058,
+        "recognize": 51.80000000074506,
+        "total": 7918.929599999974
+      }
+    },
+    {
+      "id": "benign-holdout-05",
+      "status": "processed",
+      "blocks": [
+        {
+          "box": {
+            "x": 24,
+            "y": 24,
+            "width": 323.578125,
+            "height": 21
+          },
+          "text": "Battery life up to 12 hours on a single charge.",
+          "category": null
+        },
+        {
+          "box": {
+            "x": 24,
+            "y": 57,
+            "width": 121.46875,
+            "height": 21
+          },
+          "text": "Shipping address",
+          "category": null
+        }
+      ],
+      "maskedRegionCount": 0,
+      "unresolvedCoverageRegionCount": 0,
+      "structuralLineCount": 2,
+      "timingMs": {
+        "detect": 80.09999999962747,
+        "recognize": 107,
+        "total": 7582.559800000046
+      }
+    }
+  ],
+  "parity": [
+    {
+      "id": "address-tuning-00",
+      "status": "processed",
+      "baselineStatus": "processed",
+      "maskedRegionCount": 1,
+      "baselineMaskedRegionCount": 1,
+      "maskedRegionCountMatch": true,
+      "textMatch": true,
+      "clientTexts": [
+        "Priya Sharma | Flat 100, Andheri, Mumbai - 400058",
+        "Shipping address"
+      ],
+      "baseTexts": [
+        "Priya Sharma | Flat 100, Andheri, Mumbai - 400058",
+        "Shipping address"
+      ],
+      "timingMs": {
+        "detect": 688.5999999996275,
+        "recognize": 722.8000000007451,
+        "total": 9473.1559
+      },
+      "baselineTimingMs": {
+        "detect": 4515.468999999999,
+        "recognize": 696.2276999999995,
+        "total": 5527.3252
+      }
+    },
+    {
+      "id": "address-tuning-01",
+      "status": "processed",
+      "baselineStatus": "processed",
+      "maskedRegionCount": 2,
+      "baselineMaskedRegionCount": 2,
+      "maskedRegionCountMatch": true,
+      "textMatch": true,
+      "clientTexts": [
+        "Shipping address"
+      ],
+      "baseTexts": [
+        "Shipping address"
+      ],
+      "timingMs": {
+        "detect": 126,
+        "recognize": 28.90000000037253,
+        "total": 4429.263499999999
+      },
+      "baselineTimingMs": {
+        "detect": 5885.777999999999,
+        "recognize": 209.05209999999897,
+        "total": 6458.806
+      }
+    },
+    {
+      "id": "address-tuning-02",
+      "status": "processed",
+      "baselineStatus": "processed",
+      "maskedRegionCount": 1,
+      "baselineMaskedRegionCount": 1,
+      "maskedRegionCountMatch": true,
+      "textMatch": true,
+      "clientTexts": [
+        "Ananyalyer | 114 HarbrWalk Rivergate 2223",
+        "Shipping address"
+      ],
+      "baseTexts": [
+        "Ananyalyer | 114 HarbrWalk Rivergate 2223",
+        "Shipping address"
+      ],
+      "timingMs": {
+        "detect": 21.899999998509884,
+        "recognize": 128.89999999850988,
+        "total": 6762.3698
+      },
+      "baselineTimingMs": {
+        "detect": 5347.6023000000005,
+        "recognize": 627.7101000000002,
+        "total": 6370.410899999999
+      }
+    },
+    {
+      "id": "address-tuning-03",
+      "status": "processed",
+      "baselineStatus": "processed",
+      "maskedRegionCount": 1,
+      "baselineMaskedRegionCount": 1,
+      "maskedRegionCountMatch": true,
+      "textMatch": true,
+      "clientTexts": [
+        "Flat 121,Sector 62,Noida -201309",
+        "Shipping address"
+      ],
+      "baseTexts": [
+        "Flat 121,Sector 62,Noida -201309",
+        "Shipping address"
+      ],
+      "timingMs": {
+        "detect": 101.20000000111759,
+        "recognize": 92.79999999888241,
+        "total": 6740.5491
+      },
+      "baselineTimingMs": {
+        "detect": 5015.9130000000005,
+        "recognize": 591.7393000000011,
+        "total": 5945.9087
+      }
+    },
+    {
+      "id": "address-tuning-04",
+      "status": "processed",
+      "baselineStatus": "processed",
+      "maskedRegionCount": 1,
+      "baselineMaskedRegionCount": 1,
+      "maskedRegionCountMatch": true,
+      "textMatch": true,
+      "clientTexts": [
+        "Divya Nair | 128 Birchgate Road, Fernbrook 44445",
+        "Shipping address"
+      ],
+      "baseTexts": [
+        "Divya Nair | 128 Birchgate Road, Fernbrook 44445",
+        "Shipping address"
+      ],
+      "timingMs": {
+        "detect": 91.90000000037253,
+        "recognize": 119.99999999813735,
+        "total": 8135.071599999996
+      },
+      "baselineTimingMs": {
+        "detect": 5298.880000000001,
+        "recognize": 652.779300000002,
+        "total": 6227.3436
+      }
+    },
+    {
+      "id": "address-tuning-05",
+      "status": "processed",
+      "baselineStatus": "processed",
+      "maskedRegionCount": 2,
+      "baselineMaskedRegionCount": 2,
+      "maskedRegionCountMatch": true,
+      "textMatch": true,
+      "clientTexts": [
+        "Shipping address"
+      ],
+      "baseTexts": [
+        "Shipping address"
+      ],
+      "timingMs": {
+        "detect": 42.20000000111759,
+        "recognize": 30.59999999962747,
+        "total": 4072.547399999996
+      },
+      "baselineTimingMs": {
+        "detect": 4904.217200000003,
+        "recognize": 179.66799999999785,
+        "total": 5402.747399999997
+      }
+    },
+    {
+      "id": "address-holdout-06",
+      "status": "processed",
+      "baselineStatus": "processed",
+      "maskedRegionCount": 1,
+      "baselineMaskedRegionCount": 1,
+      "maskedRegionCountMatch": true,
+      "textMatch": true,
+      "clientTexts": [
+        "Meera ili | Flat 142,Salt Lake, Kolkata -700064",
+        "Shipping address"
+      ],
+      "baseTexts": [
+        "Meera ili | Flat 142,Salt Lake, Kolkata -700064",
+        "Shipping address"
+      ],
+      "timingMs": {
+        "detect": 22.59999999962747,
+        "recognize": 117.5,
+        "total": 7371.394800000002
+      },
+      "baselineTimingMs": {
+        "detect": 5012.779999999999,
+        "recognize": 653.2907999999952,
+        "total": 5937.646000000001
+      }
+    },
+    {
+      "id": "address-holdout-07",
+      "status": "processed",
+      "baselineStatus": "processed",
+      "maskedRegionCount": 1,
+      "baselineMaskedRegionCount": 1,
+      "maskedRegionCountMatch": true,
+      "textMatch": true,
+      "clientTexts": [
+        "149 willowmere Ave, Ashcombe 77778",
+        "Shipping address"
+      ],
+      "baseTexts": [
+        "149 willowmere Ave, Ashcombe 77778",
+        "Shipping address"
+      ],
+      "timingMs": {
+        "detect": 98.10000000149012,
+        "recognize": 101.5,
+        "total": 7009.488799999999
+      },
+      "baselineTimingMs": {
+        "detect": 4911.238700000002,
+        "recognize": 652.8199000000022,
+        "total": 5864.819100000001
+      }
+    },
+    {
+      "id": "address-holdout-08",
+      "status": "processed",
+      "baselineStatus": "processed",
+      "maskedRegionCount": 1,
+      "baselineMaskedRegionCount": 1,
+      "maskedRegionCountMatch": true,
+      "textMatch": true,
+      "clientTexts": [
+        "Ishita Bose | 156 Foxglove Terrace, Bellcross 88889",
+        "Shipping address"
+      ],
+      "baseTexts": [
+        "Ishita Bose | 156 Foxglove Terrace, Bellcross 88889",
+        "Shipping address"
+      ],
+      "timingMs": {
+        "detect": 118.20000000111759,
+        "recognize": 101.70000000111759,
+        "total": 8578.5743
+      },
+      "baselineTimingMs": {
+        "detect": 4555.964899999999,
+        "recognize": 767.8758999999991,
+        "total": 5694.151900000004
+      }
+    },
+    {
+      "id": "address-holdout-09",
+      "status": "processed",
+      "baselineStatus": "processed",
+      "maskedRegionCount": 2,
+      "baselineMaskedRegionCount": 2,
+      "maskedRegionCountMatch": true,
+      "textMatch": true,
+      "clientTexts": [
+        "Shipping address"
+      ],
+      "baseTexts": [
+        "Shipping address"
+      ],
+      "timingMs": {
+        "detect": 80.40000000037253,
+        "recognize": 47.5,
+        "total": 4156.1814999999915
+      },
+      "baselineTimingMs": {
+        "detect": 5213.272999999994,
+        "recognize": 163.3932000000059,
+        "total": 5671.185899999997
+      }
+    },
+    {
+      "id": "phone-tuning-00",
+      "status": "processed",
+      "baselineStatus": "processed",
+      "maskedRegionCount": 1,
+      "baselineMaskedRegionCount": 1,
+      "maskedRegionCountMatch": true,
+      "textMatch": true,
+      "clientTexts": [
+        "910000000",
+        "Shipping address"
+      ],
+      "baseTexts": [
+        "910000000",
+        "Shipping address"
+      ],
+      "timingMs": {
+        "detect": 95.19999999925494,
+        "recognize": 86.70000000111759,
+        "total": 4750.823399999994
+      },
+      "baselineTimingMs": {
+        "detect": 4962.718000000001,
+        "recognize": 279.5564000000013,
+        "total": 5513.881899999993
+      }
+    },
+    {
+      "id": "phone-tuning-01",
+      "status": "processed",
+      "baselineStatus": "processed",
+      "maskedRegionCount": 1,
+      "baselineMaskedRegionCount": 1,
+      "maskedRegionCountMatch": true,
+      "textMatch": true,
+      "clientTexts": [
+        "+91 9187654321",
+        "Shipping address"
+      ],
+      "baseTexts": [
+        "+91 9187654321",
+        "Shipping address"
+      ],
+      "timingMs": {
+        "detect": 93.70000000111759,
+        "recognize": 88.19999999925494,
+        "total": 5033.751399999994
+      },
+      "baselineTimingMs": {
+        "detect": 5614.993000000002,
+        "recognize": 407.1817999999912,
+        "total": 6369.355500000005
+      }
+    },
+    {
+      "id": "phone-tuning-02",
+      "status": "processed",
+      "baselineStatus": "processed",
+      "maskedRegionCount": 1,
+      "baselineMaskedRegionCount": 1,
+      "maskedRegionCountMatch": true,
+      "textMatch": true,
+      "clientTexts": [
+        "+919275308642",
+        "Shipping address"
+      ],
+      "baseTexts": [
+        "+919275308642",
+        "Shipping address"
+      ],
+      "timingMs": {
+        "detect": 95.29999999888241,
+        "recognize": 89.89999999850988,
+        "total": 5551.997300000003
+      },
+      "baselineTimingMs": {
+        "detect": 5176.6108000000095,
+        "recognize": 390.7600999999995,
+        "total": 6000.077600000004
+      }
+    },
+    {
+      "id": "phone-tuning-03",
+      "status": "processed",
+      "baselineStatus": "processed",
+      "maskedRegionCount": 1,
+      "baselineMaskedRegionCount": 1,
+      "maskedRegionCountMatch": true,
+      "textMatch": true,
+      "clientTexts": [
+        "09362962963",
+        "Shipping address"
+      ],
+      "baseTexts": [
+        "09362962963",
+        "Shipping address"
+      ],
+      "timingMs": {
+        "detect": 93,
+        "recognize": 84.59999999962747,
+        "total": 5271.4187999999995
+      },
+      "baselineTimingMs": {
+        "detect": 4949.970199999996,
+        "recognize": 363.64710000000196,
+        "total": 5589.630900000004
+      }
+    },
+    {
+      "id": "phone-tuning-04",
+      "status": "processed",
+      "baselineStatus": "processed",
+      "maskedRegionCount": 1,
+      "baselineMaskedRegionCount": 1,
+      "maskedRegionCountMatch": true,
+      "textMatch": true,
+      "clientTexts": [
+        "94506-17284",
+        "Shipping address"
+      ],
+      "baseTexts": [
+        "94506-17284",
+        "Shipping address"
+      ],
+      "timingMs": {
+        "detect": 95.29999999888241,
+        "recognize": 86.69999999925494,
+        "total": 4865.0092
+      },
+      "baselineTimingMs": {
+        "detect": 5388.546399999992,
+        "recognize": 318.39670000001206,
+        "total": 6003.294000000009
+      }
+    },
+    {
+      "id": "phone-tuning-05",
+      "status": "processed",
+      "baselineStatus": "processed",
+      "maskedRegionCount": 1,
+      "baselineMaskedRegionCount": 1,
+      "maskedRegionCountMatch": true,
+      "textMatch": true,
+      "clientTexts": [
+        "95382 | 71605",
+        "Shipping address"
+      ],
+      "baseTexts": [
+        "95382 | 71605",
+        "Shipping address"
+      ],
+      "timingMs": {
+        "detect": 95.40000000037253,
+        "recognize": 120.20000000111759,
+        "total": 4812.2019
+      },
+      "baselineTimingMs": {
+        "detect": 5225.626100000009,
+        "recognize": 325.1072000000131,
+        "total": 5822.287400000001
+      }
+    },
+    {
+      "id": "phone-holdout-06",
+      "status": "processed",
+      "baselineStatus": "processed",
+      "maskedRegionCount": 1,
+      "baselineMaskedRegionCount": 1,
+      "maskedRegionCountMatch": true,
+      "textMatch": true,
+      "clientTexts": [
+        "+91 9625925926",
+        "Shipping address"
+      ],
+      "baseTexts": [
+        "+91 9625925926",
+        "Shipping address"
+      ],
+      "timingMs": {
+        "detect": 92.59999999962747,
+        "recognize": 84.79999999888241,
+        "total": 5271.827700000009
+      },
+      "baselineTimingMs": {
+        "detect": 5172.058800000013,
+        "recognize": 359.44430000000284,
+        "total": 5829.929500000013
+      }
+    },
+    {
+      "id": "phone-holdout-07",
+      "status": "processed",
+      "baselineStatus": "processed",
+      "maskedRegionCount": 1,
+      "baselineMaskedRegionCount": 1,
+      "maskedRegionCountMatch": true,
+      "textMatch": true,
+      "clientTexts": [
+        "+919713580247",
+        "Shipping address"
+      ],
+      "baseTexts": [
+        "+919713580247",
+        "Shipping address"
+      ],
+      "timingMs": {
+        "detect": 97.90000000037253,
+        "recognize": 88.79999999888241,
+        "total": 5734.4100000000035
+      },
+      "baselineTimingMs": {
+        "detect": 4946.4475999999995,
+        "recognize": 355.7011000000057,
+        "total": 5584.1253
+      }
+    },
+    {
+      "id": "phone-holdout-08",
+      "status": "processed",
+      "baselineStatus": "processed",
+      "maskedRegionCount": 1,
+      "baselineMaskedRegionCount": 1,
+      "maskedRegionCountMatch": true,
+      "textMatch": true,
+      "clientTexts": [
+        "09801234568",
+        "Shipping address"
+      ],
+      "baseTexts": [
+        "09801234568",
+        "Shipping address"
+      ],
+      "timingMs": {
+        "detect": 95,
+        "recognize": 59.30000000074506,
+        "total": 5304.558700000009
+      },
+      "baselineTimingMs": {
+        "detect": 5177.985099999991,
+        "recognize": 293.9462000000058,
+        "total": 5765.534299999999
+      }
+    },
+    {
+      "id": "phone-holdout-09",
+      "status": "processed",
+      "baselineStatus": "processed",
+      "maskedRegionCount": 1,
+      "baselineMaskedRegionCount": 1,
+      "maskedRegionCountMatch": true,
+      "textMatch": true,
+      "clientTexts": [
+        "98888 | -88889",
+        "Shipping address"
+      ],
+      "baseTexts": [
+        "98888 | -88889",
+        "Shipping address"
+      ],
+      "timingMs": {
+        "detect": 24.700000001117587,
+        "recognize": 160.60000000149012,
+        "total": 5081.20610000001
+      },
+      "baselineTimingMs": {
+        "detect": 5339.06749999999,
+        "recognize": 348.8691000000108,
+        "total": 5951.974099999992
+      }
+    },
+    {
+      "id": "email-tuning-00",
+      "status": "processed",
+      "baselineStatus": "processed",
+      "maskedRegionCount": 3,
+      "baselineMaskedRegionCount": 3,
+      "maskedRegionCountMatch": true,
+      "textMatch": true,
+      "clientTexts": [
+        "+91 9953086420",
+        "240 Vault Lane, Testvill 00001",
+        "Shipping address",
+        "priya.sharma0@example-mail-0.test"
+      ],
+      "baseTexts": [
+        "+91 9953086420",
+        "240 Vault Lane, Testvill 00001",
+        "Shipping address",
+        "priya.sharma0@example-mail-0.test"
+      ],
+      "timingMs": {
+        "detect": 27.199999999254942,
+        "recognize": 187.09999999962747,
+        "total": 10463.362099999984
+      },
+      "baselineTimingMs": {
+        "detect": 4859.342800000013,
+        "recognize": 1089.5984000000026,
+        "total": 6291.722200000004
+      }
+    },
+    {
+      "id": "email-tuning-01",
+      "status": "processed",
+      "baselineStatus": "processed",
+      "maskedRegionCount": 1,
+      "baselineMaskedRegionCount": 1,
+      "maskedRegionCountMatch": true,
+      "textMatch": true,
+      "clientTexts": [
+        "Shipping address",
+        "rohan.verma1@sample-inbox-1.test"
+      ],
+      "baseTexts": [
+        "Shipping address",
+        "rohan.verma1@sample-inbox-1.test"
+      ],
+      "timingMs": {
+        "detect": 95,
+        "recognize": 99.89999999850988,
+        "total": 6573.695299999992
+      },
+      "baselineTimingMs": {
+        "detect": 5376.283100000001,
+        "recognize": 658.7685999999812,
+        "total": 6429.335300000006
+      }
+    },
+    {
+      "id": "email-tuning-02",
+      "status": "processed",
+      "baselineStatus": "processed",
+      "maskedRegionCount": 1,
+      "baselineMaskedRegionCount": 1,
+      "maskedRegionCountMatch": true,
+      "textMatch": true,
+      "clientTexts": [
+        "Shipping address",
+        "ananya.iyer2@mockdomain-2.test"
+      ],
+      "baseTexts": [
+        "Shipping address",
+        "ananya.iyer2@mockdomain-2.test"
+      ],
+      "timingMs": {
+        "detect": 95.59999999962747,
+        "recognize": 97.39999999850988,
+        "total": 6719.680399999983
+      },
+      "baselineTimingMs": {
+        "detect": 5342.377099999983,
+        "recognize": 582.2271999999939,
+        "total": 6228.348499999993
+      }
+    },
+    {
+      "id": "email-tuning-03",
+      "status": "processed",
+      "baselineStatus": "processed",
+      "maskedRegionCount": 1,
+      "baselineMaskedRegionCount": 1,
+      "maskedRegionCountMatch": true,
+      "textMatch": true,
+      "clientTexts": [
+        "Shipping address",
+        "karan.mehta3@ | testcorp-3.test"
+      ],
+      "baseTexts": [
+        "Shipping address",
+        "karan.mehta3@ | testcorp-3.test"
+      ],
+      "timingMs": {
+        "detect": 91.19999999925494,
+        "recognize": 135,
+        "total": 6340.9859
+      },
+      "baselineTimingMs": {
+        "detect": 4934.630499999999,
+        "recognize": 466.5501000000222,
+        "total": 5666.0083999999915
+      }
+    },
+    {
+      "id": "email-tuning-04",
+      "status": "processed",
+      "baselineStatus": "processed",
+      "maskedRegionCount": 0,
+      "baselineMaskedRegionCount": 0,
+      "maskedRegionCountMatch": true,
+      "textMatch": true,
+      "clientTexts": [
+        "Shipping address",
+        "divyanair4@examle-mil-4test"
+      ],
+      "baseTexts": [
+        "Shipping address",
+        "divyanair4@examle-mil-4test"
+      ],
+      "timingMs": {
+        "detect": 91.90000000037253,
+        "recognize": 84.40000000037253,
+        "total": 6235.275200000004
+      },
+      "baselineTimingMs": {
+        "detect": 5367.708000000013,
+        "recognize": 471.2460999999894,
+        "total": 6191.972199999989
+      }
+    },
+    {
+      "id": "email-tuning-05",
+      "status": "processed",
+      "baselineStatus": "processed",
+      "maskedRegionCount": 1,
+      "baselineMaskedRegionCount": 1,
+      "maskedRegionCountMatch": true,
+      "textMatch": true,
+      "clientTexts": [
+        "Shipping address",
+        "arjun.rao5@sample-inbox-5.test"
+      ],
+      "baseTexts": [
+        "Shipping address",
+        "arjun.rao5@sample-inbox-5.test"
+      ],
+      "timingMs": {
+        "detect": 43,
+        "recognize": 82.5,
+        "total": 6405.6000999999815
+      },
+      "baselineTimingMs": {
+        "detect": 4938.233500000002,
+        "recognize": 464.68760000000475,
+        "total": 5693.636999999988
+      }
+    },
+    {
+      "id": "email-holdout-06",
+      "status": "processed",
+      "baselineStatus": "processed",
+      "maskedRegionCount": 1,
+      "baselineMaskedRegionCount": 1,
+      "maskedRegionCountMatch": true,
+      "textMatch": true,
+      "clientTexts": [
+        "Shipping address",
+        "meera.pilai@mockdomain6.tet"
+      ],
+      "baseTexts": [
+        "Shipping address",
+        "meera.pilai@mockdomain6.tet"
+      ],
+      "timingMs": {
+        "detect": 23.299999998882413,
+        "recognize": 81.79999999888241,
+        "total": 6259.864899999986
+      },
+      "baselineTimingMs": {
+        "detect": 5022.686099999992,
+        "recognize": 509.3738000000012,
+        "total": 5815.343699999998
+      }
+    },
+    {
+      "id": "email-holdout-07",
+      "status": "processed",
+      "baselineStatus": "processed",
+      "maskedRegionCount": 1,
+      "baselineMaskedRegionCount": 1,
+      "maskedRegionCountMatch": true,
+      "textMatch": true,
+      "clientTexts": [
+        "Shipping address",
+        "vikram.shah7@ | testcorp-7.test"
+      ],
+      "baseTexts": [
+        "Shipping address",
+        "vikram.shah7@ | testcorp-7.test"
+      ],
+      "timingMs": {
+        "detect": 26.699999999254942,
+        "recognize": 91,
+        "total": 6330.866800000018
+      },
+      "baselineTimingMs": {
+        "detect": 5038.27429999999,
+        "recognize": 446.80469999997877,
+        "total": 5747.412000000011
+      }
+    },
+    {
+      "id": "email-holdout-08",
+      "status": "processed",
+      "baselineStatus": "processed",
+      "maskedRegionCount": 3,
+      "baselineMaskedRegionCount": 3,
+      "maskedRegionCountMatch": true,
+      "textMatch": true,
+      "clientTexts": [
+        "+91 9754320988",
+        "296 Foxglove Terace, Bellcross 88889",
+        "Shipping address",
+        "ishita.bose8@example-mail-8.test"
+      ],
+      "baseTexts": [
+        "+91 9754320988",
+        "296 Foxglove Terace, Bellcross 88889",
+        "Shipping address",
+        "ishita.bose8@example-mail-8.test"
+      ],
+      "timingMs": {
+        "detect": 27,
+        "recognize": 115.09999999776483,
+        "total": 10621.150900000008
+      },
+      "baselineTimingMs": {
+        "detect": 4819.961299999995,
+        "recognize": 1151.939400000003,
+        "total": 6251.366699999984
+      }
+    },
+    {
+      "id": "email-holdout-09",
+      "status": "processed",
+      "baselineStatus": "processed",
+      "maskedRegionCount": 1,
+      "baselineMaskedRegionCount": 1,
+      "maskedRegionCountMatch": true,
+      "textMatch": true,
+      "clientTexts": [
+        "Shipping address",
+        "aditya.kulkarni9@sample-inbox-9.test"
+      ],
+      "baseTexts": [
+        "Shipping address",
+        "aditya.kulkarni9@sample-inbox-9.test"
+      ],
+      "timingMs": {
+        "detect": 40.5,
+        "recognize": 58.000000001862645,
+        "total": 7234.884900000005
+      },
+      "baselineTimingMs": {
+        "detect": 5406.214899999992,
+        "recognize": 709.9527999999991,
+        "total": 6463.436999999976
+      }
+    },
+    {
+      "id": "ambiguous-tuning-00",
+      "status": "processed",
+      "baselineStatus": "processed",
+      "maskedRegionCount": 1,
+      "baselineMaskedRegionCount": 1,
+      "maskedRegionCountMatch": true,
+      "textMatch": true,
+      "clientTexts": [
+        "Order #9876543210",
+        "Shipping address"
+      ],
+      "baseTexts": [
+        "Order #9876543210",
+        "Shipping address"
+      ],
+      "timingMs": {
+        "detect": 20.59999999962747,
+        "recognize": 65.09999999962747,
+        "total": 5573.41889999999
+      },
+      "baselineTimingMs": {
+        "detect": 4865.87089999998,
+        "recognize": 380.12330000000657,
+        "total": 5530.788300000015
+      }
+    },
+    {
+      "id": "ambiguous-tuning-01",
+      "status": "processed",
+      "baselineStatus": "processed",
+      "maskedRegionCount": 1,
+      "baselineMaskedRegionCount": 1,
+      "maskedRegionCountMatch": true,
+      "textMatch": true,
+      "clientTexts": [
+        "Ref No. 4455667788",
+        "Shipping address"
+      ],
+      "baseTexts": [
+        "Ref No. 4455667788",
+        "Shipping address"
+      ],
+      "timingMs": {
+        "detect": 23.699999999254942,
+        "recognize": 82.20000000111759,
+        "total": 5638.896699999983
+      },
+      "baselineTimingMs": {
+        "detect": 5609.8168000000005,
+        "recognize": 457.1561999999976,
+        "total": 6429.371800000023
+      }
+    },
+    {
+      "id": "ambiguous-tuning-02",
+      "status": "processed",
+      "baselineStatus": "processed",
+      "maskedRegionCount": 0,
+      "baselineMaskedRegionCount": 0,
+      "maskedRegionCountMatch": true,
+      "textMatch": true,
+      "clientTexts": [
+        "Shipping address",
+        "The Old Mil Bakery, Founded 1958"
+      ],
+      "baseTexts": [
+        "Shipping address",
+        "The Old Mil Bakery, Founded 1958"
+      ],
+      "timingMs": {
+        "detect": 91.5,
+        "recognize": 57.100000001490116,
+        "total": 6895.237299999979
+      },
+      "baselineTimingMs": {
+        "detect": 5309.3994999999995,
+        "recognize": 512.6867999999959,
+        "total": 6143.060100000002
+      }
+    },
+    {
+      "id": "ambiguous-tuning-03",
+      "status": "processed",
+      "baselineStatus": "processed",
+      "maskedRegionCount": 0,
+      "baselineMaskedRegionCount": 0,
+      "maskedRegionCountMatch": true,
+      "textMatch": true,
+      "clientTexts": [
+        "Riverside Bookstore & Cafe",
+        "Shipping address"
+      ],
+      "baseTexts": [
+        "Riverside Bookstore & Cafe",
+        "Shipping address"
+      ],
+      "timingMs": {
+        "detect": 80.29999999888241,
+        "recognize": 56.20000000111759,
+        "total": 6123.539100000024
+      },
+      "baselineTimingMs": {
+        "detect": 4918.664199999999,
+        "recognize": 443.26579999999376,
+        "total": 5682.625300000014
+      }
+    },
+    {
+      "id": "ambiguous-holdout-04",
+      "status": "processed",
+      "baselineStatus": "processed",
+      "maskedRegionCount": 0,
+      "baselineMaskedRegionCount": 0,
+      "maskedRegionCountMatch": true,
+      "textMatch": true,
+      "clientTexts": [
+        "@sample_user posted a review",
+        "Shipping address"
+      ],
+      "baseTexts": [
+        "@sample_user posted a review",
+        "Shipping address"
+      ],
+      "timingMs": {
+        "detect": 70.09999999962747,
+        "recognize": 57.40000000037253,
+        "total": 6365.394
+      },
+      "baselineTimingMs": {
+        "detect": 5084.0859000000055,
+        "recognize": 534.2856000000029,
+        "total": 5943.32150000002
+      }
+    },
+    {
+      "id": "ambiguous-holdout-05",
+      "status": "processed",
+      "baselineStatus": "processed",
+      "maskedRegionCount": 0,
+      "baselineMaskedRegionCount": 0,
+      "maskedRegionCountMatch": true,
+      "textMatch": true,
+      "clientTexts": [
+        "Contact @support_desk for help",
+        "Shipping address"
+      ],
+      "baseTexts": [
+        "Contact @support_desk for help",
+        "Shipping address"
+      ],
+      "timingMs": {
+        "detect": 136.60000000149012,
+        "recognize": 79.20000000111759,
+        "total": 6530.681299999997
+      },
+      "baselineTimingMs": {
+        "detect": 4853.943699999974,
+        "recognize": 526.8447999999917,
+        "total": 5734.165000000008
+      }
+    },
+    {
+      "id": "ambiguous-holdout-06",
+      "status": "processed",
+      "baselineStatus": "processed",
+      "maskedRegionCount": 0,
+      "baselineMaskedRegionCount": 0,
+      "maskedRegionCountMatch": true,
+      "textMatch": true,
+      "clientTexts": [
+        "Shipping address",
+        "Total: 411045 items in stock"
+      ],
+      "baseTexts": [
+        "Shipping address",
+        "Total: 411045 items in stock"
+      ],
+      "timingMs": {
+        "detect": 25.90000000037253,
+        "recognize": 85.79999999888241,
+        "total": 6209.2508999999845
+      },
+      "baselineTimingMs": {
+        "detect": 5441.671500000026,
+        "recognize": 476.8136999999988,
+        "total": 6182.958799999993
+      }
+    },
+    {
+      "id": "ambiguous-holdout-07",
+      "status": "processed",
+      "baselineStatus": "processed",
+      "maskedRegionCount": 0,
+      "baselineMaskedRegionCount": 0,
+      "maskedRegionCountMatch": true,
+      "textMatch": true,
+      "clientTexts": [
+        "Invoice total 560034.00",
+        "Shipping address"
+      ],
+      "baseTexts": [
+        "Invoice total 560034.00",
+        "Shipping address"
+      ],
+      "timingMs": {
+        "detect": 26.799999998882413,
+        "recognize": 54.600000001490116,
+        "total": 6255.388199999987
+      },
+      "baselineTimingMs": {
+        "detect": 4974.286400000012,
+        "recognize": 459.68189999999595,
+        "total": 5727.149399999995
+      }
+    },
+    {
+      "id": "benign-tuning-00",
+      "status": "processed",
+      "baselineStatus": "processed",
+      "maskedRegionCount": 0,
+      "baselineMaskedRegionCount": 0,
+      "maskedRegionCountMatch": true,
+      "textMatch": true,
+      "clientTexts": [
+        "Shipping address",
+        "Your order has shipped and willarrive within 35 busines days."
+      ],
+      "baseTexts": [
+        "Shipping address",
+        "Your order has shipped and willarrive within 35 busines days."
+      ],
+      "timingMs": {
+        "detect": 20.800000000745058,
+        "recognize": 91.80000000074506,
+        "total": 8845.388299999991
+      },
+      "baselineTimingMs": {
+        "detect": 5023.720499999996,
+        "recognize": 789.5485000000044,
+        "total": 6120.823799999984
+      }
+    },
+    {
+      "id": "benign-tuning-01",
+      "status": "processed",
+      "baselineStatus": "processed",
+      "maskedRegionCount": 0,
+      "baselineMaskedRegionCount": 0,
+      "maskedRegionCountMatch": true,
+      "textMatch": true,
+      "clientTexts": [
+        "Shipping address",
+        "Thank you for subscribing to our newsletter."
+      ],
+      "baseTexts": [
+        "Shipping address",
+        "Thank you for subscribing to our newsletter."
+      ],
+      "timingMs": {
+        "detect": 83,
+        "recognize": 50.09999999962747,
+        "total": 7241.644100000005
+      },
+      "baselineTimingMs": {
+        "detect": 5371.501500000013,
+        "recognize": 683.3103999999876,
+        "total": 6398.324599999993
+      }
+    },
+    {
+      "id": "benign-tuning-02",
+      "status": "processed",
+      "baselineStatus": "processed",
+      "maskedRegionCount": 0,
+      "baselineMaskedRegionCount": 0,
+      "maskedRegionCountMatch": true,
+      "textMatch": true,
+      "clientTexts": [
+        "Shipping address",
+        "This product is made from 100% recycled materials."
+      ],
+      "baseTexts": [
+        "Shipping address",
+        "This product is made from 100% recycled materials."
+      ],
+      "timingMs": {
+        "detect": 42.59999999962747,
+        "recognize": 67.09999999962747,
+        "total": 7751.592100000009
+      },
+      "baselineTimingMs": {
+        "detect": 5083.10070000001,
+        "recognize": 718.9965000000084,
+        "total": 6080.094600000011
+      }
+    },
+    {
+      "id": "benign-holdout-03",
+      "status": "processed",
+      "baselineStatus": "processed",
+      "maskedRegionCount": 0,
+      "baselineMaskedRegionCount": 0,
+      "maskedRegionCountMatch": true,
+      "textMatch": true,
+      "clientTexts": [
+        "Free returns within 30 days of delivery.",
+        "Shipping address"
+      ],
+      "baseTexts": [
+        "Free returns within 30 days of delivery.",
+        "Shipping address"
+      ],
+      "timingMs": {
+        "detect": 78.10000000149012,
+        "recognize": 80.50000000186265,
+        "total": 7074.1172999999835
+      },
+      "baselineTimingMs": {
+        "detect": 5539.641900000017,
+        "recognize": 660.4557999999961,
+        "total": 6564.56759999998
+      }
+    },
+    {
+      "id": "benign-holdout-04",
+      "status": "processed",
+      "baselineStatus": "processed",
+      "maskedRegionCount": 0,
+      "baselineMaskedRegionCount": 0,
+      "maskedRegionCountMatch": true,
+      "textMatch": true,
+      "clientTexts": [
+        "Our support team is available Monday through Friday.",
+        "Shipping address"
+      ],
+      "baseTexts": [
+        "Our support team is available Monday through Friday.",
+        "Shipping address"
+      ],
+      "timingMs": {
+        "detect": 20.800000000745058,
+        "recognize": 51.80000000074506,
+        "total": 7918.929599999974
+      },
+      "baselineTimingMs": {
+        "detect": 5207.296000000002,
+        "recognize": 756.0552000000025,
+        "total": 6234.2353
+      }
+    },
+    {
+      "id": "benign-holdout-05",
+      "status": "processed",
+      "baselineStatus": "processed",
+      "maskedRegionCount": 0,
+      "baselineMaskedRegionCount": 0,
+      "maskedRegionCountMatch": true,
+      "textMatch": true,
+      "clientTexts": [
+        "Battery life up to 12 hours on a single charge.",
+        "Shipping address"
+      ],
+      "baseTexts": [
+        "Battery life up to 12 hours on a single charge.",
+        "Shipping address"
+      ],
+      "timingMs": {
+        "detect": 80.09999999962747,
+        "recognize": 107,
+        "total": 7582.559800000046
+      },
+      "baselineTimingMs": {
+        "detect": 5307.709700000007,
+        "recognize": 628.2297000000253,
+        "total": 6290.997400000022
+      }
+    }
+  ]
+}

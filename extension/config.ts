@@ -9,3 +9,4 @@ export const PLANNER_URL = `${ORIGIN}/plan`;
 // the planner boundary; its output feeds redaction only. Reached best-effort -- if it is not
 // running, the scan still completes.
 export const ANALYZER_ORIGIN = `http://localhost:${ANALYZER_PORT}`;
+export const NAMED_PRADAN_URL = PRADAN_URL;

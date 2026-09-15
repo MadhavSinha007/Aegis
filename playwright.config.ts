@@ -7,6 +7,8 @@ process.env.PLAYWRIGHT_BROWSERS_PATH = resolve('.cache/ms-playwright');
 const port = process.env.E2E_PORT || '8171';
 export default defineConfig({
   testDir: './tests/e2e', timeout: 60_000, workers: 1, retries: 0,
+  // Keep Playwright cleanup away from the launcher's PID metadata and backend logs.
+  outputDir: 'test-results/e2e-artifacts',
   reporter: [['list'], ['json', { outputFile: 'test-results/results.json' }]],
   use: { baseURL: `http://localhost:${port}`, trace: 'retain-on-failure' },
   webServer: {

@@ -1,0 +1,95 @@
+import { beforeEach, expect, it, vi } from 'vitest';
+vi.mock('../extension/browser-tools', () => ({
+  observeBrowser: vi.fn(async () => ({ url: 'https://example.com', elements: [] })),
+  executeBrowserAction: vi.fn(async () => 'Clicked Continue'),
+  needsBrowserConfirmation: (a: any) => a.kind === 'click',
+  describeBrowserAction: () => 'Click Continue on example.com',
+}));
+import { runBrowserChat, answerBrowserConfirmation, cancelBrowserChat } from '../extension/browser-agent';
+import { executeBrowserAction, observeBrowser } from '../extension/browser-tools';
+const calls: string[] = [];
+let nextAction: any;
+let completeAfterAction = false;
+let observed: any;
+beforeEach(() => {
+  vi.clearAllMocks(); calls.length = 0; completeAfterAction = false;
+  observed = { tabId: 2, url: 'https://example.com', elements: [], pageRoles: [] };
+  vi.mocked(observeBrowser).mockImplementation(async (session: any) => {
+    session.tabId = observed.tabId;
+    session.observation = observed;
+    return observed;
+  });
+  vi.stubGlobal('chrome', { runtime: { id: 'test-extension' } });
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    calls.push(url);
+    const data = url.endsWith('/start') ? { runId: 'run' }
+      : url.endsWith('/plan') ? { action: nextAction, completeAfterAction }
+      : url.endsWith('/finish') ? { reply: 'Stopped', history: [], provider: 'qwen-local' } : {};
+    return { ok: true, json: async () => data };
+  }));
+});
+
+it('hands a structurally proven login form to the encrypted credential pipeline', async () => {
+  nextAction = { kind: 'observe' };
+  observed = { tabId: 7, url: '', elements: [], pageRoles: ['login_form'] };
+  const handoff = vi.fn();
+  await runBrowserChat({ sender: { tab: { id: 99 } }, postMessage: vi.fn() } as any,
+    'chat', 'log in', vi.fn(), { onLoginForm: handoff });
+  expect(handoff).toHaveBeenCalledWith(7);
+  expect(executeBrowserAction).not.toHaveBeenCalled();
+  expect(calls.filter(url => url.endsWith('/plan'))).toHaveLength(1);
+});
+it('finishes a single open after the redirected landing page without planning again', async () => {
+  nextAction = { kind: 'open', url: 'https://chmapbrowse.issdc.gov.in/MapBrowse/' };
+  completeAfterAction = true;
+  vi.mocked(executeBrowserAction).mockResolvedValueOnce(
+    'Page loaded: https://idp.issdc.gov.in/auth/realms/issdc/protocol/openid-connect/auth?client_id=ch2browse',
+  );
+
+  await runBrowserChat({ postMessage: vi.fn() } as any, 'chat',
+    'open https://chmapbrowse.issdc.gov.in/MapBrowse/', vi.fn());
+
+  expect(calls.filter(url => url.endsWith('/plan'))).toHaveLength(1);
+  const finish = vi.mocked(fetch).mock.calls.find(([url]) => String(url).endsWith('/finish'));
+  expect(finish).toBeDefined();
+  const reply = JSON.parse(finish![1]!.body as string).reply;
+  expect(reply).toContain('Opened the requested page.');
+  expect(reply).toContain('idp.issdc.gov.in');
+});
+it('routes ordinary chat back to shared Qwen without observing the page', async () => {
+  nextAction = { kind: 'chat' };
+  const fallback = vi.fn();
+  await runBrowserChat({ postMessage: vi.fn() } as any, 'chat', 'hi', fallback);
+  expect(fallback).toHaveBeenCalledOnce();
+  expect(executeBrowserAction).not.toHaveBeenCalled();
+  expect(calls.some(u => u.endsWith('/cancel'))).toBe(true);
+});
+it('rejected confirmation never executes the proposed action', async () => {
+  nextAction = { kind: 'click', ref: '1' };
+  const port: any = { postMessage: (m: any) => {
+    if (m.type === 'BROWSER_CONFIRM_REQUEST') answerBrowserConfirmation(port, m.confirmId, false);
+  } };
+  await runBrowserChat(port, 'chat', 'click continue', vi.fn());
+  expect(executeBrowserAction).not.toHaveBeenCalled();
+  expect(calls.some(u => u.endsWith('/finish'))).toBe(true);
+});
+it('cancels pending approval and releases the backend lease', async () => {
+  nextAction = { kind: 'click', ref: '1' };
+  const port: any = { postMessage: (m: any) => {
+    if (m.type === 'BROWSER_CONFIRM_REQUEST') cancelBrowserChat(port);
+  } };
+  await runBrowserChat(port, 'chat', 'click continue', vi.fn());
+  expect(executeBrowserAction).not.toHaveBeenCalled();
+  expect(calls.some(u => u.endsWith('/cancel'))).toBe(true);
+});
+it('records completed actions in shared memory if a later step fails', async () => {
+  nextAction = { kind: 'open', url: 'https://example.com' };
+  vi.mocked(executeBrowserAction).mockImplementationOnce(async () => { nextAction = { kind: 'open', url: 'https://missing.test' }; return 'Page loaded: https://example.com'; });
+  vi.mocked(executeBrowserAction).mockRejectedValueOnce(new Error('Second page failed to load'));
+  await runBrowserChat({ postMessage: vi.fn() } as any, 'chat', 'open both sites', vi.fn());
+  const finish = vi.mocked(fetch).mock.calls.find(([url]) => String(url).endsWith('/finish'));
+  expect(finish).toBeDefined();
+  const reply = JSON.parse(finish![1]!.body as string).reply;
+  expect(reply).toContain('Second page failed');
+  expect(reply).toContain('Page loaded: https://example.com');
+});

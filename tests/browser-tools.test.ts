@@ -1,0 +1,286 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { safeBrowserUrl, needsBrowserConfirmation, observeBrowser, observeDocument, executeBrowserAction, actOnDocument, describeBrowserAction, type BrowserSession } from '../extension/browser-tools';
+
+function documentFixture() {
+  class Control {
+    tagName = 'BUTTON'; isConnected = true; id = ''; className = ''; innerText = 'Save'; type = 'text';
+    attrs: Record<string, string> = {}; form: any = null;
+    getAttribute(name: string) { return this.attrs[name] ?? null; }
+    hasAttribute(name: string) { return name in this.attrs; }
+    getBoundingClientRect() { return { width: 20, height: 20 }; }
+    closest() { return null; }
+    click = vi.fn(); focus = vi.fn(); dispatchEvent = vi.fn((_event: unknown) => true);
+  }
+  const node = new Control();
+  const doc = { URL: 'https://example.com/account', querySelectorAll: () => [node], createTreeWalker: () => ({ nextNode: () => null }) };
+  vi.stubGlobal('document', doc); vi.stubGlobal('HTMLElement', Control); vi.stubGlobal('HTMLInputElement', Control);
+  vi.stubGlobal('HTMLTextAreaElement', class {}); vi.stubGlobal('HTMLSelectElement', class {});
+  vi.stubGlobal('getComputedStyle', () => ({ display: 'block', visibility: 'visible' }));
+  vi.stubGlobal('NodeFilter', { SHOW_TEXT: 4 });
+  vi.stubGlobal('KeyboardEvent', class { constructor(public type: string, public options: any) {} });
+  return { node, doc };
+}
+
+afterEach(() => vi.unstubAllGlobals());
+describe('browser tool boundaries', () => {
+  it.each(['label', 'href', 'type', 'form', 'url'])('rejects an observed node whose %s meaning changes', changed => {
+    const { node, doc } = documentFixture();
+    const ref = observeDocument().elements[0].ref;
+    if (changed === 'label') node.innerText = 'Delete account';
+    if (changed === 'href') node.attrs.href = '/delete';
+    if (changed === 'type') node.attrs.type = 'submit';
+    if (changed === 'form') node.form = { id: 'delete', action: '/delete', getAttribute: () => '/delete' };
+    if (changed === 'url') doc.URL = 'https://example.com/delete';
+    expect(() => actOnDocument({ kind: 'click', ref })).toThrow(/Stale/);
+    expect(node.click).not.toHaveBeenCalled();
+  });
+  it('normalizes Space and activates buttons', () => {
+    const { node } = documentFixture(); const ref = observeDocument().elements[0].ref;
+    expect(actOnDocument({ kind: 'press', ref, text: 'Space' })).toContain('activated');
+    expect(node.dispatchEvent.mock.calls[0][0]).toMatchObject({ options: { key: ' ' } });
+    expect(node.click).toHaveBeenCalledOnce();
+  });
+  it.each([
+    ['/ch2', '', 'chandrayaan_2'],
+    ['/ch2/protected/payload.xhtml', 'Browse and Download', 'browse_download'],
+    ['/auth/login', 'Login/Signup', 'login_link'],
+  ])('maps PRADAN control %s to a safe semantic role', (href, text, expected) => {
+    const { node } = documentFixture();
+    node.tagName = 'A'; node.attrs.href = href; node.innerText = text;
+    expect(observeDocument().elements[0].label).toBe(expected);
+  });
+  it('reports only a structural login-form role and never exposes a password ref', () => {
+    const { node } = documentFixture();
+    node.tagName = 'INPUT'; node.attrs.name = 'username'; node.attrs.type = 'text';
+    const password = Object.assign(Object.create(Object.getPrototypeOf(node)), node, {
+      attrs: { name: 'password', type: 'password' }, click: vi.fn(), focus: vi.fn(), dispatchEvent: vi.fn(() => true),
+    });
+    const submit = Object.assign(Object.create(Object.getPrototypeOf(node)), node, {
+      tagName: 'BUTTON', innerText: 'Sign In', attrs: { type: 'submit' }, click: vi.fn(), focus: vi.fn(), dispatchEvent: vi.fn(() => true),
+    });
+    vi.stubGlobal('document', { ...document, URL: 'https://example.com/login', querySelectorAll: () => [node, password, submit] });
+    const result = observeDocument();
+    expect(result.pageRoles).toEqual(['login_form']);
+    expect(result.elements).toHaveLength(1);
+    expect(result.elements.every(element => element.tag !== 'input')).toBe(true);
+  });
+  it('recognizes an ISSDC-style SSO form whose username input has a generic id, without exposing credential refs', () => {
+    const { node } = documentFixture();
+    node.tagName = 'INPUT'; node.id = 'principal'; node.attrs.type = 'text';
+    const password = Object.assign(Object.create(Object.getPrototypeOf(node)), node, {
+      id: 'secret', attrs: { type: 'password' }, click: vi.fn(), dispatchEvent: vi.fn(() => true),
+    });
+    const submit = Object.assign(Object.create(Object.getPrototypeOf(node)), node, {
+      tagName: 'BUTTON', innerText: 'Sign In', attrs: { type: 'submit' }, click: vi.fn(), dispatchEvent: vi.fn(() => true),
+    });
+    vi.stubGlobal('document', { ...document, URL: 'https://idp.issdc.gov.in/auth/realms/issdc/protocol/openid-connect/auth',
+      querySelectorAll: () => [node, password, submit] });
+    const result = observeDocument();
+    expect(result.pageRoles).toEqual(['login_form']);
+    expect(result.elements.every(element => element.tag !== 'input')).toBe(true);
+    expect(JSON.stringify(result)).not.toContain('principal');
+  });
+  it('submits form inputs on Enter unless the page cancels keydown', () => {
+    const { node } = documentFixture(); node.tagName = 'INPUT';
+    const requestSubmit = vi.fn(); node.form = { id: 'search', action: '/search', getAttribute: () => null, requestSubmit };
+    const ref = observeDocument().elements[0].ref;
+    expect(actOnDocument({ kind: 'press', ref, text: 'Enter' })).toContain('submission');
+    expect(requestSubmit).toHaveBeenCalledOnce();
+    node.dispatchEvent.mockReturnValue(false);
+    expect(actOnDocument({ kind: 'press', ref, text: 'Enter' })).toContain('canceled');
+    expect(requestSubmit).toHaveBeenCalledOnce();
+  });
+  it('bounds total serialized observation with large escaped content', async () => {
+    const tabs = Array.from({ length: 20 }, (_, id) => ({ id, title: '\\"'.repeat(1000), url: `https://example.com/${'a'.repeat(4000)}` }));
+    vi.stubGlobal('chrome', { tabs: { query: vi.fn().mockResolvedValue(tabs), get: vi.fn().mockResolvedValue(tabs[0]) }, scripting: { executeScript: vi.fn().mockResolvedValue([{ result: { text: '\\"'.repeat(5000), elements: Array.from({ length: 80 }, (_, i) => ({ ref: `ref:${i}`, tag: 'input', type: 'text', label: '\\"'.repeat(500) })) } }]) } });
+    expect(JSON.stringify(await observeBrowser({ tabId: 0 })).length).toBeLessThanOrEqual(14000);
+  });
+  it('shows the destination, element and supplied text in confirmation', () => {
+    const description = describeBrowserAction({ kind: 'fill', ref: 'r1', text: 'Alice' }, { observation: { title: 'Account', url: 'https://example.com/account', text: '', tabs: [], elements: [{ ref: 'r1', tag: 'input', type: 'text', label: 'Full name' }] } });
+    expect(description).toContain('https://example.com/account'); expect(description).toContain('Full name'); expect(description).toContain('Alice');
+  });
+  it('identifies the tab title and destination when closing', () => {
+    const description = describeBrowserAction({ kind: 'close_tab' }, { tabId: 7, observation: { title: 'Billing', url: 'https://example.com/billing', text: '', elements: [], tabs: [{ tabId: 7, title: 'Billing', url: 'https://example.com/billing' }] } });
+    expect(description).toContain('tab 7: Billing'); expect(description).toContain('https://example.com/billing');
+  });
+  it.each(['close_tab', 'switch_tab', 'reload', 'click'])('does not mutate %s after lookup cancellation', async kind => {
+    const controller = new AbortController(); const mutation = vi.fn();
+    vi.stubGlobal('chrome', { tabs: { get: vi.fn(async () => { controller.abort(); return { id: 2, url: 'https://example.com' }; }), update: mutation, remove: mutation, reload: mutation }, scripting: { executeScript: mutation } });
+    await expect(executeBrowserAction({ kind, tabId: 2, ref: 'r1' }, { tabId: 2 }, undefined, controller.signal)).rejects.toThrow(/canceled/);
+    expect(mutation).not.toHaveBeenCalled();
+  });
+  it('does not dispatch navigation after cancellation during tab lookup', async () => {
+    const controller = new AbortController(); const update = vi.fn();
+    vi.stubGlobal('chrome', { tabs: { get: vi.fn(async () => { controller.abort(); return { id: 2, url: 'https://example.com' }; }), update } });
+    await expect(executeBrowserAction({ kind: 'navigate', url: 'https://example.org' }, { tabId: 2 }, undefined, controller.signal)).rejects.toThrow();
+    expect(update).not.toHaveBeenCalled();
+  });
+  it.each(['javascript:alert(1)', 'chrome://settings', 'file:///tmp/a', 'https://u:p@example.com', 'https://chromewebstore.google.com/detail/a', 'https://chrome.google.com/webstore/a'])('rejects unsafe URL %s', url => {
+    expect(() => safeBrowserUrl(url)).toThrow();
+  });
+  it('allows ordinary HTTP pages', () => expect(safeBrowserUrl('https://example.com')).toBe('https://example.com/'));
+  it('requires confirmation for every DOM mutation, close, and download', () => {
+    for (const kind of ['click', 'fill', 'select', 'press', 'close_tab', 'download']) expect(needsBrowserConfirmation({ kind })).toBe(true);
+    for (const kind of ['observe', 'open', 'scroll', 'navigate']) expect(needsBrowserConfirmation({ kind })).toBe(false);
+  });
+  it('describes a download with filename, type, and source -- before it runs', () => {
+    const description = describeBrowserAction({ kind: 'download', ref: 'r1' }, {
+      observation: {
+        title: '', url: '', text: '', tabs: [],
+        elements: [{ ref: 'r1', tag: 'a', type: '', label: 'link', downloadName: 'chandrayaan2_map.csv', downloadType: 'CSV file', downloadHref: 'https://pradan.example/files/chandrayaan2_map.csv' }],
+      },
+    });
+    expect(description).toContain('chandrayaan2_map.csv');
+    expect(description).toContain('CSV file');
+    expect(description).toContain('pradan.example');
+  });
+  it('recognizes a real PRADAN Chandrayaan-II FITS data product as a confirmed download target', () => {
+    const { node } = documentFixture();
+    node.tagName = 'A';
+    node.attrs.href = 'https://pradan.issdc.gov.in/ch2/protected/downloadData/POST_OD/isda_archive/ch2_bundle/cho_bundle/nop/cla_collection/cla/data/calibrated/2026/07/30/ch2_cla_l1_20260730T144823882_20260730T144827322.fits?class';
+    Object.assign(node, { href: node.attrs.href });
+    node.innerText = 'ch2_cla_l1_20260730T144823882_20260730T144827322.fits';
+    const element = observeDocument().elements[0];
+    expect(element.downloadName).toBe('ch2_cla_l1_20260730T144823882_20260730T144827322.fits');
+    expect(element.downloadType).toBe('FITS file');
+    expect(element.downloadHref).toContain('pradan.issdc.gov.in/ch2/protected/downloadData/');
+    expect(describeBrowserAction({ kind: 'download', ref: element.ref }, {
+      observation: { title: 'Chandrayaan-II', url: 'https://pradan.issdc.gov.in/ch2/protected/browse.xhtml?id=class', text: '', tabs: [], elements: [element] },
+    })).toContain('FITS file');
+  });
+  it('navigates successfully starting from a brand-new about:blank tab (a fresh tab is not "unavailable or protected")', async () => {
+    const update = vi.fn().mockResolvedValue(undefined);
+    // After navigate, the tab's URL has moved on -- the SAME mock get() reflects that for
+    // both the pre-navigate allowedTab() check and the post-navigate waitLoaded()/
+    // observeBrowser() calls inside executeBrowserAction, in call order.
+    const get = vi.fn()
+      .mockResolvedValueOnce({ id: 5, url: 'about:blank' })
+      .mockResolvedValue({ id: 5, url: 'https://example.com', status: 'complete' });
+    vi.stubGlobal('chrome', {
+      tabs: {
+        get, update,
+        query: vi.fn().mockResolvedValue([{ id: 5, active: true, url: 'https://example.com' }]),
+      },
+      scripting: { executeScript: vi.fn().mockResolvedValue([{ result: { text: '', elements: [] } }]) },
+    });
+    const session = { tabId: 5 };
+    const outcome = await executeBrowserAction({ kind: 'navigate', url: 'https://example.com' }, session);
+    expect(outcome).toBe('Page loaded.');
+    expect(update).toHaveBeenCalledWith(5, { url: 'https://example.com/' });
+  });
+  it('excludes chat and pins the selected web tab', async () => {
+    const session = {};
+    vi.stubGlobal('chrome', { tabs: { query: vi.fn().mockResolvedValue([{ id: 1, active: true, url: 'http://localhost:8171/' }, { id: 2, url: 'https://example.com', title: 'Example' }]), get: vi.fn().mockResolvedValue({ id: 2, url: 'https://example.com', title: 'Example' }) }, scripting: { executeScript: vi.fn().mockResolvedValue([{ result: { text: 'Hello', elements: [] } }]) } });
+    expect((await observeBrowser(session)).tabId).toBe(2);
+    expect(session).toHaveProperty('tabId', 2);
+  });
+  it('rejects unobserved element refs before invoking scripting', async () => {
+    const script = vi.fn();
+    vi.stubGlobal('chrome', { tabs: { get: vi.fn().mockResolvedValue({ id: 2, url: 'https://example.com' }) }, scripting: { executeScript: script } });
+    await expect(executeBrowserAction({ kind: 'click', ref: 'made-up' }, { tabId: 2 })).rejects.toThrow(/reference/i);
+    expect(script).not.toHaveBeenCalled();
+  });
+  it('rejects stale references from a replaced document', () => {
+    vi.stubGlobal('document', {});
+    vi.stubGlobal('__aegisBrowserRefs', { document: {}, refs: new Map([['r1', { isConnected: true }]]) });
+    expect(() => actOnDocument({ kind: 'click', ref: 'r1' })).toThrow(/Stale/);
+  });
+  it.each(['password', 'file', 'hidden'])('refuses protected %s controls even if a reference exists', type => {
+    const doc = {}; vi.stubGlobal('document', doc);
+    vi.stubGlobal('getComputedStyle', () => ({ display: 'block', visibility: 'visible' }));
+    const node = { isConnected: true, getBoundingClientRect: () => ({ width: 20, height: 20 }), closest: () => null, getAttribute: () => type };
+    vi.stubGlobal('__aegisBrowserRefs', { document: doc, refs: new Map([['r1', node]]) });
+    expect(() => actOnDocument({ kind: 'fill', ref: 'r1', text: 'secret' })).toThrow(/Protected/);
+  });
+  it('rejects invisible references before acting', () => {
+    const doc = {}; vi.stubGlobal('document', doc);
+    vi.stubGlobal('getComputedStyle', () => ({ display: 'none', visibility: 'visible' }));
+    vi.stubGlobal('__aegisBrowserRefs', { document: doc, refs: new Map([['r1', { isConnected: true, getBoundingClientRect: () => ({ width: 0, height: 0 }) }]]) });
+    expect(() => actOnDocument({ kind: 'click', ref: 'r1' })).toThrow(/visible/);
+  });
+
+  describe('download action (Part D: single confirmed download)', () => {
+    const downloadElement = { ref: 'dl1', tag: 'a', type: '', label: 'link', downloadName: 'chandrayaan2_terrain.csv', downloadType: 'CSV file', downloadHref: 'https://catalog.example/files/chandrayaan2_terrain.csv' };
+    function stubForDownload(searchResult: Array<{ id: number; filename: string; startTime: string; state?: string }>) {
+      const cancel = vi.fn().mockResolvedValue(undefined);
+      const search = vi.fn().mockResolvedValue(searchResult);
+      vi.stubGlobal('chrome', {
+        tabs: { get: vi.fn().mockResolvedValue({ id: 2, url: 'https://catalog.example/browse' }), query: vi.fn().mockResolvedValue([{ id: 2, active: true, url: 'https://catalog.example/browse' }]) },
+        scripting: {
+          executeScript: vi.fn()
+            .mockResolvedValueOnce([{ result: 'Download triggered.' }])
+            .mockResolvedValueOnce([{ result: { text: '', elements: [downloadElement] } }]),
+        },
+        downloads: { search, cancel },
+      });
+      return { search, cancel };
+    }
+    const session = (): BrowserSession => ({ tabId: 2, observation: { title: '', url: '', text: '', tabs: [], elements: [downloadElement] } });
+
+    it('rejects an element the observation never flagged as a downloadable file link', async () => {
+      const notDownloadable = { ref: 'x1', tag: 'a', type: '', label: 'link' };
+      vi.stubGlobal('chrome', { tabs: { get: vi.fn().mockResolvedValue({ id: 2, url: 'https://catalog.example/browse' }) } });
+      await expect(executeBrowserAction({ kind: 'download', ref: 'x1' },
+        { tabId: 2, observation: { title: '', url: '', text: '', tabs: [], elements: [notDownloadable] } },
+      )).rejects.toThrow(/not a recognised downloadable/i);
+    });
+
+    it('accepts a download whose actual filename matches what was confirmed', async () => {
+      const now = new Date().toISOString();
+      const { search } = stubForDownload([{ id: 9, filename: 'C:\\Users\\demo\\Downloads\\chandrayaan2_terrain.csv', startTime: now, state: 'complete' }]);
+      const outcome = await executeBrowserAction({ kind: 'download', ref: 'dl1' }, session());
+      expect(outcome).toContain('chandrayaan2_terrain.csv');
+      expect(search).toHaveBeenCalled();
+    });
+
+    it('RED TEAM: refuses and cancels a download whose actual filename does NOT match the confirmed one (a disguised/relabeled trigger)', async () => {
+      const now = new Date().toISOString();
+      const { cancel } = stubForDownload([{ id: 9, filename: 'C:\\Users\\demo\\Downloads\\unrelated_other_mission.zip', startTime: now, state: 'complete' }]);
+      await expect(executeBrowserAction({ kind: 'download', ref: 'dl1' }, session())).rejects.toThrow(/Refused.*does not match/i);
+      expect(cancel).toHaveBeenCalledWith(9);
+    });
+
+    it('RED TEAM (fingerprint): a download trigger whose href/label changed since it was observed and confirmed is refused as stale, before any click happens', () => {
+      const node = {
+        tagName: 'A', isConnected: true, id: '', className: '', innerText: 'Chandrayaan-2 Elevation Data',
+        attrs: { href: '/fixture/pradan-mock/download/chandrayaan2_elevation.csv' } as Record<string, string>,
+        form: null as null,
+        getAttribute(name: string) { return this.attrs[name] ?? null; },
+        hasAttribute(name: string) { return name in this.attrs; },
+        getBoundingClientRect() { return { width: 20, height: 20 }; },
+        closest() { return null; },
+        click: vi.fn(), focus: vi.fn(), dispatchEvent: vi.fn(() => true),
+      };
+      const doc = { URL: 'https://catalog.example/browse', querySelectorAll: () => [node], createTreeWalker: () => ({ nextNode: () => null }) };
+      vi.stubGlobal('document', doc); vi.stubGlobal('HTMLElement', class {}); vi.stubGlobal('HTMLInputElement', class {});
+      vi.stubGlobal('HTMLTextAreaElement', class {}); vi.stubGlobal('HTMLSelectElement', class {});
+      vi.stubGlobal('getComputedStyle', () => ({ display: 'block', visibility: 'visible' }));
+      const ref = observeDocument().elements[0].ref;
+      // The page swaps the SAME element's destination after it was observed/confirmed --
+      // exactly the "disguised/relabeled trigger" scenario, at the DOM level.
+      node.attrs.href = '/fixture/pradan-mock/download/other_mission_confidential.zip';
+      expect(() => actOnDocument({ kind: 'download', ref })).toThrow(/Stale/);
+      expect(node.click).not.toHaveBeenCalled();
+    });
+
+    it('allows exactly ONE download per session -- a second attempt is refused before any click happens', async () => {
+      const now = new Date().toISOString();
+      stubForDownload([{ id: 9, filename: 'chandrayaan2_terrain.csv', startTime: now, state: 'complete' }]);
+      const s = session();
+      await executeBrowserAction({ kind: 'download', ref: 'dl1' }, s);
+      expect(s.downloadsUsed).toBe(1);
+      const script = (globalThis as any).chrome.scripting.executeScript as ReturnType<typeof vi.fn>;
+      script.mockClear();
+      await expect(executeBrowserAction({ kind: 'download', ref: 'dl1' }, s)).rejects.toThrow(/only one download/i);
+      expect(script).not.toHaveBeenCalled();
+    });
+
+    it('never CALLS chrome.downloads.open anywhere -- a completed download is never auto-opened (documentation mentioning it, without parentheses, does not count)', () => {
+      const path = fileURLToPath(new URL('../extension/browser-tools.ts', import.meta.url));
+      const source = readFileSync(path, 'utf8');
+      expect(source).not.toMatch(/downloads\.open\(/);
+    });
+  });
+});

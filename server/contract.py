@@ -23,13 +23,14 @@ OriginClass = Literal["same_origin_form", "cross_origin_form", "unknown"]
 FieldKind = Literal[
     "given_name", "family_name", "full_name", "email", "phone",
     "street_address", "address_line2", "city", "region", "postal_code",
-    "country", "organization", "otp", "password", "unknown",
+    "country", "organization", "coordinate", "org_defined", "otp", "password", "username", "unknown",
 ]
 Sensitivity = Literal["NONE", "LOW", "HIGH", "CRITICAL"]
 ResolutionSource = Literal[
     "autocomplete", "attributes", "accessible_name", "visual", "semantic", "unresolved"
 ]
 ActionType = Literal["fill", "focus", "select", "submit", "none"]
+PlanActionType = Literal["fill", "focus", "select", "submit", "click", "navigate", "none"]
 Necessity = Literal["high", "low"]
 # KEEP or ABSTRACT for a present element. REMOVE is not a value -- a removed element is absent.
 DisclosurePolicy = Literal["keep", "abstract"]
@@ -64,10 +65,11 @@ class SanitizedContext(BaseModel):
 
 class PlannedAction(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    type: ActionType
-    ref: str = Field(pattern=_UUID)
-    value_ref: str | None = Field(default=None)
+    type: PlanActionType
+    ref: str = Field(pattern=rf"^(?:{_UUID[1:-1]}|\*)$")
+    value_ref: str | None
     rationale: str = Field(max_length=200)
+    url: str | None
 
 
 class ActionPlan(BaseModel):
@@ -100,6 +102,11 @@ def assert_action_plan(data: object) -> ActionPlan:
     except ValidationError as exc:
         raise ContractViolation(f"ActionPlan: {exc.errors()[0]}") from exc
     for action in plan.actions:
+        if action.type == "navigate":
+            if action.ref != "*" or not action.url:
+                raise ContractViolation("ActionPlan: navigate requires ref '*' and a URL")
+        elif action.ref == "*" or action.url is not None:
+            raise ContractViolation(f"ActionPlan: {action.type} requires an issued ref and url null")
         if action.value_ref is not None and not re.match(_VALUE_REF, action.value_ref):
             raise ContractViolation(f"ActionPlan: value_ref is not an opaque handle ({action.type})")
         if action.value_ref is not None and _LOOKS_LIKE_VALUE.search(action.value_ref):

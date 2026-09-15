@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Aegis organization policy</title><link rel="stylesheet" href="options.css"></head>
+<body><main>
+  <header><p class="eyebrow">AEGIS · DEVICE-LOCAL ADMINISTRATION</p><h1>Organization sensitivity policy</h1>
+    <p>Configure categories once. Rules run silently inside the extension before any planner call.</p></header>
+  <section class="notice"><strong>Conservative defaults remain enabled.</strong>
+    Coordinates are HIGH. Embedded images are removed. Unknown fields keep the existing HIGH floor.</section>
+  <section><div class="section-head"><div><h2>Custom categories</h2><p>Regex rules match local text-shaped evidence. Content-type rules remove matching non-text content.</p></div>
+    <button id="add" type="button">Add category</button></div>
+    <div id="rules"></div>
+  </section>
+  <footer><button id="save" type="button">Save policy</button><span id="status" role="status" aria-live="polite"></span></footer>
+</main><template id="rule-template"><article class="rule">
+  <label>Name<input data-field="name" maxlength="80" required></label>
+  <label>Severity<select data-field="severity"><option value="low">LOW</option><option value="high" selected>HIGH</option><option value="critical">CRITICAL</option></select></label>
+  <label>Matcher<select data-field="type"><option value="regex">Text regex</option><option value="content-type">Content type</option></select></label>
+  <label>Pattern<input data-field="pattern" maxlength="240" placeholder="\\bMISSION-[0-9]+\\b" required></label>
+  <button class="remove" type="button" aria-label="Remove category">Remove</button>
+</article></template><script type="module" src="options.js"></script></body></html>
