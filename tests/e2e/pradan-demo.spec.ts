@@ -26,6 +26,18 @@ async function browser() {
   return { context, id: new URL(worker.url()).host };
 }
 
+async function expectDatasetDownload(extensionPage: import('@playwright/test').Page) {
+  await expect.poll(async () => extensionPage.evaluate(async () =>
+    (await chrome.downloads.search({ orderBy: ['-startTime'], limit: 1 }))[0]?.state,
+  ), { timeout: 20_000 }).toBe('complete');
+  const items = await extensionPage.evaluate(() => chrome.downloads.search({ orderBy: ['-startTime'], limit: 5 }));
+  expect(items).toHaveLength(1);
+  expect(items[0].filename.split(/[\\/]/).pop()).toBe('chandrayaan2_terrain.csv');
+  expect(items[0].finalUrl || items[0].url).toContain('/fixture/pradan-mock/download/chandrayaan2_terrain.csv');
+  expect(items[0].bytesReceived).toBeGreaterThan(0);
+  return items[0];
+}
+
 test('full demo loop: encrypted one-time credential capture -> reference-resolved login -> catalog -> one confirmed download', async ({ baseURL }) => {
   test.setTimeout(90_000);
   const { context, id } = await browser();
@@ -140,11 +152,8 @@ test('full demo loop: encrypted one-time credential capture -> reference-resolve
 
     await expect(panel.getByRole('dialog')).toContainText(/chandrayaan2_terrain\.csv/i, { timeout: 20_000 });
     await expect(panel.getByRole('dialog')).toContainText(/CSV file/i);
-    const [download] = await Promise.all([
-      target.waitForEvent('download', { timeout: 20_000 }),
-      panel.getByRole('button', { name: 'Allow action', exact: true }).click(),
-    ]);
-    expect(download.suggestedFilename()).toBe('chandrayaan2_terrain.csv');
+    await panel.getByRole('button', { name: 'Allow action', exact: true }).click();
+    await expectDatasetDownload(panel);
     await expect(panel.locator('.sp-msg.assistant').last()).toContainText('Downloaded the requested dataset.');
 
     // --- Part E: full-chain no-plaintext-leak check across EVERY captured request body --
@@ -229,11 +238,10 @@ for (const variant of [
     expect(browserGoals.some(goal => /chandrayaan.*download/i.test(goal))).toBe(true);
     await expect.poll(() => target.url(), { timeout: 20_000 }).toContain('/fixture/pradan-mock/catalog');
     await expect(panel.getByRole('dialog')).toContainText(/chandrayaan2_terrain\.csv/i, { timeout: 20_000 });
-    const [download] = await Promise.all([
-      target.waitForEvent('download', { timeout: 20_000 }),
-      panel.getByRole('button', { name: 'Allow action', exact: true }).click(),
-    ]);
-    expect(download.suggestedFilename()).toBe('chandrayaan2_terrain.csv');
+    await panel.getByRole('button', { name: 'Allow action', exact: true }).click();
+    await expectDatasetDownload(panel).catch(async error => {
+      throw new Error(`${error}; messages=${JSON.stringify(await panel.locator('.sp-msg').allTextContents())}`);
+    });
     await expect(panel.locator('.sp-msg.assistant').last()).toContainText('Downloaded the requested dataset.', { timeout: 20_000 });
   } finally {
     await context.close();
@@ -303,11 +311,8 @@ test('connected web chat uses extension-owned credential refs for sign in, then 
     await chat.getByRole('button', { name: 'Allow action', exact: true }).click();
     await expect.poll(() => target.url(), { timeout: 20_000 }).toContain('/fixture/pradan-mock/catalog');
     await expect(chat.getByRole('dialog')).toContainText(/chandrayaan2_terrain\.csv/i, { timeout: 20_000 });
-    const [download] = await Promise.all([
-      target.waitForEvent('download', { timeout: 20_000 }),
-      chat.getByRole('button', { name: 'Allow action', exact: true }).click(),
-    ]);
-    expect(download.suggestedFilename()).toBe('chandrayaan2_terrain.csv');
+    await chat.getByRole('button', { name: 'Allow action', exact: true }).click();
+    await expectDatasetDownload(panel);
     await expect(chat.locator('#notice')).toContainText(/completed/i, { timeout: 20_000 });
     expect(goals).toContain('log in');
     expect(goals.some(goal => /Chandrayaan 2.*download/i.test(goal))).toBe(true);
@@ -341,6 +346,8 @@ test('SSO scan asks for missing credentials in extension details and automatical
   const { context, id } = await browser();
   const username = 'real-user-kept-local';
   const password = 'real-password-kept-local';
+  const workerLogs: string[] = [];
+  context.serviceWorkers()[0]?.on('console', m => workerLogs.push(m.text()));
   const wireBodies: string[] = [];
   context.on('request', request => {
     if (/\/(plan-context|api\/browser\/(?:start|plan))\b/.test(request.url())) wireBodies.push(request.postData() || '');
@@ -408,11 +415,10 @@ test('SSO scan asks for missing credentials in extension details and automatical
     await panel.locator('#sp-step-confirm-approve').click();
     await expect.poll(() => target.url(), { timeout: 20_000 }).toContain('/fixture/pradan-mock/catalog');
     await expect(panel.getByRole('dialog')).toContainText(/chandrayaan2_terrain\.csv/i, { timeout: 20_000 });
-    const [download] = await Promise.all([
-      target.waitForEvent('download', { timeout: 20_000 }),
-      panel.getByRole('button', { name: 'Allow action', exact: true }).click(),
-    ]);
-    expect(download.suggestedFilename()).toBe('chandrayaan2_terrain.csv');
+    await panel.getByRole('button', { name: 'Allow action', exact: true }).click();
+    await expectDatasetDownload(panel).catch(async error => {
+      throw new Error(`${error}; messages=${JSON.stringify(await panel.locator('.sp-msg').allTextContents())}; worker=${JSON.stringify(workerLogs)}`);
+    });
     expect(wireBodies.join('\n')).not.toContain(username);
     expect(wireBodies.join('\n')).not.toContain(password);
     expect(wireBodies.join('\n')).not.toContain('your_email@example.com');

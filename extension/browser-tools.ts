@@ -161,7 +161,14 @@ export function actOnDocument(action: BrowserAction): string {
   if (node.closest('[disabled],[aria-disabled="true"],[inert]') || /^(password|hidden|file)$/i.test(node.getAttribute('type') || '') || /captcha/i.test(`${node.id} ${node.className} ${node.getAttribute('name')} ${node.getAttribute('aria-label')} ${node.closest('[class*="captcha"],[id*="captcha"]') || ''}`)) throw new Error('Protected or disabled control requires user takeover.');
   if (state?.url !== document.URL || !state?.fingerprint || state.fingerprints.get(action.ref || '') !== state.fingerprint(node)) throw new Error('Stale element meaning. Observe the page again.');
   if (!(node instanceof HTMLElement)) throw new Error('Unsupported element.');
-  if (action.kind === 'click' || action.kind === 'download') { node.click(); return action.kind === 'download' ? 'Download triggered.' : 'Click dispatched; inspect the next observation for its result.'; }
+  if (action.kind === 'download') {
+    if (!(node instanceof HTMLAnchorElement) || !node.href) throw new Error('Download target is no longer a file link.');
+    // The isolated-world click has no reliable user activation on Chrome's download
+    // attribute. Return the freshly fingerprint-checked URL so the background can use
+    // chrome.downloads.download after the confirmation gate.
+    return node.href;
+  }
+  if (action.kind === 'click') { node.click(); return 'Click dispatched; inspect the next observation for its result.'; }
   if (action.kind === 'fill') {
     if (!(node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement) || (node instanceof HTMLInputElement && !['text', 'email', 'tel', 'url', 'search', 'number'].includes(node.type)) || node.readOnly) throw new Error('This control cannot be filled.');
     const text = action.text || ''; if (text.length > 4000) throw new Error('Fill text exceeds limit.');
@@ -300,7 +307,20 @@ export async function executeBrowserAction(action: BrowserAction, session: Brows
       } else {
         message = result[0].result;
       }
-      if (action.kind === 'download') message = await verifyAndCapDownload(session, expected!);
+      if (action.kind === 'download') {
+        const verifiedHref = result[0]?.result;
+        const issuedHref = expected!.downloadHref!;
+        if (typeof verifiedHref !== 'string' || !(issuedHref.length === 300
+          ? verifiedHref.startsWith(issuedHref) : verifiedHref === issuedHref))
+          throw new Error(`Download source changed since observation (${JSON.stringify({ issuedLength: issuedHref.length,
+            returnedLength: typeof verifiedHref === 'string' ? verifiedHref.length : -1,
+            returnedIsUrl: typeof verifiedHref === 'string' && /^https?:\/\//.test(verifiedHref) })}).`);
+        const url = safeBrowserUrl(verifiedHref);
+        checkAbort();
+        expected!.downloadHref = url;
+        await chrome.downloads.download({ url });
+        message = await verifyAndCapDownload(session, expected!);
+      }
       else await waitLoaded(id);
     }
   }

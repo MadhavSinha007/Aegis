@@ -109,6 +109,16 @@ export async function runBrowserChat(
         break;
       }
       if (action.kind === 'done') {
+        // Navigation clicks never prove authentication. The credential pipeline is the
+        // only place allowed to complete a sign-in instruction after a scanned form.
+        if (options.onLoginForm) {
+          if (session.tabId !== undefined && session.observation?.pageRoles?.includes('login_form')) {
+            loginHandoffTabId = session.tabId;
+            answer = 'Reached the login form. Continuing with your encrypted saved details.';
+            break;
+          }
+          throw new Error('Sign-in is not complete. The login form was not reached; no credentials were submitted.');
+        }
         answer = action.answer || 'Finished checking the page.';
         break;
       }
@@ -130,7 +140,7 @@ export async function runBrowserChat(
         post(run, { type: 'BROWSER_PROGRESS', text: outcome });
         run.controller.signal.throwIfAborted();
         observation = session.observation ?? await observeBrowser(session, excludeTabId);
-        if (planned.completeAfterAction === true) {
+        if (planned.completeAfterAction === true && !options.onLoginForm) {
           answer = 'Opened the requested page.';
           break;
         }

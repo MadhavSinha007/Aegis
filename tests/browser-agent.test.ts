@@ -39,6 +39,16 @@ it('hands a structurally proven login form to the encrypted credential pipeline'
   expect(executeBrowserAction).not.toHaveBeenCalled();
   expect(calls.filter(url => url.endsWith('/plan'))).toHaveLength(1);
 });
+it('does not claim sign-in completed when the planner says done on a public page', async () => {
+  nextAction = { kind: 'done', answer: 'The task of logging in has been completed.' };
+  const posts: any[] = [];
+  const handoff = vi.fn();
+  await runBrowserChat({ postMessage: (m: any) => posts.push(m) } as any,
+    'chat', 'log in', vi.fn(), { onLoginForm: handoff });
+  expect(handoff).not.toHaveBeenCalled();
+  expect(posts.find(m => m.type === 'SIDEPANEL_CHAT_RESULT')?.error).toContain('Sign-in is not complete');
+  expect(calls.some(url => url.endsWith('/finish'))).toBe(false);
+});
 it('finishes a single open after the redirected landing page without planning again', async () => {
   nextAction = { kind: 'open', url: 'https://chmapbrowse.issdc.gov.in/MapBrowse/' };
   completeAfterAction = true;

@@ -281,16 +281,17 @@ describe('browser tool boundaries', () => {
     function stubForDownload(searchResult: Array<{ id: number; filename: string; startTime: string; state?: string }>) {
       const cancel = vi.fn().mockResolvedValue(undefined);
       const search = vi.fn().mockResolvedValue(searchResult);
+      const download = vi.fn().mockResolvedValue(9);
       vi.stubGlobal('chrome', {
         tabs: { get: vi.fn().mockResolvedValue({ id: 2, url: 'https://catalog.example/browse' }), query: vi.fn().mockResolvedValue([{ id: 2, active: true, url: 'https://catalog.example/browse' }]) },
         scripting: {
           executeScript: vi.fn()
-            .mockResolvedValueOnce([{ result: 'Download triggered.' }])
+            .mockResolvedValueOnce([{ result: downloadElement.downloadHref }])
             .mockResolvedValueOnce([{ result: { text: '', elements: [downloadElement] } }]),
         },
-        downloads: { search, cancel },
+        downloads: { search, cancel, download },
       });
-      return { search, cancel };
+      return { search, cancel, download };
     }
     const session = (): BrowserSession => ({ tabId: 2, observation: { title: '', url: '', text: '', tabs: [], elements: [downloadElement] } });
 
@@ -304,10 +305,11 @@ describe('browser tool boundaries', () => {
 
     it('accepts a download whose actual filename matches what was confirmed', async () => {
       const now = new Date().toISOString();
-      const { search } = stubForDownload([{ id: 9, filename: 'C:\\Users\\demo\\Downloads\\chandrayaan2_terrain.csv', startTime: now, state: 'complete' }]);
+      const { search, download } = stubForDownload([{ id: 9, filename: 'C:\\Users\\demo\\Downloads\\chandrayaan2_terrain.csv', startTime: now, state: 'complete' }]);
       const outcome = await executeBrowserAction({ kind: 'download', ref: 'dl1' }, session());
       expect(outcome).toContain('chandrayaan2_terrain.csv');
       expect(search).toHaveBeenCalled();
+      expect(download).toHaveBeenCalledWith({ url: downloadElement.downloadHref });
     });
 
     it('RED TEAM: refuses and cancels a download whose actual filename does NOT match the confirmed one (a disguised/relabeled trigger)', async () => {
