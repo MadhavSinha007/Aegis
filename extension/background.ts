@@ -2,7 +2,7 @@ import { runBrowserChat, answerBrowserConfirmation, cancelBrowserChat } from './
 import { buildPayload } from './protocol';
 import { Task, type Binding } from './task';
 import { readCapped } from './planner-io';
-import { ORIGIN, FIXTURE_URL as FIXTURE, PLANNER_URL as PLANNER, NAMED_PRADAN_URL } from './config';
+import { ORIGIN, FIXTURE_URL as FIXTURE, PLANNER_URL as PLANNER, NAMED_PRADAN_URL, STANDALONE_PORT_NAME } from './config';
 import { runScan, toggleOverlay, ScanError } from './scan';
 import { startAutofill, autofillVision, finishAutofill, getActiveAutofill, discoverAutofillFields, activeWebTab, watchNextAutofillFinish, RESTRICTED as AF_RESTRICTED } from './autofill-run';
 import { runAgentPlan, discoverClickableTargets, type AgentPlanStep } from './agent-actions';
@@ -259,7 +259,6 @@ const SIDEPANEL_URLS = new Set([chrome.runtime.getURL('popup.html'), chrome.runt
 // reached via externally_connectable (see manifest.json). Same port name as the side panel --
 // it drives the EXACT SAME AUTOFILL_START / SIDEPANEL_CHAT messages through the ONE handler
 // below, so the two surfaces can never drift out of sync with each other.
-const STANDALONE_PORT_NAME = 'privacy-standalone';
 
 // --- Agent actions: navigate / click / submit, mode-gated confirmation round-trip ----------
 // A background service worker cannot show a dialog itself -- runAgentPlan()'s confirmStep
@@ -634,13 +633,21 @@ async function navigateThenFill(
     const url = safeBrowserUrl(target);
     const session: BrowserSession = typeof message.targetTabId === 'number' ? { tabId: message.targetTabId } : {};
     send({ type: 'BROWSER_PROGRESS', chatId: message.chatId, text: `Navigating to ${url}…` });
-    await executeBrowserAction({ kind: 'navigate', url }, session, port.sender?.tab?.id);
+    // excludeTabId exists to stop automation from hijacking the tab that HOSTS the automation UI
+    // itself (the standalone chat page occupies a real tab). It must never also exclude the tab
+    // we were just asked to act on -- for the real side panel, "the tab the panel is attached
+    // to" and "the tab message.targetTabId resolved to" are typically the SAME tab (a side panel
+    // is not a tab itself; it follows whichever tab is active), so excluding it here rejected the
+    // exact tab the user meant, surfacing as "Selected tab is unavailable or protected."
+    const excludeTabId = port.sender?.tab?.id !== session.tabId ? port.sender?.tab?.id : undefined;
+    await executeBrowserAction({ kind: 'navigate', url }, session, excludeTabId);
     // The explicit destination was already opened. The browser planner now owns only the
     // remaining login goal, which starts with a grounded observation of this loaded page.
     if (port.name === STANDALONE_PORT_NAME) {
-      void runStandaloneLoginBrowser(port, message, instruction, continuation);
+      void runStandaloneLoginBrowser(port, { ...message, targetTabId: session.tabId }, instruction, continuation);
     } else {
       void runBrowserChat(port, message.chatId, 'log in', () => plainChat(port, message.chatId, instruction), {
+        targetTabId: session.tabId,
         onLoginForm: tabId => startLoginAutofill(port, message, 'log in', tabId, continuation),
       });
     }

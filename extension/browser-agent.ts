@@ -55,6 +55,7 @@ export async function runBrowserChat(
   options: BrowserRunOptions = {},
 ): Promise<boolean> {
   const run: Run = { port, chatId, controller: new AbortController() };
+  const excludeTabId = port.sender?.tab?.id;
   if (activeBrowserRun) {
     post(run, { type: 'SIDEPANEL_CHAT_RESULT', ok: false, error: 'A browser task is already running. Stop it or wait for it to finish.' });
     return false;
@@ -119,16 +120,16 @@ export async function runBrowserChat(
       run.controller.signal.throwIfAborted();
       post(run, { type: 'BROWSER_PROGRESS', text: describeBrowserAction(action, session) });
       if (action.kind === 'observe') {
-        observation = await observeBrowser(session, port.sender?.tab?.id);
+        observation = await observeBrowser(session, excludeTabId);
         results.push({ action, target: targetFor(action), outcome: 'Read the current page and available browser tabs.' });
       } else {
         const description = describeBrowserAction(action, session);
         const target = targetFor(action);
-        const outcome = await executeBrowserAction(action, session, port.sender?.tab?.id, run.controller.signal);
+        const outcome = await executeBrowserAction(action, session, excludeTabId, run.controller.signal);
         results.push({ action, target, outcome: outcome.slice(0, 1200) });
         post(run, { type: 'BROWSER_PROGRESS', text: outcome });
         run.controller.signal.throwIfAborted();
-        observation = session.observation ?? await observeBrowser(session, port.sender?.tab?.id);
+        observation = session.observation ?? await observeBrowser(session, excludeTabId);
         if (planned.completeAfterAction === true) {
           answer = 'Opened the requested page.';
           break;

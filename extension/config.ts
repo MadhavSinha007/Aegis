@@ -10,3 +10,8 @@ export const PLANNER_URL = `${ORIGIN}/plan`;
 // running, the scan still completes.
 export const ANALYZER_ORIGIN = `http://localhost:${ANALYZER_PORT}`;
 export const NAMED_PRADAN_URL = PRADAN_URL;
+
+// The standalone chat page's "Connect to extension" flow drives sidepanel.html loaded AS an
+// ordinary tab (see manifest.json's externally_connectable) -- that tab must never itself become
+// an automation target.
+export const STANDALONE_PORT_NAME = 'privacy-standalone';

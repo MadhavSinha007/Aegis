@@ -421,3 +421,64 @@ test('SSO scan asks for missing credentials in extension details and automatical
     await context.close();
   }
 });
+
+test('RED TEAM (regression): a single compound "open X and log in" instruction reuses the side panel\'s active tab instead of rejecting it as its own excluded tab', async ({ baseURL }) => {
+  // navigateThenFill() (background.ts) reuses the tab the side panel says is currently active
+  // (message.targetTabId, captured client-side at send time) to navigate -- but ALSO excluded
+  // that exact tab id (port.sender.tab.id) from ever being an allowed automation target, to stop
+  // automation from hijacking a tab that hosts the automation UI itself. For the real side panel
+  // those are typically the SAME tab (a side panel is not a tab itself; it follows whichever tab
+  // is active) -- self-excluding the very tab it had just decided to reuse rejected the tab the
+  // user meant, surfacing as "Selected tab is unavailable or protected." The exclusion must not
+  // apply when it would exclude the tab we were just asked to act on.
+  test.setTimeout(90_000);
+  const { context, id } = await browser();
+  const REAL_USERNAME = 'demo.researcher';
+  const REAL_PASSWORD = 'tr0ub4dor&3-hunter2-do-not-leak-me';
+  try {
+    await context.route('**/health', r => r.fulfill({ json: { status: 'ok', plannerMode: 'vlm' } }));
+    const clean = { protocol: 1, ocrEngine: null, lines: [], textFindings: [], redactions: [], faces: [], faceDetection: 'ok' };
+    await context.route('http://localhost:8271/analyze/scene', r => r.fulfill({ json: clean }));
+    await context.route('http://localhost:8271/analyze/scene-text-only', r => r.fulfill({ json: clean }));
+    await context.route('**/plan-context', async r => {
+      const fields = (r.request().postDataJSON() as { fields?: Array<{ ref: string; kind: string }> }).fields || [];
+      const refs: Record<string, string> = { username: 'USERNAME_1', password: 'PASSWORD_1' };
+      await r.fulfill({ json: { schema_version: '1.2.1', actions: fields
+        .map(field => ({ type: 'fill', ref: field.ref, value_ref: refs[field.kind] || null, rationale: 'saved handle', url: null }))
+        .filter(action => action.value_ref) } });
+    });
+    // A single "observe" is all the planner should need to reach a real, structurally-detected
+    // login_form -- the agent hands off to the credential pipeline before ever asking again.
+    await context.route('**/api/browser/plan', async r => { await r.fulfill({ json: { action: { kind: 'observe' } } }); });
+
+    // A decoy tab is active at send time -- the tab the side panel resolves as
+    // message.targetTabId and the one it must actually navigate and fill.
+    const decoy = await context.newPage();
+    await decoy.goto('about:blank');
+    await decoy.bringToFront();
+
+    const panel = await context.newPage();
+    await panel.goto(`chrome-extension://${id}/sidepanel.html`);
+    await decoy.bringToFront();
+
+    // Save credentials FIRST so the compound instruction is not intercepted client-side for
+    // missing details -- it should go straight to the background's navigate-then-login path.
+    await panel.locator('.sp-details summary').click();
+    await panel.locator('#sp-username').fill(REAL_USERNAME);
+    await panel.locator('#sp-password').fill(REAL_PASSWORD);
+    await panel.locator('#sp-username').dispatchEvent('change');
+    await panel.locator('#sp-password').dispatchEvent('change');
+
+    await panel.locator('#sp-input').fill(`open ${baseURL}/fixture/pradan-mock/login and log in, then go to the catalog`);
+    await panel.locator('#sp-send').click();
+
+    // The decoy is navigated and filled directly -- no "unavailable or protected" rejection,
+    // and no orphaned extra tab left behind.
+    await decoy.waitForURL(/fixture\/pradan-mock\/login/, { timeout: 20_000 });
+    await expect(panel.locator('.sp-msg.error')).toHaveCount(0);
+    await expect(decoy.locator('#username')).toHaveValue(REAL_USERNAME, { timeout: 20_000 });
+    await expect(decoy.locator('#password')).toHaveValue(REAL_PASSWORD, { timeout: 20_000 });
+  } finally {
+    await context.close();
+  }
+});
