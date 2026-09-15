@@ -233,6 +233,30 @@ describe('browser tool boundaries', () => {
     await expect(executeBrowserAction({ kind: 'click', ref: 'r1' }, session))
       .resolves.toBe('Click dispatched; inspect the next observation for its result.');
   });
+  it('RED TEAM (regression): a click with a present-but-unusable result entry (no error, no string) is ALSO a soft success, not just a fully empty array', async () => {
+    // Same underlying race as above, different observed shape: some frame-teardown timings
+    // leave a per-frame entry in the array (e.g. {documentId: ...}) with no .result and no
+    // .error at all, rather than an empty array. Both are "the click's outcome could not be
+    // relayed back" -- neither is a reported failure, so both must resolve the same way.
+    const script = vi.fn()
+      .mockResolvedValueOnce([{ documentId: 'gone' }])
+      .mockResolvedValue([{ result: { text: '', elements: [] } }]);
+    const get = vi.fn().mockResolvedValue({ id: 2, url: 'https://example.com', status: 'complete' });
+    const query = vi.fn().mockResolvedValue([{ id: 2, active: true, url: 'https://example.com' }]);
+    vi.stubGlobal('chrome', { tabs: { get, query }, scripting: { executeScript: script } });
+    const session = { tabId: 2, observation: { url: '', title: '', text: '', tabs: [], elements: [{ ref: 'r1', tag: 'a', type: '', label: 'Sign In' }] } };
+    await expect(executeBrowserAction({ kind: 'click', ref: 'r1' }, session))
+      .resolves.toBe('Click dispatched; inspect the next observation for its result.');
+  });
+  it('a click with a REAL reported error is still a hard failure even with the navigation-race tolerance in place', async () => {
+    // The broadened tolerance above must never swallow a genuine failure -- only the specific
+    // "no usable result came back at all" case.
+    const script = vi.fn().mockResolvedValue([{ error: new Error('Protected or disabled control requires user takeover.') }]);
+    vi.stubGlobal('chrome', { tabs: { get: vi.fn().mockResolvedValue({ id: 2, url: 'https://example.com' }) }, scripting: { executeScript: script } });
+    const session = { tabId: 2, observation: { url: '', title: '', text: '', tabs: [], elements: [{ ref: 'r1', tag: 'a', type: '', label: 'link' }] } };
+    await expect(executeBrowserAction({ kind: 'click', ref: 'r1' }, session))
+      .rejects.toThrow(/Protected or disabled control/);
+  });
   it('rejects stale references from a replaced document', () => {
     vi.stubGlobal('document', {});
     vi.stubGlobal('__aegisBrowserRefs', { document: {}, refs: new Map([['r1', { isConnected: true }]]) });

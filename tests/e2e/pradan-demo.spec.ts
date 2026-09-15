@@ -421,6 +421,42 @@ test('SSO scan asks for missing credentials in extension details and automatical
   }
 });
 
+test('SSO freshness ignores unrelated page chatter but rejects a changed login field without a Chrome content-script error', async ({ baseURL }) => {
+  const { context, id } = await browser();
+  try {
+    const target = await context.newPage();
+    await target.goto(`${baseURL}/fixture/pradan-mock/login`);
+    const errors: string[] = [];
+    target.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+    const panel = await context.newPage();
+    await panel.goto(`chrome-extension://${id}/sidepanel.html`);
+    const tabId = await panel.evaluate(async url => {
+      const tab = (await chrome.tabs.query({})).find(t => t.url === url);
+      if (!tab?.id) throw new Error('Login tab was not found');
+      await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['autofill-content.js'] });
+      return tab.id;
+    }, `${baseURL}/fixture/pradan-mock/login`);
+    const observationId = crypto.randomUUID();
+    const observed = await panel.evaluate(async ({ tabId, observationId }) =>
+      chrome.tabs.sendMessage(tabId, { type: 'AF_OBSERVE', observationId }), { tabId, observationId });
+    expect(observed.ok).toBe(true);
+    await target.evaluate(() => {
+      const widget = document.createElement('div'); widget.id = 'unrelated-sso-timer';
+      document.body.appendChild(widget);
+    });
+    const stable = await panel.evaluate(async ({ tabId, observationId }) =>
+      chrome.tabs.sendMessage(tabId, { type: 'AF_CHECK', observationId }), { tabId, observationId });
+    expect(stable.ok).toBe(true);
+    await target.locator('#username').evaluate(el => el.setAttribute('placeholder', 'Changed login field'));
+    const stale = await panel.evaluate(async ({ tabId, observationId }) =>
+      chrome.tabs.sendMessage(tabId, { type: 'AF_CHECK', observationId }), { tabId, observationId });
+    expect(stale).toMatchObject({ ok: false, reason: 'stale' });
+    expect(errors.some(msg => msg.includes('[Aegis] content-script handler failed'))).toBe(false);
+  } finally {
+    await context.close();
+  }
+});
+
 test('RED TEAM (regression): a single compound "open X and log in" instruction reuses the side panel\'s active tab instead of rejecting it as its own excluded tab', async ({ baseURL }) => {
   // navigateThenFill() (background.ts) reuses the tab the side panel says is currently active
   // (message.targetTabId, captured client-side at send time) to navigate -- but ALSO excluded

@@ -266,25 +266,27 @@ export async function executeBrowserAction(action: BrowserAction, session: Brows
       if (action.kind === 'download' && !expected?.downloadHref) throw new Error('This element is not a recognised downloadable file link.');
       const result = await chrome.scripting.executeScript({ target: { tabId: id }, world: 'ISOLATED', func: actOnDocument, args: [action] });
       if (typeof result[0]?.result !== 'string') {
-        // A click that navigates the page (an <a href>, a submit button) can tear the frame
-        // down before chrome.scripting.executeScript's IPC relays the injected function's
-        // return value back -- `result` comes back empty not because the click failed, but
-        // because it worked: the page was already leaving. All the safety checks (staleness,
-        // visibility, protected-control) already ran BEFORE node.click() was dispatched, so an
-        // empty result here is exactly the outcome a navigating click is expected to produce --
-        // treat it as the same soft success actOnDocument already uses for one, not a failure.
-        if (action.kind === 'click' && result.length === 0) {
-          message = 'Click dispatched; inspect the next observation for its result.';
+        // actOnDocument() throws real, actionable messages ("Stale element reference.",
+        // "Element is no longer visible.", etc.) -- chrome.scripting.executeScript does not
+        // reject the outer promise for those, it reports them per-frame instead. Surface that
+        // when it's actually present.
+        const thrown = (result[0] as { error?: unknown } | undefined)?.error;
+        const detail = thrown instanceof Error ? thrown.message
+          : typeof thrown === 'string' ? thrown
+            : thrown && typeof thrown === 'object' && 'message' in thrown && typeof (thrown as { message: unknown }).message === 'string'
+              ? (thrown as { message: string }).message : undefined;
+        // A click/download that navigates the page (an <a href>, a submit button) or triggers
+        // a browser-native download prompt can tear the target frame down, or otherwise leave
+        // chrome.scripting.executeScript unable to relay actOnDocument's return value, before
+        // that happens -- an unusable result here (empty array, or an entry with no real error
+        // attached) means the click most likely WORKED and the page moved on, not that it
+        // failed. All the safety checks (staleness, visibility, protected-control) already ran
+        // BEFORE node.click() was dispatched, so treat this the same as actOnDocument's own
+        // soft-success text for a click, UNLESS a genuine error message came back with it --
+        // that always means a real, reported failure and must still surface as one.
+        if ((action.kind === 'click' || action.kind === 'download') && !detail) {
+          message = action.kind === 'download' ? 'Download triggered.' : 'Click dispatched; inspect the next observation for its result.';
         } else {
-          // Anything else, actOnDocument throws real, actionable messages ("Stale element
-          // reference.", "Element is no longer visible.", etc.) -- chrome.scripting.executeScript
-          // does not reject the outer promise for those, it reports them per-frame instead.
-          // Surface that instead of a generic message that hides exactly why the action failed.
-          const thrown = (result[0] as { error?: unknown } | undefined)?.error;
-          const detail = thrown instanceof Error ? thrown.message
-            : typeof thrown === 'string' ? thrown
-              : thrown && typeof thrown === 'object' && 'message' in thrown && typeof (thrown as { message: unknown }).message === 'string'
-                ? (thrown as { message: string }).message : undefined;
           throw new Error(detail ? `Browser action failed: ${detail.slice(0, 300)}` : 'Browser action did not return a result.');
         }
       } else {

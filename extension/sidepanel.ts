@@ -323,6 +323,7 @@ let pendingContinuation: { chatId: string; text: string } | null = null;
 let pendingLoginResume: { text: string; targetTabId?: number; windowId?: number } | null = null;
 let pendingLoginTargetTabId: number | undefined;
 let pendingLoginWindowId: number | undefined;
+let pendingLoginPageUrl = '';
 let currentAgentMode: 'confirm' | 'plan-approve' | 'bypass' = 'confirm';
 
 function setAgentModeUi(mode: string) {
@@ -529,6 +530,7 @@ function onMessage(m: any) {
       // still lets vision pass via a text-only analyzer probe.
       const capturedAt = performance.now();
       const shot = typeof m.screenshot === 'string' ? m.screenshot : null;
+      if (pendingLoginSubmit && typeof m.pageUrl === 'string') pendingLoginPageUrl = m.pageUrl;
       void inspectCapture(shot).then(async scene => {
         send({ type: 'AUTOFILL_VISION', taskId: m.taskId, ok: scene != null });
         if (!draftProof) return;
@@ -678,9 +680,10 @@ function onMessage(m: any) {
         if (pendingContinuation && executed === (m.results ?? []).length && executed > 0) {
           const next = pendingContinuation;
           pendingContinuation = null;
-          pendingChatId = next.chatId;
+          pendingChatId = crypto.randomUUID();
+          pendingChatText = next.text;
           setBusy(true);
-          send({ type: 'SIDEPANEL_CHAT', chatId: next.chatId, text: next.text });
+          void resumeAfterLoginNavigation(next.text, pendingChatId);
         } else if (executed !== (m.results ?? []).length) {
           pendingContinuation = null;
         }
@@ -697,6 +700,30 @@ function onMessage(m: any) {
 }
 let pendingRefusals: Refusal[] = [];
 let pendingClickablesResolve: ((m: any) => void) | null = null;
+
+async function resumeAfterLoginNavigation(text: string, chatId: string) {
+  const tabId = pendingLoginTargetTabId;
+  let landed = false;
+  if (tabId !== undefined) {
+    for (let attempt = 0; attempt < 60; attempt++) {
+      if (pendingChatId !== chatId) return;
+      const tab = await chrome.tabs.get(tabId).catch(() => null);
+      if (tab?.url && tab.url !== pendingLoginPageUrl && tab.status === 'complete') {
+        landed = true; break;
+      }
+      await new Promise(resolve => setTimeout(resolve, 250));
+    }
+  }
+  if (!landed) {
+    setBusy(false);
+    addMsg('error', 'Login was submitted, but the destination page did not finish loading. The remaining browser task was stopped.');
+    return;
+  }
+  // This remains a browser instruction, bound to the signed-in tab after the SSO redirect.
+  send({ type: 'AUTOMATED_TURN', chatId, text,
+    targetTabId: tabId, windowId: pendingLoginWindowId,
+    tabScope: { kind: 'user-active' } });
+}
 
 /** Deterministic click+submit demo continuation, run after a successful fill when the user
  *  has opted into "Allow navigate / click / submit". Discovers the page's clickable targets,
@@ -814,6 +841,7 @@ form.addEventListener('submit', async (e) => {
   pendingChatId = crypto.randomUUID();
   pendingChatText = text;
   pendingLoginSubmit = loginInstruction;
+  pendingLoginPageUrl = '';
 
   // ACT ON THE CURRENT TAB. Resolve the ACTIVE TAB *NOW* (send-time) and pin its id -- the
   // user may switch tabs during the ~5s cycle; the run stays bound to this one, and the
