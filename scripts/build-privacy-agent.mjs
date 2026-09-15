@@ -30,14 +30,16 @@ const allowUnredactedPlanner =
 if (allowUnredactedPlanner) {
   console.warn('\n  ⚠  BUILD_ALLOW_UNREDACTED_PLANNER=1 — this build sends UNREDACTED planner input. DEV ONLY.\n');
 }
-// Client-vision migration, Task 2 (docs/CLIENT-VISION-MIGRATION.md): the in-browser OCR
-// scaffold. Hard-wired false for every normal/e2e/release build -- BUILD_CLIENT_OCR=1 is the
-// ONLY way to include it, and even then nothing in the real pipeline imports the module it
-// gates yet (it is loaded only by its own isolated smoke-test harness). Dead-code eliminated
-// when false, same discipline as ALLOW_UNREDACTED_PLANNER above.
-const clientOcrEnabled = process.env.BUILD_CLIENT_OCR === '1';
-if (clientOcrEnabled) {
-  console.warn('\n  ⚠  BUILD_CLIENT_OCR=1 — this build includes the in-browser OCR scaffold (Task 2, inert/isolated).\n');
+// Client-vision migration (docs/CLIENT-VISION-MIGRATION.md): in-browser OCR (ONNX Runtime Web,
+// WebGPU-preferring with WASM fallback), wired into the real pipeline (analyzer-io.ts's
+// analyzeScene()) since Task 5. ON by default -- this is the version meant to be loaded via
+// chrome://extensions for any demo or recording, so a judge inspecting network traffic actually
+// sees OCR happen in-browser, not just reads a claim that it can. Set BUILD_CLIENT_OCR=0 to opt
+// out (e.g. the isolated e2e regression suite, which does not need the extra ~25 MB bundle or
+// WebGPU-session latency for its own fast, deterministic runs).
+const clientOcrEnabled = process.env.BUILD_CLIENT_OCR !== '0';
+if (!clientOcrEnabled) {
+  console.warn('\n  ⚠  BUILD_CLIENT_OCR=0 — this build does NOT include in-browser OCR; the analyzer does OCR server-side instead.\n');
 }
 
 async function verified(path, sha256) {

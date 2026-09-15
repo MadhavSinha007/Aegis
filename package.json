@@ -15,7 +15,7 @@
     "test": "vitest run",
     "pretest": "node scripts/generate-contract.mjs && node scripts/check-contract-negatives.mjs",
     "test:e2e": "playwright test",
-    "build:e2e-isolated": "node -e \"process.env.BUILD_PORT='8172';process.env.BUILD_OUT_DIR='dist-e2e';process.env.BUILD_PREVIEW_PACE_MS='900';process.env.BUILD_PRADAN_URL='http://localhost:8172/fixture/pradan-mock';require('child_process').execSync('node scripts/build-privacy-agent.mjs',{stdio:'inherit'})\"",
+    "build:e2e-isolated": "node -e \"process.env.BUILD_PORT='8172';process.env.BUILD_OUT_DIR='dist-e2e';process.env.BUILD_PREVIEW_PACE_MS='900';process.env.BUILD_PRADAN_URL='http://localhost:8172/fixture/pradan-mock';process.env.BUILD_CLIENT_OCR='0';require('child_process').execSync('node scripts/build-privacy-agent.mjs',{stdio:'inherit'})\"",
     "test:e2e:isolated": "node -e \"process.env.E2E_PORT='8172';process.env.E2E_EXT_DIR='dist-e2e';require('child_process').execSync('npx playwright test --grep-invert @vlm',{stdio:'inherit'})\"",
     "test:e2e:vlm": "node -e \"process.env.E2E_PORT='8172';process.env.E2E_EXT_DIR='dist-e2e';process.env.PLANNER_MODE='vlm';process.env.VLM_BASE_URL=process.env.VLM_BASE_URL||'http://127.0.0.1:8973';require('child_process').execSync('npx playwright test --grep @vlm',{stdio:'inherit'})\"",
     "test:launcher": "vitest run --config vitest.launcher.config.ts",
