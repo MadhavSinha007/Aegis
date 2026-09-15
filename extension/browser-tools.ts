@@ -85,6 +85,11 @@ export function observeDocument() {
       (node as HTMLElement).innerText, Array.from(control.labels || []).map(label => label.textContent), node.getAttribute('href'), (node as HTMLAnchorElement).href,
       node.getAttribute('form'), node.getAttribute('formaction'), node.getAttribute('formmethod'), form?.id, form?.getAttribute('action'), form?.getAttribute('method'), (form as HTMLFormElement | null)?.action]);
   };
+  // A precise login-identifier signal (mirrors field-signals.ts's LOGIN_ID_PHRASE) -- NOT a
+  // bare "email" match, which is too broad (a newsletter signup field is not a login form).
+  // observeDocument() is serialized by chrome.scripting.executeScript and runs with no access
+  // to this extension's other modules, so the pattern is inlined rather than imported.
+  const LOGIN_ID = /\b(user[\s_-]?name|user[\s_-]?id|login[\s_-]?(id|name)?|net[\s_-]?id|sign[\s_-]?in[\s_-]?(id|name)|screen[\s_-]?name|handle|account[\s_-]?(id|name)|username\s*or\s*email)\b/i;
   const generation = crypto.randomUUID();
   const elements: BrowserObservation['elements'] = [];
   let hasPasswordField = false;
@@ -95,15 +100,15 @@ export function observeDocument() {
     if (elements.length >= 80) break;
     if (!visible(node) || /captcha/i.test(`${node.id} ${node.className} ${node.getAttribute('name')} ${node.getAttribute('aria-label')}`)) continue;
     const inputType = node.getAttribute('type') || '';
-    const identity = `${node.id} ${node.getAttribute('name') || ''} ${node.getAttribute('autocomplete') || ''} ${node.getAttribute('aria-label') || ''} ${node.getAttribute('placeholder') || ''}`.toLowerCase();
+    const label = node.getAttribute('aria-label') || Array.from((node as HTMLInputElement).labels || []).map(l => l.textContent || '').join(' ').trim() || node.getAttribute('placeholder') || (node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement || node instanceof HTMLSelectElement || node.hasAttribute('contenteditable') ? '' : (node as HTMLElement).innerText || '');
+    const identity = `${node.id} ${node.getAttribute('name') || ''} ${node.getAttribute('autocomplete') || ''} ${label} ${node.getAttribute('placeholder') || ''}`.toLowerCase();
     if (/^password$/i.test(inputType)) { hasPasswordField = true; continue; }
     if (/^(hidden|file)$/i.test(inputType)) continue;
     if (node instanceof HTMLInputElement && /^(text|email)$/i.test(inputType || node.type || 'text')) hasIdentifierCandidate = true;
-    if (node instanceof HTMLInputElement && /(?:user(?:name)?|email|login)/.test(identity)) hasUsernameField = true;
+    if (node instanceof HTMLInputElement && LOGIN_ID.test(identity)) hasUsernameField = true;
     const ref = `${generation}:${elements.length + 1}`;
     refs.set(ref, node);
     fingerprints.set(ref, fingerprint(node));
-    const label = node.getAttribute('aria-label') || Array.from((node as HTMLInputElement).labels || []).map(label => label.textContent || '').join(' ').trim() || node.getAttribute('placeholder') || (node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement || node instanceof HTMLSelectElement || node.hasAttribute('contenteditable') ? '' : (node as HTMLElement).innerText || '');
     // A narrow, bounded exception (Part D): a plain <a href> whose target looks like a
     // downloadable file (a `download` attribute, or a common data-file extension) carries its
     // filename/type/href through -- nothing else does. This is what lets the download
@@ -133,7 +138,13 @@ export function observeDocument() {
   // control beside a password and submit control is enough STRUCTURAL evidence to hand a
   // requested sign-in to the extension vault. Do not issue either credential field ref to
   // the general browser planner: literal model fills must never target the login form.
-  const pageRoles = hasPasswordField && (hasUsernameField || hasIdentifierCandidate) && hasSubmitControl ? ['login_form'] : [];
+  // ALSO: a multi-step SSO flow (Keycloak/Google-style -- username on one screen, password
+  // only after "Next") shows no password field on THIS screen at all. Without this second
+  // condition, that first screen's identifier field was a normal, fillable target here, and
+  // the model would fabricate a plausible-looking value for it rather than deferring to the
+  // secure vault -- observed directly against a real IdP login page.
+  const pageRoles = (hasPasswordField && (hasUsernameField || hasIdentifierCandidate) && hasSubmitControl) ||
+    (hasUsernameField && hasSubmitControl) ? ['login_form'] : [];
   const publicElements = pageRoles.length
     ? elements.filter(element => element.tag !== 'input' && element.tag !== 'textarea')
     : elements;

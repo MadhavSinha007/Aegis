@@ -82,6 +82,24 @@ describe('browser tool boundaries', () => {
     expect(result.elements.every(element => element.tag !== 'input')).toBe(true);
     expect(JSON.stringify(result)).not.toContain('principal');
   });
+  it('RED TEAM (regression): recognizes a multi-step SSO identifier screen (username field, "Next" button, NO password field present yet) as a login form -- reproduces a real idp.issdc.gov.in-shaped failure where the first screen was previously left fillable', () => {
+    // Keycloak/Google-style SSO: the username/email screen and the password screen are TWO
+    // separate observations -- password does not exist in the DOM at all on this first one.
+    // Before this fix, hasPasswordField was required for 'login_form' to fire at all, so this
+    // exact screen's identifier field stayed a normal, fillable target -- and the model
+    // fabricated a plausible-looking value for it instead of deferring to the secure vault.
+    const { node } = documentFixture();
+    node.tagName = 'INPUT'; node.attrs.name = 'username'; node.attrs.placeholder = 'Username or email'; node.attrs.type = 'text';
+    const next = Object.assign(Object.create(Object.getPrototypeOf(node)), node, {
+      tagName: 'BUTTON', innerText: 'Next', attrs: { type: 'submit' }, click: vi.fn(), focus: vi.fn(), dispatchEvent: vi.fn(() => true),
+    });
+    vi.stubGlobal('document', { ...document, URL: 'https://idp.issdc.gov.in/auth/realms/issdc/protocol/openid-connect/auth',
+      querySelectorAll: () => [node, next] });
+    const result = observeDocument();
+    expect(result.pageRoles).toEqual(['login_form']);
+    expect(result.elements.every(element => element.tag !== 'input')).toBe(true);
+    expect(JSON.stringify(result)).not.toContain('username or email');
+  });
   it('submits form inputs on Enter unless the page cancels keydown', () => {
     const { node } = documentFixture(); node.tagName = 'INPUT';
     const requestSubmit = vi.fn(); node.form = { id: 'search', action: '/search', getAttribute: () => null, requestSubmit };

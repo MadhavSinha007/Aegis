@@ -677,7 +677,7 @@ async function startLoginAutofill(
   const entries = port.name === STANDALONE_PORT_NAME
     ? await extensionProfileEntries()
     : message.entries?.length ? message.entries : await extensionProfileEntries();
-  void startAutofill(port, message.windowId, entries, {
+  void startAutofill(port, message.windowId, entries as Parameters<typeof startAutofill>[2], {
     instruction, intent: 'act', tabScope: message.tabScope as never,
     targetTabId: tabId,
   });

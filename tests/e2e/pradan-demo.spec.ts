@@ -324,8 +324,8 @@ test('connected web chat uses extension-owned credential refs for sign in, then 
     await panel.locator('#sp-username').fill(username + '.updated');
     await panel.locator('#sp-username').dispatchEvent('change');
     await expect.poll(async () => panel.evaluate(async () =>
-      (await chrome.storage.local.get('aegis.sidepanel.profile'))['aegis.sidepanel.profile']?.EMAIL_1,
-    )).toBe('researcher@example.test');
+      (await chrome.storage.local.get('aegis.sidepanel.profile'))['aegis.sidepanel.profile'] as { EMAIL_1?: string } | undefined,
+    ).then(v => v?.EMAIL_1)).toBe('researcher@example.test');
     const stored = await panel.evaluate(async () =>
       (await chrome.storage.local.get('aegis.sidepanel.profile'))['aegis.sidepanel.profile'],
     );
