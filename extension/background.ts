@@ -9,7 +9,7 @@ import { runAgentPlan, discoverClickableTargets, type AgentPlanStep } from './ag
 import { getAgentMode, setAgentMode, type AgentMode } from './agent-mode';
 import { getSharedChatHistory, clearSharedChatHistory } from './shared-chat';
 import { classifyChatIntent, extractNavigateTarget, ACT as ACT_PATTERN } from './chat-intent';
-import { executeBrowserAction, safeBrowserUrl, type BrowserSession } from './browser-tools';
+import { executeBrowserAction, observeBrowser, safeBrowserUrl, type BrowserSession } from './browser-tools';
 import { encryptLocal, decryptLocal } from './local-crypto';
 
 const PROFILE_STORE_KEY = 'aegis.sidepanel.profile';
@@ -303,12 +303,75 @@ async function runAgentPlanForPort(port: chrome.runtime.Port, message: {
   }
 }
 
+// --- On-page "sign-in form detected" banner ------------------------------------------------
+// A structural, local-only scan (the SAME login_form page-role check already used by the
+// chat "log in" flow) runs automatically once a normal http(s) tab finishes loading. When it
+// finds a login form, an on-page banner (page-banner.ts) offers to fill it -- no network call,
+// no chat message required. Approving opens the side panel and hands off into the EXACT same
+// encrypted-vault login pipeline the "log in" chat command already uses.
+const sidepanelPortsByTab = new Map<number, chrome.runtime.Port>();
+const bannerShownForHref = new Map<number, string>();
+const pendingAutoLogin = new Set<number>();
+
+async function showBanner(tabId: number, state: 'scanning' | 'found' | 'working' | 'hidden', detail?: string) {
+  try {
+    await chrome.scripting.executeScript({ target: { tabId }, files: ['page-banner.js'] });
+    await chrome.tabs.sendMessage(tabId, { type: 'AEGIS_BANNER_SET', state, detail });
+  } catch { /* restricted page, or the tab closed mid-injection */ }
+}
+
+async function checkForSensitiveForm(tabId: number, href: string) {
+  if (bannerShownForHref.get(tabId) === href) return; // already handled this exact page
+  // chrome.tabs.onUpdated's 'complete' status does not guarantee the page has finished
+  // painting/hydrating (seen in practice: an immediate scan sometimes runs against a DOM that
+  // hasn't settled yet) -- one short retry catches that without meaningfully delaying detection
+  // on the (common) case where the page was already ready.
+  let pageRoles: string[] | undefined;
+  for (const delayMs of [0, 500]) {
+    if (delayMs) await new Promise(resolve => setTimeout(resolve, delayMs));
+    try { pageRoles = (await observeBrowser({ tabId })).pageRoles; } catch { return; }
+    if (pageRoles?.includes('login_form')) break;
+  }
+  if (!pageRoles?.includes('login_form')) return;
+  bannerShownForHref.set(tabId, href);
+  await showBanner(tabId, 'scanning');
+  await new Promise(resolve => setTimeout(resolve, 700));
+  await showBanner(tabId, 'found', 'Sign-in form detected. Fill it with your saved details?');
+}
+
+function triggerAutoLogin(port: chrome.runtime.Port, tabId: number) {
+  const chatId = crypto.randomUUID();
+  void runBrowserChat(port, chatId, 'log in', () => plainChat(port, chatId, 'log in'), {
+    targetTabId: tabId,
+    onLoginForm: loginTabId => startLoginAutofill(port, { chatId, windowId: undefined }, 'log in', loginTabId, null),
+  });
+}
+
+chrome.runtime.onMessage.addListener((message, sender) => {
+  if (sender.id !== chrome.runtime.id || !sender.tab?.id || !message || typeof message !== 'object') return;
+  const tabId = sender.tab.id;
+  if (message.type === 'AEGIS_BANNER_APPROVE') {
+    const existing = sidepanelPortsByTab.get(tabId);
+    if (existing) { triggerAutoLogin(existing, tabId); return; }
+    pendingAutoLogin.add(tabId);
+    // Called synchronously (no prior await) so the side panel's user-gesture requirement is
+    // satisfied by the click that produced this message.
+    void chrome.sidePanel.open({ tabId, windowId: sender.tab.windowId }).catch(() => { pendingAutoLogin.delete(tabId); });
+  }
+});
+
 /** The ONE message router for every internal caller (popup, side panel) AND the standalone
  *  page's externally_connectable port. Nothing about the pipeline (startAutofill,
  *  autofillVision, route_planner downstream, the validator) is duplicated per-caller -- this
  *  function IS the shared entry point; only the connect-time origin check above it differs
  *  between chrome.runtime.onConnect and chrome.runtime.onConnectExternal. */
 function handlePrivacyPort(port: chrome.runtime.Port) {
+  const ownTabId = port.sender?.tab?.id;
+  if (ownTabId !== undefined && port.name !== STANDALONE_PORT_NAME) {
+    sidepanelPortsByTab.set(ownTabId, port);
+    port.onDisconnect.addListener(() => { if (sidepanelPortsByTab.get(ownTabId) === port) sidepanelPortsByTab.delete(ownTabId); });
+    if (pendingAutoLogin.delete(ownTabId)) triggerAutoLogin(port, ownTabId);
+  }
   port.onMessage.addListener(message => {
     if (port.name === STANDALONE_PORT_NAME && message.type === 'PROFILE_STORE') {
       void storeExternalProfile(port, message).catch(() => {
@@ -690,15 +753,21 @@ async function startLoginAutofill(
   });
 }
 
-chrome.tabs.onUpdated.addListener((tabId, change) => {
+chrome.tabs.onUpdated.addListener((tabId, change, tab) => {
   if (active?.tabId === tabId && (change.status === 'loading' || change.url)) {
     finish(active, STATUS.navigated, 'navigated');
   }
   const af = getActiveAutofill();
   if (af?.tabId === tabId && (change.status === 'loading' || change.url)) finishAutofill(af, 'navigated');
+  if (change.status === 'complete' && tab.url && /^https?:\/\//.test(tab.url) && !AF_RESTRICTED.test(tab.url)) {
+    void checkForSensitiveForm(tabId, tab.url);
+  }
 });
 chrome.tabs.onRemoved.addListener(tabId => {
   if (active?.tabId === tabId) finish(active, STATUS.cancelled, 'cancelled');
   const af = getActiveAutofill();
   if (af?.tabId === tabId) finishAutofill(af, 'cancelled');
+  sidepanelPortsByTab.delete(tabId);
+  bannerShownForHref.delete(tabId);
+  pendingAutoLogin.delete(tabId);
 });

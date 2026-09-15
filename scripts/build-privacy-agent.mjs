@@ -124,6 +124,9 @@ const configs = [
   { ...common, entryPoints: ['extension/pagescan.ts'], outfile: `${outDir}/pagescan.js`, format: 'iife' },
   // Protocol-3 multi-field autofill content script. Injected on demand; never calls the network.
   { ...common, entryPoints: ['extension/autofill-content.ts'], outfile: `${outDir}/autofill-content.js`, format: 'iife' },
+  // On-page "sign-in form detected" banner. Injected on demand only after a structural,
+  // local-only page.pageRoles scan finds a login form; never calls the network itself.
+  { ...common, entryPoints: ['extension/page-banner.ts'], outfile: `${outDir}/page-banner.js`, format: 'iife' },
   { ...common, entryPoints: ['extension/popup.ts'], outfile: `${outDir}/popup.js`, format: 'esm', plugins: [{
     name: 'packaged-ort', setup(builder) {
       builder.onResolve({ filter: /^onnxruntime-web\/wasm$/ }, () => ({ path: './vendor/ort.wasm.min.mjs', external: true }));
