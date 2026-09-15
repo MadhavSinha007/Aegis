@@ -44,12 +44,30 @@ describe('browser tool boundaries', () => {
   });
   it.each([
     ['/ch2', '', 'chandrayaan_2'],
+    ['/as1', '', 'astrosat'],
     ['/ch2/protected/payload.xhtml', 'Browse and Download', 'browse_download'],
     ['/auth/login', 'Login/Signup', 'login_link'],
   ])('maps PRADAN control %s to a safe semantic role', (href, text, expected) => {
     const { node } = documentFixture();
     node.tagName = 'A'; node.attrs.href = href; node.innerText = text;
     expect(observeDocument().elements[0].label).toBe(expected);
+  });
+  it('treats a public Login/Signup button as the sign-in route, not a form submit', () => {
+    const { node } = documentFixture();
+    vi.stubGlobal('HTMLInputElement', class {});
+    node.tagName = 'BUTTON'; node.innerText = 'Login/Signup';
+    expect(observeDocument().elements[0].label).toBe('login_link');
+  });
+  it("labels an icon-only PRADAN instrument button from its card's heading text", () => {
+    // Each instrument card on the real "Browse and Download" page (CLASS, XSM, IIRS, ...) opens
+    // via a folder-icon button with no accessible name of its own -- "CLASS" is a sibling
+    // heading in the same card, not the button's own label. Without walking up to find it, the
+    // model could never distinguish this button from any other instrument's identical button.
+    const { node } = documentFixture();
+    node.tagName = 'BUTTON'; node.innerText = '';
+    const card = { querySelector: (sel: string) => sel.includes('h1') ? { textContent: 'CLASS' } : null, parentElement: null };
+    (node as any).parentElement = card;
+    expect(observeDocument().elements[0].label).toBe('instrument_class');
   });
   it('reports only a structural login-form role and never exposes a password ref', () => {
     const { node } = documentFixture();
@@ -295,6 +313,24 @@ describe('browser tool boundaries', () => {
     }
     const session = (): BrowserSession => ({ tabId: 2, observation: { title: '', url: '', text: '', tabs: [], elements: [downloadElement] } });
 
+    it('RED TEAM (regression): an unusable executeScript result for a download is a real, honest failure -- never silently treated as "Download triggered."', async () => {
+      // actOnDocument's download branch never navigates and never throws out of its own
+      // try/catch -- it always returns a real string (the href, or a VALIDATION_REFUSAL:
+      // message), precisely so an unusable executeScript result here can only mean Chrome
+      // itself failed to relay it, not that the download quietly started. chrome.downloads
+      // .download() has not been called at this point -- nothing was silently triggered, so
+      // this must surface as a plain failure (the earlier click/download navigation-race
+      // tolerance must NOT extend to download; that was a real regression this test guards).
+      const download = vi.fn();
+      vi.stubGlobal('chrome', {
+        tabs: { get: vi.fn().mockResolvedValue({ id: 2, url: 'https://catalog.example/browse' }) },
+        scripting: { executeScript: vi.fn().mockResolvedValue([]) },
+        downloads: { download },
+      });
+      await expect(executeBrowserAction({ kind: 'download', ref: 'dl1' }, session()))
+        .rejects.toThrow(/did not return a result/i);
+      expect(download).not.toHaveBeenCalled();
+    });
     it('rejects an element the observation never flagged as a downloadable file link', async () => {
       const notDownloadable = { ref: 'x1', tag: 'a', type: '', label: 'link' };
       vi.stubGlobal('chrome', { tabs: { get: vi.fn().mockResolvedValue({ id: 2, url: 'https://catalog.example/browse' }) } });
@@ -309,7 +345,35 @@ describe('browser tool boundaries', () => {
       const outcome = await executeBrowserAction({ kind: 'download', ref: 'dl1' }, session());
       expect(outcome).toContain('chandrayaan2_terrain.csv');
       expect(search).toHaveBeenCalled();
-      expect(download).toHaveBeenCalledWith({ url: downloadElement.downloadHref });
+      expect(download).toHaveBeenCalledWith({ url: downloadElement.downloadHref,
+        filename: 'chandrayaan2_terrain.csv' });
+    });
+
+    it('rebinds one overwritten ref only when the approved download source and file are identical', async () => {
+      const now = new Date().toISOString();
+      const { download } = stubForDownload([{ id: 9, filename: 'chandrayaan2_terrain.csv', startTime: now, state: 'complete' }]);
+      const script = (globalThis as any).chrome.scripting.executeScript as ReturnType<typeof vi.fn>;
+      const replacement = { ...downloadElement, ref: 'dl2' };
+      script.mockReset()
+        .mockResolvedValueOnce([{ result: 'VALIDATION_REFUSAL:Stale element reference.' }])
+        .mockResolvedValueOnce([{ result: { text: '', elements: [replacement] } }])
+        .mockResolvedValueOnce([{ result: replacement.downloadHref }])
+        .mockResolvedValueOnce([{ result: { text: '', elements: [replacement] } }]);
+      await executeBrowserAction({ kind: 'download', ref: 'dl1' }, session());
+      expect(download).toHaveBeenCalledOnce();
+      expect(script.mock.calls[2][0].args[0].ref).toBe('dl2');
+    });
+
+    it('refuses an overwritten download ref when the replacement points to a different file', async () => {
+      stubForDownload([]);
+      const script = (globalThis as any).chrome.scripting.executeScript as ReturnType<typeof vi.fn>;
+      script.mockReset()
+        .mockResolvedValueOnce([{ result: 'VALIDATION_REFUSAL:Stale element reference.' }])
+        .mockResolvedValueOnce([{ result: { text: '', elements: [{ ...downloadElement,
+          ref: 'dl2', downloadHref: 'https://catalog.example/files/other.zip' }] } }]);
+      await expect(executeBrowserAction({ kind: 'download', ref: 'dl1' }, session()))
+        .rejects.toThrow(/link changed/i);
+      expect((globalThis as any).chrome.downloads.download).not.toHaveBeenCalled();
     });
 
     it('RED TEAM: refuses and cancels a download whose actual filename does NOT match the confirmed one (a disguised/relabeled trigger)', async () => {
@@ -338,7 +402,7 @@ describe('browser tool boundaries', () => {
       // The page swaps the SAME element's destination after it was observed/confirmed --
       // exactly the "disguised/relabeled trigger" scenario, at the DOM level.
       node.attrs.href = '/fixture/pradan-mock/download/other_mission_confidential.zip';
-      expect(() => actOnDocument({ kind: 'download', ref })).toThrow(/Stale/);
+      expect(actOnDocument({ kind: 'download', ref })).toMatch(/VALIDATION_REFUSAL:Stale/);
       expect(node.click).not.toHaveBeenCalled();
     });
 

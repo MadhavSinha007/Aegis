@@ -28,6 +28,18 @@ export function safeBrowserUrl(value: string): string {
   return url.href;
 }
 export function needsBrowserConfirmation(action: BrowserAction): boolean { return ['click', 'fill', 'select', 'press', 'close_tab', 'download'].includes(action.kind); }
+// Internal role tokens (observeDocument's semanticRole) are snake_case identifiers meant for
+// the model, not a person -- showing "target: browse_download" verbatim in the approval
+// dialog a real user has to read and trust is confusing. Purely a display translation: the
+// underlying click still targets the element by its opaque ref, never by this text.
+const FRIENDLY_ROLE: Record<string, string> = {
+  browse_download: 'Browse and Download', chandrayaan_2: 'Chandrayaan-2', astrosat: 'Astrosat',
+  login_link: 'Login/Sign in', search: 'Search', submit: 'Submit/Continue', email: 'Email field',
+  phone: 'Phone field', coordinate: 'Coordinate field', select: 'Dropdown', text_input: 'Text field',
+  link: 'Link', button: 'Button', instrument_class: 'CLASS', instrument_xsm: 'XSM', instrument_iirs: 'IIRS',
+  instrument_chace2: 'CHACE-2', instrument_dfrs: 'DFRS', instrument_sar: 'SAR', instrument_tmc2: 'TMC-2',
+  instrument_ohrc: 'OHRC', instrument_spice: 'SPICE',
+};
 export function describeBrowserAction(action: BrowserAction, session?: BrowserSession): string {
   const observation = session?.observation;
   const element = observation?.elements.find(item => item.ref === action.ref);
@@ -38,7 +50,8 @@ export function describeBrowserAction(action: BrowserAction, session?: BrowserSe
       `type: ${element?.downloadType || 'unknown'}`, `source: ${element?.downloadHref || 'unknown source'}`,
     ].join(' — ');
   }
-  return [action.kind, action.ref ? `target: ${element?.label || element?.tag || 'unavailable target'}` : '',
+  const targetLabel = element?.label ? (FRIENDLY_ROLE[element.label] ?? element.label) : element?.tag;
+  return [action.kind, action.ref ? `target: ${targetLabel || 'unavailable target'}` : '',
     ['close_tab', 'switch_tab'].includes(action.kind) ? `tab ${action.tabId ?? session?.tabId}: ${tab?.title || observation?.title || ''}` : '',
     action.url || tab?.url || observation?.url || '', action.text !== undefined ? `value/key: ${JSON.stringify(action.text)}` : ''].filter(Boolean).join(' — ');
 }
@@ -65,8 +78,25 @@ export function observeDocument() {
     const s = `${raw} ${node.getAttribute('name') || ''} ${node.getAttribute('type') || ''} ${node.getAttribute('href') || ''}`.toLowerCase();
     if (/browse\s*(?:and|&)\s*download|payload\.xhtml/.test(s)) return 'browse_download';
     if (/chandrayaan[-_\s]?2|\/ch2(?:\/|$)/.test(s)) return 'chandrayaan_2';
+    if (/astrosat|\/as1(?:\/|$)/.test(s)) return 'astrosat';
+    // PRADAN's per-mission "Browse and Download" page lists one card per instrument, each with
+    // its own icon-only open/download button -- the button itself carries no accessible text,
+    // so the nearby card-heading fallback below is what actually makes these regexes match.
+    // Bounded to the instrument short names visible on the real site, same as chandrayaan_2/
+    // astrosat above -- never a raw arbitrary label, so the "bounded roles only" guarantee holds.
+    if (/\bclass\b/i.test(s)) return 'instrument_class';
+    if (/\bxsm\b/i.test(s)) return 'instrument_xsm';
+    if (/\biirs\b/i.test(s)) return 'instrument_iirs';
+    if (/\bchace[-_\s]?2\b/i.test(s)) return 'instrument_chace2';
+    if (/\bdfrs\b/i.test(s)) return 'instrument_dfrs';
+    if (/\bsar\b/i.test(s)) return 'instrument_sar';
+    if (/\btmc[-_\s]?2\b/i.test(s)) return 'instrument_tmc2';
+    if (/\bohrc\b/i.test(s)) return 'instrument_ohrc';
+    if (/\bspice\b/i.test(s)) return 'instrument_spice';
     if (/search|query/.test(s)) return 'search';
-    if (/sign.?in|log.?in/.test(s) && node.tagName === 'A') return 'login_link';
+    if (/sign.?in|log.?in/.test(s) &&
+        (node.tagName === 'A' || ((node.tagName === 'BUTTON' || node.getAttribute('role') === 'button') &&
+          !node.closest('form')))) return 'login_link';
     if (/submit|continue|next|sign.?in|log.?in/.test(s)) return 'submit';
     if (/email/.test(s)) return 'email';
     if (/phone|mobile|tel/.test(s)) return 'phone';
@@ -129,7 +159,19 @@ export function observeDocument() {
         };
       }
     }
-    const role = semanticRole(node, label);
+    // An icon-only control (a folder/download glyph with no accessible name of its own) carries
+    // no text for semanticRole() to match against -- its identifying text is a sibling heading
+    // inside the same card, not the control itself. Only used to REACH a curated, bounded role
+    // above (an instrument short name); it is never exposed to the model as raw text.
+    let cardLabel = label;
+    if (!cardLabel.trim() && (node.tagName === 'A' || node.tagName === 'BUTTON' || node.getAttribute('role') === 'button')) {
+      let container = node.parentElement;
+      for (let depth = 0; depth < 4 && container && !cardLabel.trim(); depth++, container = container.parentElement) {
+        const heading = container.querySelector('h1,h2,h3,h4,h5,h6,[class*="title" i],[class*="header" i]');
+        cardLabel = heading?.textContent?.trim() || '';
+      }
+    }
+    const role = semanticRole(node, cardLabel);
     if (role === 'submit') hasSubmitControl = true;
     elements.push({ ref, tag: node.tagName.toLowerCase(), type: inputType.slice(0, 40), label: role, ...download });
   }
@@ -153,6 +195,24 @@ export function observeDocument() {
 
 export function actOnDocument(action: BrowserAction): string {
   if (action.kind === 'scroll') { window.scrollBy({ top: (action.direction === 'up' ? -1 : 1) * Math.max(300, innerHeight * 0.8), behavior: 'instant' }); return 'Scrolled page.'; }
+  if (action.kind === 'download') {
+    try {
+      const issued = (globalThis as any).__aegisBrowserRefs as { document: Document; url: string; refs: Map<string, Element>; fingerprints: Map<string, string>; fingerprint: (node: Element) => string } | undefined;
+      const link = issued?.refs.get(action.ref || '');
+      if (!link || issued?.document !== document || !link.isConnected) throw new Error('Stale element reference.');
+      const rect = link.getBoundingClientRect(); const style = getComputedStyle(link);
+      if (!rect.width || !rect.height || style.display === 'none' || style.visibility === 'hidden') throw new Error('Download link is no longer visible.');
+      if (link.closest('[disabled],[aria-disabled="true"],[inert]')) throw new Error('Download link is disabled.');
+      if (issued.url !== document.URL || issued.fingerprints.get(action.ref || '') !== issued.fingerprint(link))
+        throw new Error('Stale element meaning.');
+      if (!(link instanceof HTMLAnchorElement) || !link.href) throw new Error('Download target is no longer a file link.');
+      return link.href;
+    } catch (error) {
+      // chrome.scripting.executeScript can turn a thrown per-frame error into a null
+      // result. Return a refusal marker so the background can report the precise failure.
+      return `VALIDATION_REFUSAL:${error instanceof Error ? error.message : 'Download validation failed.'}`;
+    }
+  }
   const state = (globalThis as any).__aegisBrowserRefs as { document: Document; url: string; refs: Map<string, Element>; fingerprints: Map<string, string>; fingerprint: (node: Element) => string } | undefined;
   const node = state?.refs.get(action.ref || '');
   if (!node || state?.document !== document || !node.isConnected) throw new Error('Stale element reference. Observe the page again.');
@@ -161,13 +221,6 @@ export function actOnDocument(action: BrowserAction): string {
   if (node.closest('[disabled],[aria-disabled="true"],[inert]') || /^(password|hidden|file)$/i.test(node.getAttribute('type') || '') || /captcha/i.test(`${node.id} ${node.className} ${node.getAttribute('name')} ${node.getAttribute('aria-label')} ${node.closest('[class*="captcha"],[id*="captcha"]') || ''}`)) throw new Error('Protected or disabled control requires user takeover.');
   if (state?.url !== document.URL || !state?.fingerprint || state.fingerprints.get(action.ref || '') !== state.fingerprint(node)) throw new Error('Stale element meaning. Observe the page again.');
   if (!(node instanceof HTMLElement)) throw new Error('Unsupported element.');
-  if (action.kind === 'download') {
-    if (!(node instanceof HTMLAnchorElement) || !node.href) throw new Error('Download target is no longer a file link.');
-    // The isolated-world click has no reliable user activation on Chrome's download
-    // attribute. Return the freshly fingerprint-checked URL so the background can use
-    // chrome.downloads.download after the confirmation gate.
-    return node.href;
-  }
   if (action.kind === 'click') { node.click(); return 'Click dispatched; inspect the next observation for its result.'; }
   if (action.kind === 'fill') {
     if (!(node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement) || (node instanceof HTMLInputElement && !['text', 'email', 'tel', 'url', 'search', 'number'].includes(node.type)) || node.readOnly) throw new Error('This control cannot be filled.');
@@ -269,17 +322,9 @@ export async function executeBrowserAction(action: BrowserAction, session: Brows
       if (action.kind === 'download' && (session.downloadsUsed ?? 0) >= 1) {
         throw new Error('Only one download is allowed per instruction; a download already completed this run.');
       }
-      const expected = action.kind === 'download' ? session.observation?.elements.find(el => el.ref === action.ref) : undefined;
+      let expected = action.kind === 'download' ? session.observation?.elements.find(el => el.ref === action.ref) : undefined;
       if (action.kind === 'download' && !expected?.downloadHref) throw new Error('This element is not a recognised downloadable file link.');
       const result = await chrome.scripting.executeScript({ target: { tabId: id }, world: 'ISOLATED', func: actOnDocument, args: [action] });
-      // TEMPORARY diagnostic: this exact failure has recurred against the real SSO site across
-      // two rounds of fixes for different guessed causes. Logging the raw shape here (service
-      // worker console, chrome://extensions -> Aegis -> "service worker") is the only way to
-      // stop guessing -- remove once the real cause for THIS occurrence is confirmed.
-      if (typeof result[0]?.result !== 'string') {
-        try { console.log('[Aegis DEBUG] action failed to return a string:', JSON.stringify({ kind: action.kind, ref: action.ref, resultLength: result.length, result })); }
-        catch { console.log('[Aegis DEBUG] action failed to return a string (unserializable result):', action.kind, action.ref, result); }
-      }
       if (typeof result[0]?.result !== 'string') {
         // actOnDocument() throws real, actionable messages ("Stale element reference.",
         // "Element is no longer visible.", etc.) -- chrome.scripting.executeScript does not
@@ -290,17 +335,25 @@ export async function executeBrowserAction(action: BrowserAction, session: Brows
           : typeof thrown === 'string' ? thrown
             : thrown && typeof thrown === 'object' && 'message' in thrown && typeof (thrown as { message: unknown }).message === 'string'
               ? (thrown as { message: string }).message : undefined;
-        // A click/download that navigates the page (an <a href>, a submit button) or triggers
-        // a browser-native download prompt can tear the target frame down, or otherwise leave
-        // chrome.scripting.executeScript unable to relay actOnDocument's return value, before
-        // that happens -- an unusable result here (empty array, or an entry with no real error
-        // attached) means the click most likely WORKED and the page moved on, not that it
-        // failed. All the safety checks (staleness, visibility, protected-control) already ran
-        // BEFORE node.click() was dispatched, so treat this the same as actOnDocument's own
-        // soft-success text for a click, UNLESS a genuine error message came back with it --
-        // that always means a real, reported failure and must still surface as one.
-        if ((action.kind === 'click' || action.kind === 'download') && !detail) {
-          message = action.kind === 'download' ? 'Download triggered.' : 'Click dispatched; inspect the next observation for its result.';
+        // A click that navigates the page (an <a href>, a submit button) can tear the target
+        // frame down, or otherwise leave chrome.scripting.executeScript unable to relay
+        // actOnDocument's return value, before that happens -- an unusable result here (empty
+        // array, or an entry with no real error attached) means the click most likely WORKED
+        // and the page moved on, not that it failed. All the safety checks (staleness,
+        // visibility, protected-control) already ran BEFORE node.click() was dispatched, so
+        // treat this the same as actOnDocument's own soft-success text for a click, UNLESS a
+        // genuine error message came back with it -- that always means a real, reported
+        // failure and must still surface as one.
+        //
+        // 'download' is deliberately EXCLUDED from this tolerance: actOnDocument's download
+        // branch never navigates and never throws out of its own try/catch -- it always
+        // returns a real string (the href, or a VALIDATION_REFUSAL: message), specifically so
+        // an unusable result here can only mean chrome.scripting.executeScript itself failed
+        // to relay it, not that the download quietly succeeded. chrome.downloads.download()
+        // has not been called yet at this point, so nothing was silently started -- reporting
+        // this honestly (and letting the caller retry) is always safe here.
+        if (action.kind === 'click' && !detail) {
+          message = 'Click dispatched; inspect the next observation for its result.';
         } else {
           throw new Error(detail ? `Browser action failed: ${detail.slice(0, 300)}` : 'Browser action did not return a result.');
         }
@@ -308,17 +361,33 @@ export async function executeBrowserAction(action: BrowserAction, session: Brows
         message = result[0].result;
       }
       if (action.kind === 'download') {
-        const verifiedHref = result[0]?.result;
+        let verifiedHref = result[0]?.result;
+        if (verifiedHref == null || (typeof verifiedHref === 'string' &&
+            verifiedHref.startsWith('VALIDATION_REFUSAL:Stale element reference'))) {
+          // Another legitimate observation on the same page can replace the ephemeral ref
+          // map while the user is reviewing the download. Re-issue a ref once, but only
+          // for the exact filename/type/source they already approved.
+          const fresh = await observeBrowser(session, excludeTabId);
+          const matches = fresh.elements.filter(el => el.downloadHref === expected!.downloadHref &&
+            el.downloadName === expected!.downloadName && el.downloadType === expected!.downloadType);
+          if (matches.length !== 1) throw new Error('Confirmed download link changed before execution.');
+          expected = matches[0];
+          const retry = await chrome.scripting.executeScript({ target: { tabId: id }, world: 'ISOLATED',
+            func: actOnDocument, args: [{ ...action, ref: expected.ref }] });
+          verifiedHref = retry[0]?.result;
+        }
         const issuedHref = expected!.downloadHref!;
+        if (typeof verifiedHref === 'string' && verifiedHref.startsWith('VALIDATION_REFUSAL:'))
+          throw new Error(verifiedHref.slice('VALIDATION_REFUSAL:'.length, 300));
         if (typeof verifiedHref !== 'string' || !(issuedHref.length === 300
           ? verifiedHref.startsWith(issuedHref) : verifiedHref === issuedHref))
-          throw new Error(`Download source changed since observation (${JSON.stringify({ issuedLength: issuedHref.length,
-            returnedLength: typeof verifiedHref === 'string' ? verifiedHref.length : -1,
-            returnedIsUrl: typeof verifiedHref === 'string' && /^https?:\/\//.test(verifiedHref) })}).`);
+          throw new Error('Download source changed since observation.');
         const url = safeBrowserUrl(verifiedHref);
         checkAbort();
         expected!.downloadHref = url;
-        await chrome.downloads.download({ url });
+        const filename = (expected!.downloadName || '').split(/[\\/]/).pop()!
+          .replace(/[<>:"|?*\x00-\x1f]/g, '_').slice(0, 120);
+        await chrome.downloads.download(filename ? { url, filename } : { url });
         message = await verifyAndCapDownload(session, expected!);
       }
       else await waitLoaded(id);
