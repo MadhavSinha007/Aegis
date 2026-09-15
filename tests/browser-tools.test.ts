@@ -200,6 +200,19 @@ describe('browser tool boundaries', () => {
     await expect(executeBrowserAction({ kind: 'click', ref: 'made-up' }, { tabId: 2 })).rejects.toThrow(/reference/i);
     expect(script).not.toHaveBeenCalled();
   });
+  it('RED TEAM (regression): surfaces actOnDocument\'s real thrown reason instead of a generic "did not return a result"', async () => {
+    // chrome.scripting.executeScript does not reject its outer promise when the injected
+    // function throws -- it reports the error per-frame instead. The old code only checked
+    // whether result[0].result was a string and, if not, threw a useless generic message,
+    // discarding exactly why the click/fill genuinely failed (stale element, no longer
+    // visible, protected control, etc.) -- the one piece of information anyone debugging a
+    // failed action actually needs.
+    const script = vi.fn().mockResolvedValue([{ error: new Error('Element is no longer visible.') }]);
+    vi.stubGlobal('chrome', { tabs: { get: vi.fn().mockResolvedValue({ id: 2, url: 'https://example.com' }) }, scripting: { executeScript: script } });
+    const session = { tabId: 2, observation: { url: '', title: '', text: '', tabs: [], elements: [{ ref: 'r1', tag: 'a', type: '', label: 'link' }] } };
+    await expect(executeBrowserAction({ kind: 'click', ref: 'r1' }, session))
+      .rejects.toThrow(/Element is no longer visible/);
+  });
   it('rejects stale references from a replaced document', () => {
     vi.stubGlobal('document', {});
     vi.stubGlobal('__aegisBrowserRefs', { document: {}, refs: new Map([['r1', { isConnected: true }]]) });

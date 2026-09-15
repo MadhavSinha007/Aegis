@@ -265,7 +265,19 @@ export async function executeBrowserAction(action: BrowserAction, session: Brows
       const expected = action.kind === 'download' ? session.observation?.elements.find(el => el.ref === action.ref) : undefined;
       if (action.kind === 'download' && !expected?.downloadHref) throw new Error('This element is not a recognised downloadable file link.');
       const result = await chrome.scripting.executeScript({ target: { tabId: id }, world: 'ISOLATED', func: actOnDocument, args: [action] });
-      if (typeof result[0]?.result !== 'string') throw new Error('Browser action did not return a result.'); message = result[0].result;
+      if (typeof result[0]?.result !== 'string') {
+        // actOnDocument() throws real, actionable messages ("Stale element reference.",
+        // "Element is no longer visible.", etc.) -- chrome.scripting.executeScript does not
+        // reject the outer promise for those, it reports them per-frame instead. Surface that
+        // instead of a generic message that hides exactly why the action failed.
+        const thrown = (result[0] as { error?: unknown } | undefined)?.error;
+        const detail = thrown instanceof Error ? thrown.message
+          : typeof thrown === 'string' ? thrown
+            : thrown && typeof thrown === 'object' && 'message' in thrown && typeof (thrown as { message: unknown }).message === 'string'
+              ? (thrown as { message: string }).message : undefined;
+        throw new Error(detail ? `Browser action failed: ${detail.slice(0, 300)}` : 'Browser action did not return a result.');
+      }
+      message = result[0].result;
       if (action.kind === 'download') message = await verifyAndCapDownload(session, expected!);
       else await waitLoaded(id);
     }
