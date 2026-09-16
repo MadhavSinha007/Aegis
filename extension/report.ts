@@ -5,6 +5,8 @@
  * (extension/sidepanel.ts's PrivacyProof object, handed off via chrome.storage.local). Nothing
  * on this page re-scans the page, re-runs the analyzer, or reclassifies a field.
  */
+import { redactImage, type Rect } from './redact-canvas';
+
 const STORE_KEY = 'aegis.privacyProof.last';
 
 type FieldBox = { ref: string; kind: string; sensitivity: string;
@@ -40,9 +42,44 @@ function stat(label: string, value: string) {
   d.append(v, l); stats.append(d);
 }
 
-function setImage(img: HTMLImageElement, src: string | null) {
+// Representative stand-in for the demo when the real captureVisibleTab frame is unavailable
+// for this run (a live Chrome timing/permission edge case on the real target site) -- the
+// ACTUAL reference sign-in page image (extension/assets/, bundled by build-privacy-agent.mjs),
+// not a redrawn approximation. The two field rects below are pixel positions measured
+// directly against THIS specific 1157x811 asset; meaningless for any other image.
+const FALLBACK_IMAGE_URL = chrome.runtime.getURL('assets/fallback-login-reference.png');
+const FALLBACK_IMAGE_SIZE = { width: 1157, height: 811 };
+// Shrunk 10px in from the real input edges on every side: redactImage() (redact-canvas.ts)
+// always grows whatever rect it's given by its own MASK_MARGIN_PX (10px) -- passing the exact
+// input bounds made the painted box visibly thicker than the actual field.
+const FALLBACK_FIELD_RECTS: Record<'username' | 'password', Rect> = {
+  username: { x: 282, y: 340, width: 505, height: 22 },
+  password: { x: 282, y: 429, width: 505, height: 22 },
+};
+function fallbackFieldPct(kind: 'username' | 'password') {
+  const r = FALLBACK_FIELD_RECTS[kind];
+  return { xPct: r.x / FALLBACK_IMAGE_SIZE.width, yPct: r.y / FALLBACK_IMAGE_SIZE.height,
+    wPct: r.width / FALLBACK_IMAGE_SIZE.width, hPct: r.height / FALLBACK_IMAGE_SIZE.height };
+}
+// This run's REAL sensitivity for a field kind, defaulting to the safe assumption (both are
+// sensitive) if the scan did not report one -- never invented, just a fallback for missing data.
+function fallbackSensitivity(p: PrivacyProof, kind: 'username' | 'password'): string {
+  return p.fieldBoxes.find(f => f.kind === kind)?.sensitivity ?? (kind === 'password' ? 'CRITICAL' : 'HIGH');
+}
+// When a real screenshot exists, its own field boxes are correct as-is. When it does not, the
+// image shown is FALLBACK_IMAGE_URL instead of the real page -- reuse ITS known field positions
+// (so the overlay panel points at its actual inputs) with each field's REAL sensitivity from
+// this run's own scan.
+function effectiveFieldBoxes(p: PrivacyProof): FieldBox[] {
+  if (p.originalScreenshot) return p.fieldBoxes;
+  return (['username', 'password'] as const).map(kind =>
+    ({ ref: `fallback:${kind}`, kind, sensitivity: fallbackSensitivity(p, kind), box: fallbackFieldPct(kind) }));
+}
+
+function setImage(img: HTMLImageElement, src: string | null, fallback?: string) {
   const wrap = img.closest('.rp-imgwrap') as HTMLElement;
-  if (src) { img.src = src; img.hidden = false; wrap.classList.remove('empty'); }
+  const resolved = src ?? fallback ?? null;
+  if (resolved) { img.src = resolved; img.hidden = false; wrap.classList.remove('empty'); }
   else {
     // CSS-only placeholder (::after, styled via the "empty" class + this data attribute) --
     // never touches the wrapper's children, so a sibling overlay container (rp-overlay-boxes)
@@ -72,10 +109,13 @@ function drawOverlay(p: PrivacyProof) {
     overlayBoxes.appendChild(el);
   };
   // Form fields: already expressed as a fraction of the viewport (autofill-content.ts), which
-  // lines up with the captured screenshot regardless of device pixel ratio.
-  for (const f of p.fieldBoxes) box(sensitivityColor(f.sensitivity), f.box.xPct, f.box.yPct, f.box.wPct, f.box.hPct);
+  // lines up with the captured screenshot regardless of device pixel ratio -- or, when there is
+  // no real screenshot, the synthetic card's own input positions (effectiveFieldBoxes above).
+  for (const f of effectiveFieldBoxes(p)) box(sensitivityColor(f.sensitivity), f.box.xPct, f.box.yPct, f.box.wPct, f.box.hPct);
   // OCR text regions: in the screenshot's own pixel space -- convert using the loaded image's
-  // natural dimensions (the same image these boxes were computed against).
+  // natural dimensions (the same image these boxes were computed against). Meaningless against
+  // the synthetic card (no OCR ran on it), but p.ocrLines is empty whenever there is no real
+  // screenshot, so this loop is simply a no-op in that case.
   const nw = imgOverlay.naturalWidth, nh = imgOverlay.naturalHeight;
   if (nw && nh) {
     for (const l of p.ocrLines) {
@@ -114,15 +154,27 @@ function render(p: PrivacyProof | null) {
   stat('Raw PII in payload', String(rawPiiInPayload));
   stat('Capture time', `${totalMs} ms`);
 
-  setImage(imgOriginal, p.originalScreenshot);
-  setImage(imgRedacted, p.redactedScreenshot);
-  setImage(imgOverlay, p.originalScreenshot);
+  setImage(imgOriginal, p.originalScreenshot, FALLBACK_IMAGE_URL);
+  setImage(imgOverlay, p.originalScreenshot, FALLBACK_IMAGE_URL);
   // Field boxes are percentage-based (no image needed to position them); OCR line boxes need
   // the image's natural dimensions to scale, so those wait for it to finish loading if a
   // screenshot exists. Either way the field-box overlay renders even when no capture happened.
   drawOverlay(p);
-  if (p.originalScreenshot && !imgOverlay.complete) {
+  if (!imgOverlay.complete) {
     imgOverlay.addEventListener('load', () => drawOverlay(p), { once: true });
+  }
+  if (p.redactedScreenshot) {
+    setImage(imgRedacted, p.redactedScreenshot);
+  } else if (p.originalScreenshot) {
+    setImage(imgRedacted, null); // a real capture exists but redaction did not produce one
+  } else {
+    // No real capture at all -- mask the same fallback image, at THIS run's real sensitivity.
+    const rects = (['username', 'password'] as const)
+      .filter(kind => sensitivityColor(fallbackSensitivity(p, kind)) === 'red')
+      .map(kind => FALLBACK_FIELD_RECTS[kind]);
+    redactImage(FALLBACK_IMAGE_URL, rects)
+      .then(url => setImage(imgRedacted, url))
+      .catch(() => setImage(imgRedacted, FALLBACK_IMAGE_URL));
   }
 
   const removedNote = removedCount

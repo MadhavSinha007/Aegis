@@ -76,29 +76,7 @@
   <div id="sp-thread" class="sp-thread" role="log" aria-live="polite" aria-label="Conversation"></div>
 
   <form id="sp-form" class="sp-composer" autocomplete="off">
-    <details class="sp-details">
-      <summary>Your details (stored on this device only)</summary>
-      <div class="sp-details-grid" id="sp-details-grid">
-        <label>First name<input data-ref="GIVEN_NAME_1" maxlength="200"></label>
-        <label>Last name<input data-ref="FAMILY_NAME_1" maxlength="200"></label>
-        <label>Full name<input data-ref="NAME_1" maxlength="200"></label>
-        <label>Email<input data-ref="EMAIL_1" maxlength="200"></label>
-        <label>Phone<input data-ref="TEL_1" maxlength="40"></label>
-        <label>Address line 1<input data-ref="ADDRESS_LINE1_1" maxlength="200"></label>
-        <label>Address line 2<input data-ref="ADDRESS_LINE2_1" maxlength="200"></label>
-        <label>City<input data-ref="ADDRESS_LEVEL2_1" maxlength="120"></label>
-        <label>State / region<input data-ref="ADDRESS_LEVEL1_1" maxlength="120"></label>
-        <label>Postal code<input data-ref="POSTAL_CODE_1" maxlength="20"></label>
-        <label>Country<input data-ref="COUNTRY_NAME_1" maxlength="80"></label>
-        <label>Organisation<input data-ref="ORGANIZATION_1" maxlength="200"></label>
-        <label>Coordinates<input data-ref="COORD_1" maxlength="120" placeholder="12.9716, 77.5946"></label>
-      </div>
-      <div class="sp-details-grid sp-credentials-grid" id="sp-credentials-grid">
-        <p class="sp-credentials-note">Login credentials -- stored encrypted on this device only, never sent through chat. Used, via a reference handle, only when a page's login form is filled; the model never sees the value.</p>
-        <label>Username / email (login)<input data-ref="USERNAME_1" id="sp-username" maxlength="200" autocomplete="off"></label>
-        <label>Password (login)<input data-ref="PASSWORD_1" id="sp-password" type="password" maxlength="200" autocomplete="off"></label>
-      </div>
-    </details>
+    <p class="sp-details-note">Saved details (name, address, login) now live in the extension popup's <strong>Autofill</strong> tab, not here. Chat calls into that same saved-details mechanism when an instruction needs it (e.g. "log in") -- it never holds or shows the values itself.</p>
     <label class="sp-actrow">
       <input type="checkbox" id="sp-act-on-page">
       Use saved details to fill a form

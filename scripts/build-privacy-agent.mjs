@@ -59,7 +59,11 @@ await verified('models/text-recognizer.onnx', '48fc40f24f6d2a207a2b1091d3437eb3c
 await verified('models/text-recognizer-dictionary.txt', '28b2362ad4ab2dc38769aa72feb535e3a9ddb3fd2a7585a05920e6393b1dc7f7');
 await mkdir(`${outDir}/vendor`, { recursive: true });
 await mkdir(`${outDir}/models`, { recursive: true });
+await mkdir(`${outDir}/assets`, { recursive: true });
 for (const file of ['popup.html', 'popup.css', 'sidepanel.html', 'sidepanel.css', 'options.html', 'options.css', 'report.html', 'report.css']) await copyFile(`extension/${file}`, `${outDir}/${file}`);
+// Privacy report's synthetic fallback card (report.ts) -- used ONLY when a real screenshot
+// could not be captured for a run, to still show a representative visual instead of nothing.
+await copyFile('extension/assets/fallback-login-reference.png', `${outDir}/assets/fallback-login-reference.png`);
 
 // Pinned unpacked-extension key: makes the extension ID a fixed, known constant across every
 // load (rather than assigned fresh per unpacked install), so the standalone chat page (a

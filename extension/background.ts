@@ -2,7 +2,7 @@ import { runBrowserChat, answerBrowserConfirmation, cancelBrowserChat } from './
 import { buildPayload } from './protocol';
 import { Task, type Binding } from './task';
 import { readCapped } from './planner-io';
-import { ORIGIN, FIXTURE_URL as FIXTURE, PLANNER_URL as PLANNER, NAMED_PRADAN_URL, STANDALONE_PORT_NAME } from './config';
+import { ORIGIN, FIXTURE_URL as FIXTURE, PLANNER_URL as PLANNER, NAMED_PRADAN_URL, STANDALONE_PORT_NAME, MCP_RELAY_PORT_NAME } from './config';
 import { runScan, toggleOverlay, ScanError } from './scan';
 import { startAutofill, autofillVision, finishAutofill, getActiveAutofill, discoverAutofillFields, activeWebTab, watchNextAutofillFinish, RESTRICTED as AF_RESTRICTED } from './autofill-run';
 import { runAgentPlan, discoverClickableTargets, type AgentPlanStep } from './agent-actions';
@@ -11,23 +11,15 @@ import { getSharedChatHistory, clearSharedChatHistory } from './shared-chat';
 import { classifyChatIntent, extractNavigateTarget, ACT as ACT_PATTERN } from './chat-intent';
 import { executeBrowserAction, observeBrowser, safeBrowserUrl, type BrowserSession } from './browser-tools';
 import { encryptLocal, decryptLocal } from './local-crypto';
+import { PROFILE_STORE_KEY, PROFILE_REFS, CREDENTIAL_REFS, extensionProfileEntries } from './profile-store';
+import { handleMcpRelayPort } from './mcp-bridge';
 
-const PROFILE_STORE_KEY = 'aegis.sidepanel.profile';
-const PROFILE_REFS = new Set(['GIVEN_NAME_1', 'FAMILY_NAME_1', 'NAME_1', 'EMAIL_1', 'TEL_1',
-  'ADDRESS_LINE1_1', 'ADDRESS_LINE2_1', 'ADDRESS_LEVEL2_1', 'ADDRESS_LEVEL1_1',
-  'POSTAL_CODE_1', 'COUNTRY_NAME_1', 'ORGANIZATION_1', 'COORD_1', 'USERNAME_1', 'PASSWORD_1']);
-const CREDENTIAL_REFS = new Set(['USERNAME_1', 'PASSWORD_1']);
-
-async function extensionProfileEntries(): Promise<Array<[string, string]>> {
-  const stored = (await chrome.storage.local.get(PROFILE_STORE_KEY))[PROFILE_STORE_KEY] as Record<string, string> | undefined;
-  const entries: Array<[string, string]> = [];
-  for (const [ref, value] of Object.entries(stored || {})) {
-    if (!PROFILE_REFS.has(ref) || typeof value !== 'string' || !value) continue;
-    try { entries.push([ref, CREDENTIAL_REFS.has(ref) ? await decryptLocal(value) : value]); }
-    catch { /* corrupt local ciphertext is never sent or used */ }
-  }
-  return entries;
-}
+// TEMPORARY: a build marker to confirm which build the loaded extension is actually running --
+// two fixes in a row showed zero effect when tested, which is the exact signature of a stale
+// unpacked-extension load, not a code problem. Check chrome://extensions -> Aegis -> "service
+// worker" (Inspect views) console for this line; if it is missing or shows an old timestamp,
+// the extension was not actually reloaded from the current dist/. Remove once confirmed.
+console.log('[Aegis BUILD]', new Date().toISOString());
 
 async function storeExternalProfile(port: chrome.runtime.Port, message: { requestId?: string; entries?: unknown }) {
   const reject = () => { try { port.postMessage({ type: 'PROFILE_STORE_RESULT', requestId: message.requestId,
@@ -275,6 +267,7 @@ function resolvePendingConfirm(confirmId: string, approved: boolean) {
 async function runAgentPlanForPort(port: chrome.runtime.Port, message: {
   windowId?: number; scanId?: string; observationId?: string; steps?: AgentPlanStep[];
   confirmedHighOrigins?: string[]; confirmedNavigationUrls?: string[]; allowlistedNavigationUrls?: string[];
+  targetTabId?: number;
 }) {
   const steps = Array.isArray(message.steps) ? message.steps : [];
   const scanId = typeof message.scanId === 'string' ? message.scanId : '';
@@ -295,6 +288,7 @@ async function runAgentPlanForPort(port: chrome.runtime.Port, message: {
         confirmedHighOrigins: new Set(message.confirmedHighOrigins ?? []),
         confirmedNavigationUrls: new Set(message.confirmedNavigationUrls ?? []),
         allowlistedNavigationUrls: new Set(message.allowlistedNavigationUrls ?? []),
+        targetTabId: typeof message.targetTabId === 'number' ? message.targetTabId : undefined,
       },
     );
     try { port.postMessage({ type: 'AGENT_PLAN_RESULT', results }); } catch { /* closed */ }
@@ -499,13 +493,20 @@ function handlePrivacyPort(port: chrome.runtime.Port) {
         // planner silently declare "done" while actually blocked behind an unresolved form.
         void runBrowserChat(port, message.chatId, browserOrder, () => plainChat(port, message.chatId, text), {
           onLoginForm: tabId => startLoginAutofill(port, message, browserOrder, tabId, text),
+          targetTabId: typeof message.targetTabId === 'number' ? message.targetTabId : undefined,
         });
       } else if (intent === 'act' && (isDirectLogin || isLoginWithContinuation)) {
         if (port.name === STANDALONE_PORT_NAME) {
           void runStandaloneLoginBrowser(port, message, text, continuation);
         } else {
+          // Pin the tab explicitly: without this, observeBrowser() falls back to "whatever
+          // tab Chrome currently reports active," which a saved-details resume can no longer
+          // guarantee is the target page -- filling credentials now happens in the popup's
+          // own Autofill tab, a real tab switch that can leave a DIFFERENT tab active by the
+          // time the resumed turn actually runs.
           void runBrowserChat(port, message.chatId, 'log in', () => plainChat(port, message.chatId, text), {
             onLoginForm: tabId => startLoginAutofill(port, message, 'log in', tabId, continuation),
+            targetTabId: typeof message.targetTabId === 'number' ? message.targetTabId : undefined,
           });
         }
       } else if (intent === 'act' && !usesSavedDetails) {
@@ -515,10 +516,16 @@ function handlePrivacyPort(port: chrome.runtime.Port) {
         // hit a protected page's SSO redirect without ever having said "log in".
         void runBrowserChat(port, message.chatId, text, () => plainChat(port, message.chatId, text), {
           onLoginForm: tabId => startLoginAutofill(port, message, text, tabId, text),
+          targetTabId: typeof message.targetTabId === 'number' ? message.targetTabId : undefined,
         });
       } else {
+        // Saved personal/login details live ONLY in the Autofill tab's own storage now (the
+        // shared PROFILE_STORE_KEY, also read by extensionProfileEntries()) -- chat never
+        // holds a copy of its own, so an explicit entries array from chat is no longer
+        // expected; fall back to the shared store exactly like AUTOFILL_START and the
+        // standalone page already do below.
         void (async () => startAutofill(port, message.windowId,
-          port.name === STANDALONE_PORT_NAME ? await extensionProfileEntries() : message.entries ?? [], {
+          message.entries?.length ? message.entries : await extensionProfileEntries(), {
           instruction: text, intent,
           tabScope: message.tabScope,
           targetTabId: typeof message.targetTabId === 'number' ? message.targetTabId : undefined,
@@ -529,7 +536,7 @@ function handlePrivacyPort(port: chrome.runtime.Port) {
       // sends none of them; the side panel AND the standalone page's connect flow send all
       // three. Passed straight through to the run, unchanged from Phase 1.
       void (async () => {
-        const entries = port.name === STANDALONE_PORT_NAME ? await extensionProfileEntries() : message.entries ?? [];
+        const entries = message.entries?.length ? message.entries : await extensionProfileEntries();
         await startAutofill(port, message.windowId, entries, {
           instruction: typeof message.instruction === 'string' ? message.instruction : undefined,
           intent: message.intent,
@@ -572,7 +579,12 @@ function handlePrivacyPort(port: chrome.runtime.Port) {
     } else if (message.type === 'AGENT_CONFIRM_RESPONSE') {
       resolvePendingConfirm(message.confirmId, !!message.approved);
     } else if (message.type === 'AGENT_DISCOVER_CLICKABLES') {
-      void discoverClickableTargets(message.windowId)
+      // targetTabId (when the caller has one, e.g. the credential-fill demo continuation
+      // pinning the exact tab it just filled) takes priority over guessing "whichever tab
+      // Chrome currently reports active" -- a saved-details resume can leave a DIFFERENT tab
+      // active by the time this runs (filling credentials now happens in the popup's own
+      // Autofill tab, a real tab switch).
+      void discoverClickableTargets(message.windowId, typeof message.targetTabId === 'number' ? message.targetTabId : undefined)
         .then(r => { try { port.postMessage({ type: 'AGENT_CLICKABLES_RESULT', ...r }); } catch { /* closed */ } })
         .catch(e => { try { port.postMessage({ type: 'AGENT_CLICKABLES_RESULT', error: String((e as Error)?.message ?? e) }); } catch { /* closed */ } });
     }
@@ -593,16 +605,22 @@ chrome.runtime.onConnect.addListener(port => {
 
 // externally_connectable: only a page whose origin matches manifest.json's
 // externally_connectable.matches (http://localhost/*) can reach this at all -- Chrome enforces
-// that before the port is ever handed to this listener. The extra name check keeps it to the
-// one channel the standalone page's connect flow actually uses.
+// that before the port is ever handed to this listener. The extra name+path check keeps each
+// channel to the one page it's meant for: the standalone chat page at "/", the MCP relay page
+// (web/mcp-relay.html) at "/mcp-relay" -- a different, separately-scoped bridge (see
+// extension/mcp-bridge.ts), routed to its OWN handler rather than handlePrivacyPort's chat/
+// autofill message set.
+const EXTERNAL_PORT_PATHS: Record<string, string> = { [STANDALONE_PORT_NAME]: '/', [MCP_RELAY_PORT_NAME]: '/mcp-relay' };
 try {
   chrome.runtime.onConnectExternal?.addListener(port => {
     const sender = port.sender?.url ? new URL(port.sender.url) : null;
     const localOrigin = new URL(ORIGIN);
-    if (port.name !== STANDALONE_PORT_NAME || !sender || sender.protocol !== 'http:' ||
-        !['localhost', '127.0.0.1'].includes(sender.hostname) || sender.port !== localOrigin.port || sender.pathname !== '/') {
+    const expectedPath = EXTERNAL_PORT_PATHS[port.name];
+    if (!expectedPath || !sender || sender.protocol !== 'http:' ||
+        !['localhost', '127.0.0.1'].includes(sender.hostname) || sender.port !== localOrigin.port || sender.pathname !== expectedPath) {
       port.disconnect(); return;
     }
+    if (port.name === MCP_RELAY_PORT_NAME) { handleMcpRelayPort(port); return; }
     handlePrivacyPort(port);
   });
 } catch { /* no onConnectExternal (older Chrome) -- standalone Connect will report unavailable */ }

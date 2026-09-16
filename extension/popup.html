@@ -16,6 +16,7 @@
     <button class="tab is-on" type="button" data-tab="fill" role="tab" aria-selected="true">Private fill</button>
     <button class="tab" type="button" data-tab="autofill" role="tab" aria-selected="false">Autofill</button>
     <button class="tab" type="button" data-tab="scan" role="tab" aria-selected="false">Page perception</button>
+    <button class="tab" type="button" data-tab="connectors" role="tab" aria-selected="false">Connectors</button>
   </nav>
 
   <section id="tab-fill" class="tabpane" role="tabpanel">
@@ -53,6 +54,32 @@
       <p class="eyebrow">YOUR DATA. YOUR CONTROL.</p>
       <h2 class="h1">Less typing.<br>More privacy.</h2>
       <p class="intro">Scan the form, choose your details, and fill locally. The planner receives references, never your values.</p>
+
+      <details class="af-saved-details">
+        <summary>Saved details (stored on this device only)</summary>
+        <p class="note">Stored encrypted on this device. Reused automatically here (leave a field in "This form asks for" blank to use the saved value) and whenever chat needs one -- e.g. "log in" -- via a reference handle; chat never holds or shows these values itself.</p>
+        <div class="af-saved-grid" id="af-saved-grid">
+          <label>First name<input data-ref="GIVEN_NAME_1" type="text" autocomplete="off" spellcheck="false" maxlength="120"></label>
+          <label>Last name<input data-ref="FAMILY_NAME_1" type="text" autocomplete="off" spellcheck="false" maxlength="120"></label>
+          <label class="af-wide">Full name<input data-ref="NAME_1" type="text" autocomplete="off" spellcheck="false" maxlength="200"></label>
+          <label class="af-wide">Email<input data-ref="EMAIL_1" type="text" autocomplete="off" spellcheck="false" maxlength="200"></label>
+          <label class="af-wide">Phone<input data-ref="TEL_1" type="text" autocomplete="off" spellcheck="false" maxlength="40"></label>
+          <label class="af-wide">Address line 1<input data-ref="ADDRESS_LINE1_1" type="text" autocomplete="off" spellcheck="false" maxlength="200"></label>
+          <label class="af-wide">Address line 2<input data-ref="ADDRESS_LINE2_1" type="text" autocomplete="off" spellcheck="false" maxlength="200"></label>
+          <label>City<input data-ref="ADDRESS_LEVEL2_1" type="text" autocomplete="off" spellcheck="false" maxlength="120"></label>
+          <label>State / region<input data-ref="ADDRESS_LEVEL1_1" type="text" autocomplete="off" spellcheck="false" maxlength="120"></label>
+          <label>Postal code<input data-ref="POSTAL_CODE_1" type="text" autocomplete="off" spellcheck="false" maxlength="40"></label>
+          <label>Country<input data-ref="COUNTRY_NAME_1" type="text" autocomplete="off" spellcheck="false" maxlength="120"></label>
+          <label class="af-wide">Organisation<input data-ref="ORGANIZATION_1" type="text" autocomplete="off" spellcheck="false" maxlength="200"></label>
+          <label class="af-wide">Coordinates<input data-ref="COORD_1" type="text" autocomplete="off" spellcheck="false" maxlength="120" placeholder="12.9716, 77.5946"></label>
+        </div>
+        <div class="af-saved-grid af-saved-credentials" id="af-saved-credentials">
+          <p class="note af-wide">Login credentials -- stored encrypted on this device only, never sent through chat. Used, via a reference handle, only when a page's login form is filled; the model never sees the value.</p>
+          <label class="af-wide">Username / email (login)<input data-ref="USERNAME_1" id="af-saved-username" maxlength="200" autocomplete="off"></label>
+          <label class="af-wide">Password (login)<input data-ref="PASSWORD_1" id="af-saved-password" type="password" maxlength="200" autocomplete="off"></label>
+        </div>
+      </details>
+
       <div class="actions"><button id="af-scan" type="button">Scan this form</button></div>
       <div id="af-scan-feedback" hidden></div>
       <p id="af-fields-note" class="note">Open the form in the tab, then scan it to see which fields it asks for.</p>
@@ -138,6 +165,32 @@
       <label class="toggle"><input type="checkbox" id="scan-overlay" checked> Draw marks on the page</label>
       <button id="scan-copy" class="ghost" type="button" disabled>Copy snapshot JSON</button>
     </footer>
+  </section>
+
+  <section id="tab-connectors" class="tabpane" role="tabpanel" hidden>
+    <main>
+      <p class="eyebrow">LOCAL AGENT · CHAT + BROWSER ACTIONS</p>
+      <h2 class="h1">Connect with local agent.</h2>
+      <p class="intro">Opens the Aegis side panel -- chat, agent mode, and saved-details autofill all live there. Nothing opens until you connect.</p>
+      <div id="connectors-widget" class="connectors-widget" data-state="not-connected">
+        <span id="connectors-dot" class="status-dot" data-state="off"></span>
+        <span id="connectors-label" class="connectors-label">Not connected</span>
+      </div>
+      <div class="actions">
+        <button id="connectors-connect" class="go" type="button">Connect with local agent</button>
+        <button id="connectors-disconnect" class="ghost" type="button" hidden>Disconnect</button>
+      </div>
+      <p id="connectors-note" class="note">Opens the side panel bound to this window. Everything inside it -- agent mode, saved-details fill, message input, audit cards -- is unchanged.</p>
+
+      <hr class="connectors-rule">
+
+      <p class="eyebrow">BONUS · MCP AGENTS (CLAUDE, ETC.)</p>
+      <h2 class="h1" style="font-size:20px;">Connect an MCP agent.</h2>
+      <p class="intro">Opens a relay tab any MCP-connected agent (Claude Code, Claude Desktop, or another MCP client configured with Aegis's MCP server) can request page scans and actions through -- the SAME on-device validator and confirmation gates as chat apply, with no extra trust. Nothing is reachable from outside your machine.</p>
+      <div class="actions">
+        <button id="connectors-mcp-open" class="ghost" type="button">Open MCP relay tab</button>
+      </div>
+    </main>
   </section>
 
 <script type="module" src="popup.js"></script></body></html>

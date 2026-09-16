@@ -29,13 +29,17 @@ export const REF_FOR_KIND: Record<FieldKind, ValueRef> = {
 export const FIELD_KINDS = Object.keys(REF_FOR_KIND) as FieldKind[];
 
 /** Human labels for the popup form only — never sent anywhere. */
-export const KIND_LABEL: Record<FieldKind, string> = {
+export const KIND_LABEL: Record<FieldKind | 'password' | 'username', string> = {
   'given-name': 'First name', 'family-name': 'Last name', name: 'Full name',
   email: 'Email', tel: 'Phone',
   'address-line1': 'Address line 1', 'address-line2': 'Address line 2',
   'address-level2': 'City', 'address-level1': 'State / region',
   'postal-code': 'Postal code', 'country-name': 'Country',
   organization: 'Organisation', coordinate: 'Coordinates', 'org-defined': 'Organization-defined data',
+  // AutofillControl.fieldKind's type includes these two (a login form's own scan), but they
+  // were missing here -- KIND_LABEL[k] silently returned undefined for them, showing literally
+  // "undefined (already filled)" in the popup's form-summary text.
+  username: 'Username or email', password: 'Password',
 };
 
 export interface AutofillControl { target: string; fieldKind: FieldKind | 'password' | 'username'; state: 'empty' | 'filled' }

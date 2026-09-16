@@ -16,7 +16,6 @@
  */
 import { analyzeScene, type SceneAnalysis } from './analyzer-io';
 import { redactImage } from './redact-canvas';
-import { encryptLocal, decryptLocal } from './local-crypto';
 
 const modeChip = document.querySelector<HTMLElement>('#sp-mode')!;
 const thread = document.querySelector<HTMLElement>('#sp-thread')!;
@@ -28,10 +27,6 @@ const actOnPage = document.querySelector<HTMLInputElement>('#sp-act-on-page')!;
 const agentActionsCheckbox = document.querySelector<HTMLInputElement>('#sp-agent-actions')!;
 const tabHint = document.querySelector<HTMLElement>('#sp-tab-hint')!;
 const newBtn = document.querySelector<HTMLButtonElement>('#sp-new')!;
-const detailInputs = [...document.querySelectorAll<HTMLInputElement>('#sp-details-grid input[data-ref], #sp-credentials-grid input[data-ref]')];
-/** These two refs are stored ENCRYPTED (local-crypto.ts's AES-GCM) -- every other "Your
- *  details" field stays plain JSON in chrome.storage.local, unchanged. */
-const ENCRYPTED_REFS = new Set(['USERNAME_1', 'PASSWORD_1']);
 const agentModeSelect = document.querySelector<HTMLSelectElement>('#sp-agent-mode')!;
 const agentModePill = document.querySelector<HTMLElement>('#sp-agent-mode-pill')!;
 const bypassDialog = document.querySelector<HTMLDialogElement>('#sp-bypass-dialog')!;
@@ -48,64 +43,42 @@ const planApproveApprove = document.querySelector<HTMLButtonElement>('#sp-plan-a
 const planApproveDeny = document.querySelector<HTMLButtonElement>('#sp-plan-approve-deny')!;
 const privacyProofBtn = document.querySelector<HTMLButtonElement>('#sp-privacy-proof')!;
 
-const STORE_KEY = 'aegis.sidepanel.profile';
-
-// ---- stored contact profile (device-local) --------------------------------------------
-async function loadProfile() {
+// ---- saved details now live ONLY in the Autofill tab (popup.ts's own "Saved details"
+// section) -- this panel never holds, edits, or displays a copy of them. PROFILE_STORE_KEY
+// is the SAME chrome.storage.local key that section reads/writes (and background.ts's
+// extensionProfileEntries() already resolves fills from); read-only here, and only to check
+// which refs are PRESENT -- USERNAME_1/PASSWORD_1 are encrypted ciphertext in storage, so a
+// presence check never decrypts or exposes a value, even to this page's own memory.
+const PROFILE_STORE_KEY = 'aegis.sidepanel.profile';
+async function savedProfileRefs(): Promise<Set<string>> {
   try {
-    const got = await chrome.storage.local.get(STORE_KEY);
-    const p = (got?.[STORE_KEY] ?? {}) as Record<string, string>;
-    for (const el of detailInputs) {
-      const ref = el.dataset.ref!;
-      const stored = p[ref];
-      if (typeof stored !== 'string' || !stored) continue;
-      if (ENCRYPTED_REFS.has(ref)) {
-        try { el.value = await decryptLocal(stored); } catch { /* corrupt/undecryptable -- leave blank, do not throw */ }
-      } else {
-        el.value = stored;
-      }
-    }
-  } catch { /* storage unavailable -- fields just start empty */ }
+    const got = await chrome.storage.local.get(PROFILE_STORE_KEY);
+    const stored = (got?.[PROFILE_STORE_KEY] ?? {}) as Record<string, string>;
+    return new Set(Object.keys(stored).filter(ref => typeof stored[ref] === 'string' && stored[ref]));
+  } catch { return new Set(); }
 }
-let profileWrite = Promise.resolve();
-function saveProfile(el: HTMLInputElement) {
-  const ref = el.dataset.ref!;
-  const value = el.value.trim();
-  // Only update the edited ref: the connected web chat may have added other details to the
-  // same extension vault while this panel was open. Serialize local edits so two rapid
-  // username/password changes cannot race each other's read-modify-write cycle.
-  profileWrite = profileWrite.then(async () => {
-    const got = await chrome.storage.local.get(STORE_KEY);
-    const profile = { ...((got?.[STORE_KEY] ?? {}) as Record<string, string>) };
-    if (value) profile[ref] = ENCRYPTED_REFS.has(ref) ? await encryptLocal(value) : value;
-    else delete profile[ref];
-    await chrome.storage.local.set({ [STORE_KEY]: profile });
-  }).catch(() => { /* storage unavailable -- do not expose a value through chat */ });
-}
-for (const el of detailInputs) el.addEventListener('change', () => {
-  saveProfile(el);
-  // A real login form was scanned before the extension asked for missing credentials.
-  if (pendingLoginResume && (el.dataset.ref === 'USERNAME_1' || el.dataset.ref === 'PASSWORD_1')) {
-    const username = detailInputs.find(d => d.dataset.ref === 'USERNAME_1');
-    const password = detailInputs.find(d => d.dataset.ref === 'PASSWORD_1');
-    if (username?.value.trim() && password?.value.trim()) {
-      const resume = pendingLoginResume;
-      pendingLoginResume = null;
-      const match = /,?\s*(?:and\s+)?then\b\s*|\bafter\s+that\b,?\s*/i.exec(resume.text);
-      const continuation = match ? resume.text.slice(match.index + match[0].length).trim() : '';
-      const text = continuation ? `log in, then ${continuation}` : 'log in';
-      pendingChatId = crypto.randomUUID();
-      pendingChatText = text;
-      pendingLoginSubmit = true;
-      pendingRefusals = [];
-      setBusy(true);
-      addMsg('system', 'Saved in the extension. Resuming the scanned login form automatically.');
-      send({ type: 'AUTOMATED_TURN', chatId: pendingChatId, windowId: resume.windowId,
-        targetTabId: resume.targetTabId, text,
-        entries: detailInputs.map(d => [d.dataset.ref!, d.value.trim()] as [string, string]).filter(([, v]) => v !== ''),
-        tabScope: { kind: 'user-active' } });
-    }
-  }
+// Fires when the Autofill tab's Saved details change (any surface's write to the same key) --
+// this is how a pending "add your username and password" prompt resumes automatically once
+// both are saved there, without this panel ever reading the values itself.
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== 'local' || !changes[PROFILE_STORE_KEY] || !pendingLoginResume) return;
+  const saved = (changes[PROFILE_STORE_KEY].newValue ?? {}) as Record<string, string>;
+  if (!saved.USERNAME_1 || !saved.PASSWORD_1) return;
+  const resume = pendingLoginResume;
+  pendingLoginResume = null;
+  const match = /,?\s*(?:and\s+)?then\b\s*|\bafter\s+that\b,?\s*/i.exec(resume.text);
+  const continuation = match ? resume.text.slice(match.index + match[0].length).trim() : '';
+  const text = continuation ? `log in, then ${continuation}` : 'log in';
+  pendingChatId = crypto.randomUUID();
+  pendingChatText = text;
+  pendingLoginSubmit = true;
+  pendingRefusals = [];
+  setBusy(true);
+  addMsg('system', 'Saved credentials detected in the Autofill tab. Resuming the scanned login form automatically.');
+  send({ type: 'AUTOMATED_TURN', chatId: pendingChatId, windowId: resume.windowId,
+    targetTabId: resume.targetTabId, text,
+    entries: [], // background falls back to the shared saved-details store for USERNAME_1/PASSWORD_1
+    tabScope: { kind: 'user-active' } });
 });
 
 // The local server owns general-chat memory for both interfaces; convo is a render copy.
@@ -625,20 +598,19 @@ function onMessage(m: any) {
         // directly rather than wrapped in the generic "Could not act on the page:" framing,
         // since this isn't a scan/read failure, just a report of what's missing.
         activeAudit?.fail(m.detail);
-        const username = detailInputs.find(el => el.dataset.ref === 'USERNAME_1');
-        const password = detailInputs.find(el => el.dataset.ref === 'PASSWORD_1');
         // `pendingLoginSubmit` alone only covers instructions the client recognised as
         // login-shaped BEFORE the page was ever scanned. A plain "browse and download X" can
         // still land on a real login wall mid-task -- the scan result itself (this exact
         // detail text, built from the ACTUAL page's field kinds) is the structural proof that
         // this is a login form, regardless of how the user originally phrased the request.
         const reachedLoginForm = pendingLoginSubmit || /\bPassword\b/.test(m.detail);
-        if (reachedLoginForm && (!username?.value.trim() || !password?.value.trim())) {
-          pendingLoginResume = { text: pendingChatText,
-            targetTabId: pendingLoginTargetTabId, windowId: pendingLoginWindowId };
-          document.querySelector<HTMLDetailsElement>('.sp-details')!.open = true;
-          addMsg('system', 'The extension scanned a login form. Add the missing username and password in Your details; I’ll resume automatically. Qwen receives only USERNAME_1 and PASSWORD_1 handles.');
-          (!username?.value.trim() ? username : password)?.focus();
+        if (reachedLoginForm) {
+          void savedProfileRefs().then(saved => {
+            if (saved.has('USERNAME_1') && saved.has('PASSWORD_1')) { addMsg('error', m.detail as string); return; }
+            pendingLoginResume = { text: pendingChatText,
+              targetTabId: pendingLoginTargetTabId, windowId: pendingLoginWindowId };
+            addMsg('system', "The extension scanned a login form but is missing saved credentials. Add your username and password in the Autofill tab's Saved details, then ask me to continue -- I'll resume automatically once both are saved.");
+          });
         } else addMsg('error', m.detail);
       } else if (m.reason === 'observation-failed') {
         const detail = typeof m.detail === 'string' && m.detail ? ` ${m.detail.slice(0, 200)}` : '';
@@ -752,12 +724,21 @@ async function resumeAfterLoginNavigation(text: string, chatId: string) {
  *  gets its one up-front approval here (the "plan" for this demo path is just this one step);
  *  Confirm/Bypass are handled entirely by AGENT_CONFIRM_REQUEST/the mode's own policy. */
 async function runSubmitDemoStep() {
-  const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true }).catch(() => [undefined]);
-  const windowId = tab?.windowId;
+  // Prefer the tab this SAME login flow already pinned (pendingLoginTargetTabId/windowId,
+  // still set from the original send/resume): re-querying "the active tab" here can resolve
+  // to a DIFFERENT tab -- filling saved credentials now happens in the popup's own Autofill
+  // tab, a real tab switch that can leave a different tab active by the time this runs.
+  let windowId = pendingLoginWindowId;
+  let targetTabId = pendingLoginTargetTabId;
+  if (targetTabId === undefined) {
+    const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true }).catch(() => [undefined]);
+    windowId = tab?.windowId;
+    targetTabId = tab?.id;
+  }
   pendingClickablesResolve = null;
   const discovery = await new Promise<any>(resolve => {
     pendingClickablesResolve = resolve;
-    send({ type: 'AGENT_DISCOVER_CLICKABLES', windowId });
+    send({ type: 'AGENT_DISCOVER_CLICKABLES', windowId, targetTabId });
   });
   if (discovery?.error) {
     addMsg('error', `Could not find a submit target on the page: ${discovery.error}.`);
@@ -778,7 +759,7 @@ async function runSubmitDemoStep() {
   setBusy(true);
   agentAudit = addAuditCard('Agent action — submit (navigate/click/submit demo continuation)');
   send({
-    type: 'AGENT_PLAN_RUN', windowId,
+    type: 'AGENT_PLAN_RUN', windowId, targetTabId,
     scanId: discovery.scanId, observationId: discovery.observationId, steps,
   });
 }
@@ -876,13 +857,12 @@ form.addEventListener('submit', async (e) => {
   } catch { /* fall through -- background resolves the tab too */ }
   pendingLoginTargetTabId = targetTabId;
   pendingLoginWindowId = windowId;
-  // No local "you have no saved values" pre-check here anymore -- an empty (or partial)
-  // "Your details" panel still triggers a real scan, so the background can report SPECIFICALLY
-  // which field kinds on THIS page have no saved value (see autofill-run.ts), instead of a
-  // blanket refusal before the page was ever read.
-  const entries = detailInputs
-    .map(el => [el.dataset.ref!, el.value.trim()] as [string, string])
-    .filter(([, v]) => v !== '');
+  // No entries built here at all: saved details now live ONLY in the Autofill tab's own
+  // storage. An empty array here still triggers a real scan, and background.ts's
+  // extensionProfileEntries() fallback resolves whatever is saved there -- the background
+  // can report SPECIFICALLY which field kinds on THIS page have no saved value (see
+  // autofill-run.ts), instead of a blanket refusal before the page was ever read.
+  const entries: Array<[string, string]> = [];
 
   pendingRefusals = [];
   send({
@@ -915,7 +895,6 @@ newBtn.addEventListener('click', () => {
 });
 
 connect();
-void loadProfile();
 updateModeChip();
 void refreshTabHint();
 addMsg('system', 'Ask Qwen or give a browser command: open a site, read a page, search, or fill a form.');

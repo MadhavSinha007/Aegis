@@ -13,6 +13,17 @@ export type BrowserRunOptions = {
   targetTabId?: number;
 };
 let activeBrowserRun: Run | null = null;
+/** Same purpose as autofill-run.ts's isAutofillBusy() -- lets extension/mcp-bridge.ts refuse
+ *  an MCP-driven action while a chat-driven browser run already owns the tab. */
+export function isBrowserChatBusy(): boolean { return activeBrowserRun !== null; }
+// Mirrors server/browser_planner.py's direct_signin_order() -- an order actually ABOUT signing
+// in, not just any instruction that happens to carry an onLoginForm handoff (which, since the
+// navigate/act branches generalized that handoff to guard against an INVOLUNTARY SSO redirect,
+// is now set for almost every instruction). Scopes the local "click the sole login_link"
+// shortcut below to genuine login intents; a plain "open X" landing on a page that merely HAS a
+// visible "Log in" nav link must not auto-click it -- confirmed live via a real regression
+// where it opened an unapproved confirmation dialog no caller was expecting.
+const DIRECT_SIGNIN_ORDER = /^\s*(?:(?:please|can you|could you|can u)\s+)?(?:log\s*in|login|sign\s*in)\b/i;
 
 function post(run: Run, message: object) {
   try { run.port.postMessage({ ...message, chatId: run.chatId }); } catch { run.controller.abort(); }
@@ -109,7 +120,8 @@ export async function runBrowserChat(
     for (let step = 0; step < 12; step++) {
       run.controller.signal.throwIfAborted();
       post(run, { type: 'BROWSER_PROGRESS', text: step ? 'Checking the next step…' : 'Understanding your request…' });
-      const signInLinks = options.onLoginForm && session.observation?.pageRoles?.includes('login_form') !== true
+      const signInLinks = options.onLoginForm && DIRECT_SIGNIN_ORDER.test(text) &&
+        session.observation?.pageRoles?.includes('login_form') !== true
         ? session.observation?.elements.filter(element => element.label === 'login_link') ?? [] : [];
       const clickedSignIn = results.some(result => result.action.kind === 'click' && result.target === 'login_link');
       // The public Chandrayaan page can show both Login/Signup and Browse and Download.
@@ -127,14 +139,22 @@ export async function runBrowserChat(
         break;
       }
       if (action.kind === 'done') {
-        // Navigation clicks never prove authentication. The credential pipeline is the
-        // only place allowed to complete a sign-in instruction after a scanned form.
-        if (options.onLoginForm) {
-          if (session.tabId !== undefined && session.observation?.pageRoles?.includes('login_form')) {
-            loginHandoffTabId = session.tabId;
-            answer = 'Reached the login form. Continuing with your encrypted saved details.';
-            break;
-          }
+        // Navigation/clicks never prove authentication on their own, so a genuinely
+        // login-intent order (DIRECT_SIGNIN_ORDER) must actually reach a login form and
+        // hand off to the credential pipeline -- it cannot claim "done" any other way. A
+        // plain navigate/act order that merely carries onLoginForm as an involuntary-SSO-
+        // redirect guard carries no such requirement: it completes normally unless it
+        // actually DID land on a login form, in which case handing off is still correct
+        // regardless of what the order literally said. Conflating the two made a plain
+        // "download X" that finished cleanly (never touching a login form) get rejected
+        // as an incomplete sign-in, confirmed live once a prior fix let such orders reach
+        // their real 'done' step instead of silently looping past it.
+        if (options.onLoginForm && session.tabId !== undefined && session.observation?.pageRoles?.includes('login_form')) {
+          loginHandoffTabId = session.tabId;
+          answer = 'Reached the login form. Continuing with your encrypted saved details.';
+          break;
+        }
+        if (options.onLoginForm && DIRECT_SIGNIN_ORDER.test(text)) {
           throw new Error('Sign-in is not complete. The login form was not reached; no credentials were submitted.');
         }
         answer = action.answer || 'Finished checking the page.';
@@ -163,14 +183,22 @@ export async function runBrowserChat(
         // real re-scan here; otherwise a click straight off a login link is checked against
         // the PRE-click page and the handoff (or the next plan call) sees stale data.
         observation = options.onLoginForm ? await observeBrowser(session, excludeTabId) : session.observation ?? await observeBrowser(session, excludeTabId);
-        if (planned.completeAfterAction === true && !options.onLoginForm) {
-          answer = 'Opened the requested page.';
-          break;
-        }
       }
+      // Check the login-form handoff BEFORE completeAfterAction: a plain navigate can still
+      // land on a login form via an involuntary SSO redirect, and that must hand off rather
+      // than be reported as merely "opened." Only once that's ruled out does completeAfterAction
+      // apply -- it must NOT be suppressed just because onLoginForm is set (that used to make
+      // every login-tagged navigate loop one extra, unwanted step past its actual destination,
+      // confirmed live: a plain "open PRADAN" kept running, hit the NEXT instruction's own
+      // plan-call interception, and got misrouted into auto-clicking a login link that belonged
+      // to a different, not-yet-sent chat turn).
       if (options.onLoginForm && session.tabId !== undefined && session.observation?.pageRoles?.includes('login_form')) {
         loginHandoffTabId = session.tabId;
         answer = 'Reached the login form. Continuing with your encrypted saved details.';
+        break;
+      }
+      if (action.kind !== 'observe' && planned.completeAfterAction === true) {
+        answer = 'Opened the requested page.';
         break;
       }
     }

@@ -5,6 +5,8 @@ import { toPlannerInput, PlannerBlocked } from './planner-gate';
 import type { SanitizedContext } from './contract';
 import { KIND_LABEL, type FieldKind } from './autofill-protocol';
 import { scanFeedback, revealScanResult } from './scan-feedback';
+import { encryptLocal, decryptLocal } from './local-crypto';
+import { ORIGIN } from './config';
 const pageScanFeedback = scanFeedback(document.querySelector<HTMLElement>('#page-scan-feedback')!);
 const formScanFeedback = scanFeedback(document.querySelector<HTMLElement>('#af-scan-feedback')!);
 const run = document.querySelector<HTMLButtonElement>('#run')!;
@@ -349,6 +351,7 @@ for (const tab of document.querySelectorAll<HTMLButtonElement>('.tab')) {
     (document.querySelector<HTMLElement>('#tab-fill')!).hidden = tab.dataset.tab !== 'fill';
     (document.querySelector<HTMLElement>('#tab-autofill')!).hidden = tab.dataset.tab !== 'autofill';
     (document.querySelector<HTMLElement>('#tab-scan')!).hidden = tab.dataset.tab !== 'scan';
+    (document.querySelector<HTMLElement>('#tab-connectors')!).hidden = tab.dataset.tab !== 'connectors';
   });
 }
 function showScanTab() {
@@ -563,11 +566,14 @@ afScan.addEventListener('click', () => {
 });
 
 afRun.addEventListener('click', () => {
+  // Left blank here on purpose is allowed through (no local "enter a value first" guard):
+  // the background falls back to the Saved details store (extensionProfileEntries()) for
+  // whatever isn't explicitly overridden above, so "Fill this page" with nothing typed still
+  // uses the SAME saved details a chat-triggered fill would use.
   const entries = afInputs
     .filter(i => !i.closest('label')!.hidden)
     .map(i => [i.dataset.ref!, i.value.trim()] as [string, string])
     .filter(([, v]) => v !== '');
-  if (!entries.length) { afStatus.textContent = 'Enter at least one value first.'; return; }
   afGeneration++;
   afBusy(true);
   afStatus.textContent = 'Reading the form locally…';
@@ -672,3 +678,123 @@ onBackgroundMessage(message => {
 });
 
 try { connectPort(); } catch { handlePortDisconnect(); }
+
+// --- Connectors tab: opens the Aegis side panel (its own native extension-context connection
+// -- no handshake needed, unlike the standalone web page's cross-origin connect flow). The
+// side panel is otherwise only reachable via Chrome's own side-panel picker menu, with no
+// button anywhere in the extension itself and no way to close it again from in-extension UI.
+// State is tracked here (chrome.storage.session -- cleared on browser restart, right for this
+// kind of ephemeral UI flag) since Chrome has no API to query whether a side panel is
+// currently open; best-effort if the user closes it via Chrome's own UI instead of Disconnect.
+type ConnectorsState = 'not-connected' | 'connecting' | 'connected';
+const CONNECTORS_STATE_KEY = 'aegis.connectorsPanelOpen';
+const connectorsWidget = document.querySelector<HTMLElement>('#connectors-widget')!;
+const connectorsDot = document.querySelector<HTMLElement>('#connectors-dot')!;
+const connectorsLabel = document.querySelector<HTMLElement>('#connectors-label')!;
+const connectorsConnectBtn = document.querySelector<HTMLButtonElement>('#connectors-connect')!;
+const connectorsDisconnectBtn = document.querySelector<HTMLButtonElement>('#connectors-disconnect')!;
+const connectorsNote = document.querySelector<HTMLElement>('#connectors-note')!;
+
+function renderConnectorsState(state: ConnectorsState, detail?: string) {
+  connectorsWidget.dataset.state = state;
+  connectorsDot.dataset.state = state === 'not-connected' ? 'off' : state;
+  connectorsLabel.textContent = state === 'connecting' ? 'Connecting…'
+    : state === 'connected' ? 'Connected — side panel open'
+    : 'Not connected';
+  connectorsConnectBtn.hidden = state !== 'not-connected';
+  connectorsConnectBtn.disabled = state === 'connecting';
+  connectorsDisconnectBtn.hidden = state !== 'connected';
+  connectorsNote.textContent = detail || (state === 'connected'
+    ? 'The side panel is open on this window. Disconnect closes it again.'
+    : 'Opens the side panel bound to this window. Everything inside it -- agent mode, saved-details fill, message input, audit cards -- is unchanged.');
+}
+
+async function currentWindowAndTab(): Promise<{ windowId: number; tabId?: number }> {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (tab?.windowId !== undefined) return { windowId: tab.windowId, tabId: tab.id };
+  const win = await chrome.windows.getCurrent();
+  return { windowId: win.id! };
+}
+
+connectorsConnectBtn.addEventListener('click', () => {
+  void (async () => {
+    renderConnectorsState('connecting');
+    try {
+      const { windowId, tabId } = await currentWindowAndTab();
+      if (tabId !== undefined) await chrome.sidePanel.setOptions({ tabId, enabled: true, path: 'sidepanel.html' });
+      await chrome.sidePanel.open({ windowId });
+      renderConnectorsState('connected');
+      await chrome.storage.session.set({ [CONNECTORS_STATE_KEY]: true }).catch(() => {});
+    } catch (e) {
+      renderConnectorsState('not-connected', e instanceof Error ? `Could not open the side panel: ${e.message}` : 'Could not open the side panel.');
+    }
+  })();
+});
+
+connectorsDisconnectBtn.addEventListener('click', () => {
+  void (async () => {
+    try {
+      const { tabId } = await currentWindowAndTab();
+      if (tabId !== undefined) await chrome.sidePanel.setOptions({ tabId, enabled: false });
+    } catch { /* best effort -- still reflect disconnected locally */ }
+    renderConnectorsState('not-connected');
+    await chrome.storage.session.set({ [CONNECTORS_STATE_KEY]: false }).catch(() => {});
+  })();
+});
+
+chrome.storage.session.get(CONNECTORS_STATE_KEY).then(got => {
+  renderConnectorsState(got?.[CONNECTORS_STATE_KEY] ? 'connected' : 'not-connected');
+}).catch(() => renderConnectorsState('not-connected'));
+
+// Bonus: opens the relay page (web/mcp-relay.html, served by the local Aegis server) that
+// bridges an MCP-connected external agent's tool calls into this same extension -- see
+// extension/mcp-bridge.ts. A plain new-tab open, same as any other "open a page" action; the
+// relay page's own Connect button drives the actual chrome.runtime.connect handshake.
+document.querySelector<HTMLButtonElement>('#connectors-mcp-open')?.addEventListener('click', () => {
+  void chrome.tabs.create({ url: `${ORIGIN}/mcp-relay` });
+});
+
+// --- Saved details (Autofill tab): the ONE place personal + login details are entered and
+// stored now -- chat (sidepanel.ts) no longer holds a copy of its own. SAVED_DETAILS_STORE_KEY
+// is the SAME chrome.storage.local key background.ts's extensionProfileEntries() already reads
+// -- a chat-triggered fill (startAutofill/startLoginAutofill) resolves from this SAME storage
+// whenever it isn't given explicit entries, so this is a UI relocation onto EXISTING storage
+// and reference-resolution, not new logic. USERNAME_1/PASSWORD_1 are encrypted with the same
+// local-crypto AES-GCM sidepanel.ts used to use; every other field stays plain JSON.
+const SAVED_DETAILS_STORE_KEY = 'aegis.sidepanel.profile';
+const SAVED_DETAILS_ENCRYPTED_REFS = new Set(['USERNAME_1', 'PASSWORD_1']);
+const savedDetailInputs = [...document.querySelectorAll<HTMLInputElement>(
+  '#af-saved-grid input[data-ref], #af-saved-credentials input[data-ref]')];
+
+async function loadSavedDetails() {
+  try {
+    const got = await chrome.storage.local.get(SAVED_DETAILS_STORE_KEY);
+    const stored = (got?.[SAVED_DETAILS_STORE_KEY] ?? {}) as Record<string, string>;
+    for (const el of savedDetailInputs) {
+      const ref = el.dataset.ref!;
+      const value = stored[ref];
+      if (typeof value !== 'string' || !value) continue;
+      if (SAVED_DETAILS_ENCRYPTED_REFS.has(ref)) {
+        try { el.value = await decryptLocal(value); } catch { /* corrupt/undecryptable -- leave blank, do not throw */ }
+      } else {
+        el.value = value;
+      }
+    }
+  } catch { /* storage unavailable -- fields just start empty */ }
+}
+let savedDetailsWrite = Promise.resolve();
+function saveSavedDetail(el: HTMLInputElement) {
+  const ref = el.dataset.ref!;
+  const value = el.value.trim();
+  // Only update the edited ref: chat's fallback read, or a future edit here, can race this
+  // read-modify-write -- serialize local edits so two rapid changes cannot clobber each other.
+  savedDetailsWrite = savedDetailsWrite.then(async () => {
+    const got = await chrome.storage.local.get(SAVED_DETAILS_STORE_KEY);
+    const profile = { ...((got?.[SAVED_DETAILS_STORE_KEY] ?? {}) as Record<string, string>) };
+    if (value) profile[ref] = SAVED_DETAILS_ENCRYPTED_REFS.has(ref) ? await encryptLocal(value) : value;
+    else delete profile[ref];
+    await chrome.storage.local.set({ [SAVED_DETAILS_STORE_KEY]: profile });
+  }).catch(() => { /* storage unavailable -- do not expose a value anywhere else */ });
+}
+for (const el of savedDetailInputs) el.addEventListener('change', () => saveSavedDetail(el));
+void loadSavedDetails();

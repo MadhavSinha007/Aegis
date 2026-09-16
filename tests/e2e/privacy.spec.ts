@@ -1127,6 +1127,33 @@ async function openSidePanel(demo: Demo): Promise<Page> {
   return sp;
 }
 
+/** Saved details (personal + login) now live ONLY in the popup's Autofill tab -- opens it,
+ *  switches to the tab, expands "Saved details", fills the given refs, and dispatches change
+ *  on each so they persist to the shared encrypted store. Chat (sidepanel.html) no longer has
+ *  any of its own detail inputs; it triggers the same fill mechanism, never holds a copy. */
+async function savePopupDetails(demo: Demo, entries: Array<[string, string]>): Promise<void> {
+  const worker = demo.context.serviceWorkers()[0];
+  const id = new URL(worker.url()).host;
+  const popup = await demo.context.newPage();
+  await popup.goto(`chrome-extension://${id}/popup.html`);
+  await popup.locator('.tab[data-tab="autofill"]').click();
+  await popup.locator('.af-saved-details summary').click();
+  for (const [ref, val] of entries) {
+    const input = popup.locator(`#af-saved-grid input[data-ref="${ref}"], #af-saved-credentials input[data-ref="${ref}"]`);
+    await input.fill(val);
+    await input.dispatchEvent('change');
+  }
+  // The actual chrome.storage.local.set() runs on a serialized async chain the 'change'
+  // handler never awaits -- closing the page immediately could tear it down mid-write. Poll
+  // storage from THIS page until every given ref actually landed before closing it.
+  await popup.waitForFunction(async (refs: string[]) => {
+    const got = await chrome.storage.local.get('aegis.sidepanel.profile');
+    const profile = got['aegis.sidepanel.profile'] as Record<string, string> | undefined;
+    return refs.every(ref => !!profile?.[ref]);
+  }, entries.map(([ref]) => ref), { timeout: 5000 });
+  await popup.close();
+}
+
 test('side panel: general chat mode reaches local Qwen with NO page access', async ({ demo }) => {
   const { context } = demo;
   let chatBody: { messages?: Array<{ role: string; content: string }> } | undefined;
@@ -1194,11 +1221,8 @@ test('side panel: "act on the current tab" runs the full scan -> Schema A -> /pl
   await page.bringToFront();
   demo.requests.length = 0;
 
+  await savePopupDetails(demo, [['GIVEN_NAME_1', 'Ada'], ['EMAIL_1', 'ada@analytical.example'], ['POSTAL_CODE_1', 'SW1A 1AA']]);
   const sp = await openSidePanel(demo);
-  await sp.locator('.sp-details > summary').click();
-  for (const [ref, val] of [['GIVEN_NAME_1', 'Ada'], ['EMAIL_1', 'ada@analytical.example'], ['POSTAL_CODE_1', 'SW1A 1AA']]) {
-    await sp.locator(`#sp-details-grid input[data-ref="${ref}"]`).fill(val);
-  }
   await sp.locator('#sp-act-on-page').check();
   await sp.locator('#sp-input').fill('fill my contact details');
   // In the real product the side panel is not a tab; here it is, so re-focus the target page
@@ -1332,9 +1356,8 @@ test('side panel: partial fill -- one saved value present, the other detected fi
   await page.bringToFront();
   demo.requests.length = 0;
 
+  await savePopupDetails(demo, [['EMAIL_1', 'ada@analytical.example']]);
   const sp = await openSidePanel(demo);
-  await sp.locator('.sp-details > summary').click();
-  await sp.locator('#sp-details-grid input[data-ref="EMAIL_1"]').fill('ada@analytical.example');
   await sp.locator('#sp-act-on-page').check();
   await sp.locator('#sp-input').fill('fill this form');
   await page.bringToFront();
@@ -1368,9 +1391,8 @@ test('side panel: "open X and login" navigates deterministically THEN runs the f
   }));
   demo.requests.length = 0;
 
+  await savePopupDetails(demo, [['EMAIL_1', 'ada@analytical.example']]);
   const sp = await openSidePanel(demo);
-  await sp.locator('.sp-details > summary').click();
-  await sp.locator('#sp-details-grid input[data-ref="EMAIL_1"]').fill('ada@analytical.example');
   await sp.locator('#sp-input').fill('open loginfixture.example.test and login');
   // Opening the side panel as a real Playwright page makes IT the "active tab" -- re-focus
   // the real target page right before Send, same pattern every other test in this file uses.
@@ -1414,9 +1436,8 @@ test('side panel: instruction carrying a typed value is scanned and NOT forwarde
   await page.bringToFront();
   demo.requests.length = 0;
 
+  await savePopupDetails(demo, [['EMAIL_1', 'real@user.example']]);
   const sp = await openSidePanel(demo);
-  await sp.locator('.sp-details > summary').click();
-  await sp.locator('#sp-details-grid input[data-ref="EMAIL_1"]').fill('real@user.example');
   await sp.locator('#sp-act-on-page').check();
   await sp.locator('#sp-input').fill('use email real@user.example please');
   await page.bringToFront();
@@ -1463,10 +1484,8 @@ test('side panel: switching tabs while the plan is in flight still applies ONLY 
   await tabB.goto('https://other.example.test/x');
   demo.requests.length = 0;
 
+  await savePopupDetails(demo, [['GIVEN_NAME_1', 'Ada'], ['EMAIL_1', 'ada@x.example']]);
   const sp = await openSidePanel(demo);
-  await sp.locator('.sp-details > summary').click();
-  await sp.locator('#sp-details-grid input[data-ref="GIVEN_NAME_1"]').fill('Ada');
-  await sp.locator('#sp-details-grid input[data-ref="EMAIL_1"]').fill('ada@x.example');
   await sp.locator('#sp-act-on-page').check();
   await sp.locator('#sp-input').fill('fill the form');
   await page.bringToFront();
@@ -1511,10 +1530,8 @@ test('reference-integrity refuses a plan when the scanned tab\'s DOM changes bef
   await page.bringToFront();
   demo.requests.length = 0;
 
+  await savePopupDetails(demo, [['GIVEN_NAME_1', 'Ada'], ['EMAIL_1', 'ada@x.example']]);
   const sp = await openSidePanel(demo);
-  await sp.locator('.sp-details > summary').click();
-  await sp.locator('#sp-details-grid input[data-ref="GIVEN_NAME_1"]').fill('Ada');
-  await sp.locator('#sp-details-grid input[data-ref="EMAIL_1"]').fill('ada@x.example');
   await sp.locator('#sp-act-on-page').check();
   await sp.locator('#sp-input').fill('fill the form');
   await page.bringToFront();

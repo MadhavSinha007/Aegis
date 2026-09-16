@@ -40,6 +40,29 @@ async function expectDatasetDownload(extensionPage: import('@playwright/test').P
   return items[0];
 }
 
+/** Saved details (personal + login) now live ONLY in the popup's Autofill tab -- opens a
+ *  fresh popup page, sets username/password there, and closes it. Chat (sidepanel.html) no
+ *  longer has any credential inputs of its own. */
+async function saveCredentials(context: import('@playwright/test').BrowserContext, id: string, username: string, password: string) {
+  const popup = await context.newPage();
+  await popup.goto(`chrome-extension://${id}/popup.html`);
+  await popup.locator('.tab[data-tab="autofill"]').click();
+  await popup.locator('.af-saved-details summary').click();
+  await popup.locator('#af-saved-username').fill(username);
+  await popup.locator('#af-saved-password').fill(password);
+  await popup.locator('#af-saved-username').dispatchEvent('change');
+  await popup.locator('#af-saved-password').dispatchEvent('change');
+  // The actual chrome.storage.local.set() runs on a serialized async chain the 'change'
+  // handler never awaits -- closing the page immediately could tear it down mid-write.
+  // Poll storage from THIS page until both refs actually landed before closing it.
+  await popup.waitForFunction(async () => {
+    const got = await chrome.storage.local.get('aegis.sidepanel.profile');
+    const profile = got['aegis.sidepanel.profile'] as Record<string, string> | undefined;
+    return !!profile?.USERNAME_1 && !!profile?.PASSWORD_1;
+  }, { timeout: 5000 });
+  await popup.close();
+}
+
 test('full demo loop: encrypted one-time credential capture -> reference-resolved login -> catalog -> one confirmed download', async ({ baseURL }) => {
   test.setTimeout(90_000);
   const { context, id } = await browser();
@@ -116,23 +139,18 @@ test('full demo loop: encrypted one-time credential capture -> reference-resolve
     //     does not send a planner request or ask for secrets in the chat composer.
     await panel.locator('#sp-input').fill('log in');
     await panel.locator('#sp-send').click();
-    await expect(panel.locator('.sp-msg.system').last()).toContainText('Add the missing username and password');
-    await expect(panel.locator('.sp-details')).toHaveAttribute('open', '');
-    await panel.locator('#sp-username').fill(REAL_USERNAME);
-    await panel.locator('#sp-password').fill(REAL_PASSWORD);
-    await panel.locator('#sp-username').dispatchEvent('change');
-    await panel.locator('#sp-password').dispatchEvent('change');
+    await expect(panel.locator('.sp-msg.system').last()).toContainText('missing saved credentials');
+    await target.bringToFront();
+    await saveCredentials(context, id, REAL_USERNAME, REAL_PASSWORD);
     const stored = await panel.evaluate(() => chrome.storage.local.get('aegis.sidepanel.profile'));
     const storedJson = JSON.stringify(stored);
     expect(storedJson).not.toContain(REAL_PASSWORD);
     expect(storedJson).not.toContain(REAL_USERNAME);
 
-    // The credentials now exist, so the repeated direct instruction scans the actual form and
-    // sends only refs. Submission follows automatically through its own confirmation gate.
-    // Submission follows automatically, but always through its own confirmation gate.
-    await panel.locator('#sp-input').fill('log in');
-    await target.bringToFront();
-    await panel.locator('#sp-send').click();
+    // The credentials now exist -- saving them (chrome.storage.onChanged, see sidepanel.ts)
+    // auto-resumes the SAME scanned login page; no need to resend "log in" by hand, and
+    // doing so would now race the auto-resume's own browser-agent run.
+    await new Promise(r => setTimeout(r, 6000));
     await expect(target.locator('#username')).toHaveValue(REAL_USERNAME, { timeout: 20_000 });
     await expect(target.locator('#password')).toHaveValue(REAL_PASSWORD, { timeout: 20_000 });
     expect(ctxSent?.fields?.some(f => f.kind === 'username')).toBe(true);
@@ -215,11 +233,7 @@ for (const variant of [
     const panel = await context.newPage();
     await panel.goto(`chrome-extension://${id}/sidepanel.html`);
 
-    await panel.locator('.sp-details > summary').click();
-    await panel.locator('#sp-username').fill(REAL_USERNAME);
-    await panel.locator('#sp-password').fill(REAL_PASSWORD);
-    await panel.locator('#sp-username').dispatchEvent('change');
-    await panel.locator('#sp-password').dispatchEvent('change');
+    await saveCredentials(context, id, REAL_USERNAME, REAL_PASSWORD);
 
     await panel.locator('#sp-input').fill(variant.order(baseURL!));
     await target.bringToFront();
@@ -290,11 +304,7 @@ test('connected web chat uses extension-owned credential refs for sign in, then 
     await target.goto(`${baseURL}/fixture/pradan-mock/login`);
     const panel = await context.newPage();
     await panel.goto(`chrome-extension://${id}/sidepanel.html`);
-    await panel.locator('.sp-details > summary').click();
-    await panel.locator('#sp-username').fill(username);
-    await panel.locator('#sp-password').fill(password);
-    await panel.locator('#sp-username').dispatchEvent('change');
-    await panel.locator('#sp-password').dispatchEvent('change');
+    await saveCredentials(context, id, username, password);
     const chat = await context.newPage();
     await chat.goto(`${baseURL}/`);
     await chat.locator('#onboarding-skip').click({ timeout: 5000 }).catch(() => {});
@@ -321,13 +331,12 @@ test('connected web chat uses extension-owned credential refs for sign in, then 
     expect(wireBodies.join('\n')).not.toContain(username);
     expect(wireBodies.join('\n')).not.toContain(password);
     expect(await chat.evaluate(() => localStorage.getItem('aegis.standalone.profile'))).toBeNull();
-    // Details saved from the connected page and later side-panel edits must coexist in the
+    // Details saved from the connected page and later Autofill-tab edits must coexist in the
     // extension-owned vault. Credentials remain ciphertext there.
     await chat.locator('#open-settings').click();
     await chat.locator('.setting-profile-grid input[data-ref="EMAIL_1"]').fill('researcher@example.test');
     await chat.locator('#save-settings').click();
-    await panel.locator('#sp-username').fill(username + '.updated');
-    await panel.locator('#sp-username').dispatchEvent('change');
+    await saveCredentials(context, id, username + '.updated', password);
     await expect.poll(async () => panel.evaluate(async () =>
       (await chrome.storage.local.get('aegis.sidepanel.profile'))['aegis.sidepanel.profile'] as { EMAIL_1?: string } | undefined,
     ).then(v => v?.EMAIL_1)).toBe('researcher@example.test');
@@ -394,19 +403,19 @@ test('SSO scan asks for missing credentials in extension details and automatical
     await panel.locator('#sp-input').fill('log in, then download the first Chandrayaan-2 dataset file');
     await target.bringToFront();
     await panel.locator('#sp-send').click();
-    await expect(panel.locator('.sp-details')).toHaveAttribute('open', '', { timeout: 20_000 });
     await expect(panel.locator('.sp-msg.system').last()).toContainText(/username and password/i);
     // The extension scans the real form before opening its local credential area. Qwen
     // does not get another planner turn in which it could propose a placeholder email.
     expect(goals).toContain('log in');
     expect(planCalls['log in']).toBe(1);
-    // Filling BOTH fields resumes at the scanned login page; the user never retypes it.
-    await panel.locator('#sp-username').fill(username);
-    await panel.locator('#sp-username').dispatchEvent('change');
-    await panel.locator('#sp-password').fill(password);
-    await panel.locator('#sp-password').dispatchEvent('change');
+    // Filling BOTH fields (now in the Autofill tab, not this panel) resumes at the scanned
+    // login page; the user never retypes it. The resume is a NEW, separate browser-agent run
+    // (chrome.storage.onChanged-triggered, not an inline continuation of the first one), so it
+    // legitimately re-observes the page once more before finding the same login form again --
+    // 2 plan calls total is correct here, not 1.
+    await saveCredentials(context, id, username, password);
     await expect.poll(() => goals, { timeout: 20_000 }).toContain('log in');
-    expect(planCalls['log in']).toBe(1);
+    await expect.poll(() => planCalls['log in'], { timeout: 20_000 }).toBe(2);
     await expect(target.locator('#principal')).toHaveValue(username, { timeout: 20_000 });
     await expect(target.locator('#secret')).toHaveValue(password, { timeout: 20_000 });
     await expect(panel.locator('#sp-step-confirm-dialog')).toBeVisible({ timeout: 20_000 });
@@ -487,11 +496,7 @@ test('public Chandrayaan page routes a sign-in order through Login/Signup to the
     await target.goto(`${baseURL}/fixture/pradan-mock/catalog`);
     const panel = await context.newPage();
     await panel.goto(`chrome-extension://${id}/sidepanel.html`);
-    await panel.locator('.sp-details summary').click();
-    await panel.locator('#sp-username').fill('local-researcher');
-    await panel.locator('#sp-password').fill('local-password');
-    await panel.locator('#sp-username').dispatchEvent('change');
-    await panel.locator('#sp-password').dispatchEvent('change');
+    await saveCredentials(context, id, 'local-researcher', 'local-password');
     await panel.locator('#sp-input').fill('log in');
     await target.bringToFront();
     await panel.locator('#sp-send').click();
@@ -549,11 +554,7 @@ test('RED TEAM (regression): a single compound "open X and log in" instruction r
 
     // Save credentials FIRST so the compound instruction is not intercepted client-side for
     // missing details -- it should go straight to the background's navigate-then-login path.
-    await panel.locator('.sp-details summary').click();
-    await panel.locator('#sp-username').fill(REAL_USERNAME);
-    await panel.locator('#sp-password').fill(REAL_PASSWORD);
-    await panel.locator('#sp-username').dispatchEvent('change');
-    await panel.locator('#sp-password').dispatchEvent('change');
+    await saveCredentials(context, id, REAL_USERNAME, REAL_PASSWORD);
 
     await panel.locator('#sp-input').fill(`open ${baseURL}/fixture/pradan-mock/login and log in, then go to the catalog`);
     await panel.locator('#sp-send').click();
@@ -597,11 +598,7 @@ test('privacy proof panel: renders real Schema A / redaction data from an actual
     const panel = await context.newPage();
     await panel.goto(`chrome-extension://${id}/sidepanel.html`);
 
-    await panel.locator('.sp-details summary').click();
-    await panel.locator('#sp-username').fill(REAL_USERNAME);
-    await panel.locator('#sp-password').fill(REAL_PASSWORD);
-    await panel.locator('#sp-username').dispatchEvent('change');
-    await panel.locator('#sp-password').dispatchEvent('change');
+    await saveCredentials(context, id, REAL_USERNAME, REAL_PASSWORD);
 
     await panel.locator('#sp-input').fill('log in');
     await target.bringToFront();

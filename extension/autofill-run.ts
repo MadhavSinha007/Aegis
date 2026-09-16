@@ -57,6 +57,11 @@ type Run = {
   tabScope: TabScope;
 };
 let active: Run | undefined;
+/** Whether any autofill run (popup/chat/standalone) currently owns the content-script
+ *  observation channel -- checked by extension/mcp-bridge.ts before starting an MCP-driven
+ *  scan/fill, so an MCP-connected agent is refused the same "one operation at a time" way any
+ *  other overlapping caller already is, never given priority over a human-driven run. */
+export function isAutofillBusy(): boolean { return active !== undefined; }
 
 const post = (run: Run, m: unknown) => { try { run.port.postMessage(m); } catch { /* closed */ } };
 const live = (run: Run) => { if (active !== run || run.abort.signal.aborted) fail('cancelled'); };
@@ -135,6 +140,17 @@ export async function startAutofill(port: chrome.runtime.Port, windowId: number 
     const tabUrl = tab?.url;
     if (tabId === undefined || !tabUrl) fail('wrong-tab');
     run.tabId = tabId; run.href = tabUrl;
+    // Captured HERE, immediately, rather than after the DOM scan / Schema A build below: those
+    // steps take real time (several async round-trips), during which something else can become
+    // the active tab in this window -- captureVisibleTab(windowId, ...) captures WHATEVER tab
+    // is active in that window, not this one specifically, and silently returns nothing useful
+    // (or refuses on a since-changed permission check) for the wrong tab. Capturing right after
+    // resolving the tab, before anything else runs, minimizes that window to effectively zero.
+    let screenshot: string | null = null;
+    for (let attempt = 0; attempt < 4 && !screenshot; attempt++) {
+      if (attempt) await new Promise(resolve => setTimeout(resolve, 350 * attempt));
+      screenshot = await chrome.tabs.captureVisibleTab(tab!.windowId, { format: 'png' }).catch(() => null);
+    }
     const injected = await chrome.scripting
       .executeScript({ target: { tabId }, files: ['autofill-content.js'] })
       .catch((e: unknown) => fail(
@@ -199,14 +215,6 @@ export async function startAutofill(port: chrome.runtime.Port, windowId: number 
     run.pageKind = (['checkout', 'signup', 'form', 'unknown'] as const).includes(observed.pageKind as never)
       ? observed.pageKind as 'checkout' | 'signup' | 'form' | 'unknown' : 'unknown';
 
-    // Best-effort: a screenshot is useful for the popup's local OCR vision gate, but the
-    // /plan-context path (vlm mode) sends NO image at all (Schema A is structure-only), and
-    // its own vision gate falls back to a text-only analyzer probe. A capture failure must
-    // not block the run -- only the deterministic /autofill path actually needs the frame,
-    // and it degrades to skipping the local OCR pass, not failing closed.
-    const screenshot = await chrome.tabs
-      .captureVisibleTab(tab!.windowId, { format: 'png' })
-      .catch(() => null);
     live(run);
     run.stage = 'vision';
     post(run, {
@@ -534,4 +542,4 @@ const _INVERSE: Record<string, FieldKind | 'password' | 'username'> = {
   ...Object.fromEntries(Object.entries(REF_FOR_KIND).map(([k, v]) => [v, k])),
   USERNAME_1: 'username', PASSWORD_1: 'password',
 };
-function REF_FOR_KIND_INVERSE(ref: ValueRef): FieldKind | 'password' | 'username' { return _INVERSE[ref]; }
+export function REF_FOR_KIND_INVERSE(ref: ValueRef): FieldKind | 'password' | 'username' { return _INVERSE[ref]; }
