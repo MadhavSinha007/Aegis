@@ -13,9 +13,10 @@ from server.models import (
     PlanFillAction, PlannerRequest, ScanVerdict,
 )
 from server.vlm_planner import VlmPlanRejected, plan_action
-from server.chat import create_chat_router
+from server.chat import allowed, create_chat_router
 from server.contract import ContractViolation, assert_sanitized_context
 from server.context_planner import ContextPlanRejected, route_planner
+from server.mcp_bridge import create_mcp_bridge_router
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -65,6 +66,12 @@ app.include_router(create_chat_router(VLM_BASE_URL))
 # Device-local perception (OCR / PII / secrets / faces) lives in a SEPARATE process --
 # server/analyzer.py, run on .venv-analyzer (CPython 3.12). It is not the planner boundary
 # and is never mounted here.
+
+# Bonus/demoable: lets an MCP-connected external agent (server/mcp_server.py, a separate OS
+# process) reach the SAME scan/validate/execute pipeline Qwen already uses, through the
+# extension's relay page -- see server/mcp_bridge.py's header comment. Not part of the core
+# route_planner/validator/Schema A-B pipeline; purely a new caller of it.
+app.include_router(create_mcp_bridge_router(allowed))
 
 
 @app.exception_handler(RequestValidationError)

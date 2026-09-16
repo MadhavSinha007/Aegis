@@ -128,6 +128,20 @@ class ChatRequest(BaseModel):
         return self
 
 
+def allowed(request: Request) -> bool:
+    """Same-origin, or the pinned dev extension's chrome-extension:// origin. Module-level (not
+    a request depends on any per-router state) so other routers -- e.g. server/mcp_bridge.py --
+    enforce the identical localhost-only trust boundary instead of duplicating this check."""
+    origin = request.headers.get('origin')
+    if not origin or origin == f'{request.url.scheme}://{request.url.netloc}':
+        return True
+    try:
+        extension_id = DEV_EXTENSION_ID_PATH.read_text().strip()
+    except OSError:
+        return False
+    return bool(extension_id) and origin == f'chrome-extension://{extension_id}'
+
+
 def create_chat_router(base_url: str) -> APIRouter:
     router = APIRouter()
     # One local session for both surfaces. RAM only; restarting the server clears it.
@@ -148,16 +162,6 @@ def create_chat_router(base_url: str) -> APIRouter:
         except OSError:
             return False
         return bool(pinned) and allowed(request) and request.headers.get('x-aegis-extension') == pinned
-
-    def allowed(request: Request) -> bool:
-        origin = request.headers.get('origin')
-        if not origin or origin == f'{request.url.scheme}://{request.url.netloc}':
-            return True
-        try:
-            extension_id = DEV_EXTENSION_ID_PATH.read_text().strip()
-        except OSError:
-            return False
-        return bool(extension_id) and origin == f'chrome-extension://{extension_id}'
 
     def snapshot():
         return {'history': list(history), 'revision': revision, 'provider': 'qwen-local'}
@@ -303,6 +307,18 @@ def create_chat_router(base_url: str) -> APIRouter:
     @router.get('/app.css')
     def chat_style():
         return FileResponse(WEB / 'app.css', media_type='text/css', headers={'Cache-Control': 'no-store'})
+
+    @router.get('/mcp-relay')
+    def mcp_relay_page():
+        return FileResponse(WEB / 'mcp-relay.html', headers={'Content-Security-Policy': CSP, 'Cache-Control': 'no-store'})
+
+    @router.get('/mcp-relay.js')
+    def mcp_relay_script():
+        return FileResponse(WEB / 'mcp-relay.js', media_type='text/javascript', headers={'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'})
+
+    @router.get('/mcp-relay.css')
+    def mcp_relay_style():
+        return FileResponse(WEB / 'mcp-relay.css', media_type='text/css', headers={'Cache-Control': 'no-store'})
 
     async def _model_ready() -> bool:
         """Short, bounded loopback health probe. Returns a plain boolean; the model server's

@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Aegis · MCP Relay</title>
+  <link rel="stylesheet" href="/mcp-relay.css">
+</head>
+<body>
+  <main>
+    <h1>Aegis · MCP Relay</h1>
+    <p class="sub">Bridges an MCP-connected agent's tool calls into this browser's Aegis extension. Keep this tab open while an agent is using scan_page / propose_action / execute_approved. Every action still goes through the same on-device validator and confirmation gates as chat.</p>
+
+    <div class="card">
+      <div class="status-row">
+        <span id="dot" class="dot" data-state="not-connected"></span>
+        <span id="label">Not connected</span>
+      </div>
+      <div class="actions">
+        <button id="connect" class="primary" type="button">Connect</button>
+        <button id="disconnect" type="button" hidden>Disconnect</button>
+      </div>
+    </div>
+
+    <div id="confirm" class="card">
+      <strong id="confirm-title">Confirm action</strong>
+      <p id="confirm-detail" style="margin:6px 0 0;"></p>
+      <ul id="confirm-reasons" class="reasons"></ul>
+      <div class="actions">
+        <button id="confirm-allow" class="primary" type="button">Allow</button>
+        <button id="confirm-deny" type="button">Deny</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <strong>Activity</strong>
+      <div id="log" style="margin-top:8px;"></div>
+    </div>
+  </main>
+  <script src="/mcp-relay.js" defer></script>
+</body>
+</html>

@@ -15,3 +15,10 @@ export const NAMED_PRADAN_URL = PRADAN_URL;
 // ordinary tab (see manifest.json's externally_connectable) -- that tab must never itself become
 // an automation target.
 export const STANDALONE_PORT_NAME = 'privacy-standalone';
+
+// The MCP relay page (web/mcp-relay.html, served by the same local server) -- a separate
+// externally_connectable page that bridges an MCP-connected external agent's tool calls
+// (server/mcp_bridge.py) into extension/mcp-bridge.ts. Same trust boundary as the standalone
+// page (a real localhost tab connecting via chrome.runtime.connect), a different port name so
+// background.ts can route it to the MCP-specific handlers instead of chat/autofill ones.
+export const MCP_RELAY_PORT_NAME = 'privacy-mcp-relay';

@@ -481,6 +481,61 @@ import { matchOrgText, normalizeOrgPolicy, removedContentPolicy, type OrgPolicy,
           (clickable.node as HTMLElement).click();
         }
         respond({ ok: true, executed: true, refusals: [] });
+      } else if (message.type === 'AF_VALIDATE') {
+        // Validate-only: an MCP-connected agent's "propose_action" tool needs to know whether
+        // a fill/click/submit plan WOULD be allowed before anything executes, without consuming
+        // the one-use observation (unlike AF_FILL/AF_CLICK, this never writes to the DOM and
+        // never clears `observation` -- a later AF_FILL/AF_CLICK/AF_VALIDATE call against the
+        // same observationId still works). Reuses validateActionPlan() -- the exact same
+        // function AF_FILL and AF_CLICK already call -- completely unchanged: an MCP caller is
+        // validated by the identical on-device gate Qwen's proposals already go through, with
+        // zero additional trust. Navigate actions are not included here (they carry no DOM ref
+        // to fingerprint) -- agent-actions.ts's runAgentPlan applies the same
+        // destination-bound-navigation check for those, exactly as it already does for chat.
+        if (!observation || observation.observationId !== message.observationId ||
+            observation.href !== location.href || observation.version !== version) throw new Error('Stale observation');
+        const obs = observation;
+        const byTarget = new Map(obs.fields.map(f => [f.target, f]));
+        const byClickable = new Map(obs.clickables.map(c => [c.target, c]));
+        const actions = message.actions as Array<{ type: 'fill' | 'click' | 'submit'; ref: string; value_ref: string | null; rationale: string }>;
+
+        const fingerprints: Record<string, FieldFingerprint> = {};
+        const live: Record<string, FieldFingerprint | null> = {};
+        const visibility: Record<string, ReturnType<typeof visibilityReport>> = {};
+        const formActionOriginByRef: Record<string, string | null> = {};
+        for (const a of actions) {
+          const field = byTarget.get(a.ref);
+          const clickable = byClickable.get(a.ref);
+          const node = field?.node ?? clickable?.node;
+          fingerprints[a.ref] = field?.fingerprint ?? clickable?.fingerprint ?? {
+            ref: a.ref, tag: '', type: '', nameAttr: '', formPath: '', rect: [0, 0, 0, 0],
+            kind: 'unknown', sensitivity: 'high',
+          };
+          if (node && node.isConnected) {
+            live[a.ref] = fingerprintElement(node, a.ref, field ? { kind: field.fingerprint.kind, sensitivity: field.fingerprint.sensitivity } : undefined);
+            visibility[a.ref] = visibilityReport(node);
+            formActionOriginByRef[a.ref] = formActionOrigin(node);
+          } else {
+            live[a.ref] = null;
+          }
+        }
+        const vctx: ValidationContext = {
+          scanId: message.scanId ?? obs.scanId,
+          pageOrigin: location.origin,
+          fingerprints, live, visibility, formActionOrigin: formActionOriginByRef,
+          valueRefKind,
+          confirmedHighOrigins: new Set<string>(message.confirmedHighOrigins ?? []),
+          confirmedNavigationUrls: new Set<string>(),
+          allowlistedNavigationUrls: new Set<string>(),
+          confirmedSubmitRefs: new Set<string>(message.confirmedSubmitRefs ?? []),
+        };
+        const plan = { schema_version: '1.2.1' as const, actions };
+        const verdict = validateActionPlan(plan, vctx.scanId, vctx);
+        respond({
+          ok: true,
+          allow: verdict.allow.map(a => a.ref),
+          refuse: verdict.refuse.map(r => ({ ref: r.action.ref, refusals: r.refusals })),
+        });
       } else if (message.type === 'AF_CANCEL') {
         observation = undefined;
         respond({ ok: true });
