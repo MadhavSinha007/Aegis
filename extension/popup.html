@@ -1,151 +1,280 @@
 <!doctype html>
-<html lang="en"><head>
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Privacy Agent</title><link rel="stylesheet" href="popup.css">
-</head><body>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Aegis Privacy Agent</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body class="aegis-popup-body">
+
+  <!-- Ambient background elements -->
+  <div class="ambient-glow glow-top-left" aria-hidden="true"></div>
+  <div class="ambient-glow glow-bottom-right" aria-hidden="true"></div>
+  <div class="ambient-grid-overlay" aria-hidden="true"></div>
+
+  <!-- Header -->
   <header class="bar">
-    <div class="who">
-      <span class="brand-kicker">AEGIS / SIH 26171</span>
-      <h1>Privacy Agent</h1>
-      <p id="scan-site">SIH 26171 · local perception</p>
+    <div class="brand-group">
+      <div class="who">
+        <div class="brand-mark-row">
+          <span class="brand-mark" aria-hidden="true">◒</span>
+          <span class="brand-text">AEGIS</span>
+          <span class="brand-badge">PRIVACY AGENT</span>
+        </div>
+        <p id="scan-site" class="brand-sub">SIH 26171 · local perception</p>
+      </div>
     </div>
-    <button id="scan" class="go" type="button">Scan page</button>
+    <div class="bar-actions">
+      <span class="sandbox-badge" title="Local on-device privacy enclave active">
+        <span class="pulse-dot"></span> ENCLAVE ACTIVE
+      </span>
+      <button id="scan" class="go" type="button" aria-label="Scan active page">Scan page</button>
+    </div>
   </header>
 
-  <nav class="tabs" role="tablist">
-    <button class="tab is-on" type="button" data-tab="fill" role="tab" aria-selected="true">Private fill</button>
-    <button class="tab" type="button" data-tab="autofill" role="tab" aria-selected="false">Autofill</button>
-    <button class="tab" type="button" data-tab="scan" role="tab" aria-selected="false">Page perception</button>
-    <button class="tab" type="button" data-tab="connectors" role="tab" aria-selected="false">Connectors</button>
+  <!-- Segmented Tabs Navigation -->
+  <nav class="tabs" role="tablist" aria-label="Aegis features">
+    <button class="tab is-on" type="button" data-tab="fill" role="tab" aria-selected="true">
+      <span class="tab-icon">◈</span> Private fill
+    </button>
+    <button class="tab" type="button" data-tab="autofill" role="tab" aria-selected="false">
+      <span class="tab-icon">◇</span> Autofill
+    </button>
+    <button class="tab" type="button" data-tab="scan" role="tab" aria-selected="false">
+      <span class="tab-icon">◎</span> Perception
+    </button>
+    <button class="tab" type="button" data-tab="connectors" role="tab" aria-selected="false">
+      <span class="tab-icon">◓</span> Connectors
+    </button>
   </nav>
 
+  <!-- ========================================================================= -->
+  <!-- TAB 1: PRIVATE FILL                                                       -->
+  <!-- ========================================================================= -->
   <section id="tab-fill" class="tabpane" role="tabpanel">
     <main>
-      <p class="eyebrow">ON-DEVICE · SYNTHETIC DEMO</p>
-      <h2 class="h1">Keep the address here.</h2>
-      <p class="intro">Vision runs locally. The planner receives a field reference, plus fixed scene facts, never the address or page pixels.</p>
-      <div class="withheld" role="img" aria-label="All screenshot pixels withheld from planner">
-        <span>PAGE PIXELS WITHHELD</span><small>No page pixels sent to the planner</small>
+      <!-- Hero Header & Emblem -->
+      <div class="hero-card">
+        <div class="hero-emblem-wrap" aria-hidden="true">
+          <div class="orbit-ring ring-outer"></div>
+          <div class="orbit-ring ring-mid"></div>
+          <div class="orbit-ring ring-inner"></div>
+          <svg class="emblem-svg" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M50 8L88 28V62L50 92L12 62V28L50 8Z" stroke="#d8c292" stroke-width="2" stroke-linejoin="round" class="shield-outline" />
+            <path d="M50 20L78 35V57L50 78L22 57V35L50 20Z" stroke="#8a805f" stroke-width="1.5" stroke-dasharray="4 4" class="shield-inner" />
+            <circle cx="50" cy="50" r="14" fill="#d8c292" fill-opacity="0.15" stroke="#d8c292" stroke-width="2" />
+            <path d="M50 36V64M36 50H64" stroke="#d8c292" stroke-width="2" stroke-linecap="round" />
+          </svg>
+        </div>
+        <p class="eyebrow">ON-DEVICE · SYNTHETIC DEMO</p>
+        <h2 class="h1">Keep the address here.</h2>
+        <p class="intro">Vision runs locally. The planner receives a field reference, plus fixed scene facts, never the address or page pixels.</p>
       </div>
-      <p id="status" role="status" aria-live="polite">Open a page with one shipping street-address field, enter your street address, then run.</p>
-      <label for="local-address">Your street address (one line)</label>
-      <input id="local-address" type="text" maxlength="200" autocomplete="off" spellcheck="false">
-      <p class="note">Held in this popup only until the task is captured, then cleared from this field. Run fills this address into the website, which can then read it. Leave blank only for the synthetic localhost fixture.</p>
-      <div class="actions"><button id="run" type="button">Run private fill</button><button id="cancel" type="button" disabled>Cancel</button></div>
-      <details><summary>What leaves this device?</summary><pre id="payload">No request sent.</pre></details>
-      <details><summary>View planner input (what the model actually received)</summary>
-        <p id="planner-input-status" class="note" role="status" aria-live="polite">No planner input built yet.</p>
-        <pre id="planner-input-context">—</pre>
-        <img id="planner-input-image" class="hidden" alt="Redacted screenshot handed to the planner">
+
+      <!-- Withheld Privacy Card -->
+      <div class="withheld" role="img" aria-label="All screenshot pixels withheld from planner">
+        <div class="withheld-icon-wrap" aria-hidden="true">
+          <span class="withheld-shield">🛡</span>
+        </div>
+        <div class="withheld-text">
+          <span class="withheld-title">PAGE PIXELS WITHHELD</span>
+          <small class="withheld-sub">Sensitive context stays local · zero cloud egress</small>
+        </div>
+      </div>
+
+      <!-- Status Card -->
+      <div class="status-card">
+        <div class="status-dot-indicator"><span class="pulse-dot"></span></div>
+        <p id="status" class="status-text" role="status" aria-live="polite">Open a page with one shipping street-address field, enter your street address, then run.</p>
+      </div>
+
+      <!-- Form Field -->
+      <div class="form-group">
+        <label for="local-address" class="field-label">Your street address (one line)</label>
+        <div class="input-wrap">
+          <input id="local-address" type="text" maxlength="200" autocomplete="off" spellcheck="false" placeholder="Enter local street address...">
+        </div>
+        <p class="note">Held in this popup only until the task is captured, then cleared from this field. Run fills this address into the website, which can then read it. Leave blank only for the synthetic localhost fixture.</p>
+      </div>
+
+      <!-- Action Buttons -->
+      <div class="actions">
+        <button id="run" class="btn-primary" type="button">Run private fill <span aria-hidden="true">→</span></button>
+        <button id="cancel" class="btn-secondary" type="button" disabled>Cancel</button>
+      </div>
+
+      <!-- Accordion Details -->
+      <details class="aegis-details">
+        <summary>What leaves this device?</summary>
+        <div class="details-body">
+          <pre id="payload">No request sent.</pre>
+        </div>
       </details>
-      <p id="planner-mode" class="note"></p>
-      <p id="decision" class="note" aria-live="polite"></p>
-      <p id="metrics" class="note"></p>
-      <details><summary>Local sanitized preview (prototype -- never sent)</summary>
-        <p id="preview-status" class="note" role="status" aria-live="polite">Not sent. Local-only preview.</p>
-        <img id="preview-image" class="hidden" alt="Local sanitized preview, never uploaded">
+
+      <details class="aegis-details">
+        <summary>View planner input (what the model actually received)</summary>
+        <div class="details-body">
+          <p id="planner-input-status" class="note" role="status" aria-live="polite">No planner input built yet.</p>
+          <pre id="planner-input-context">—</pre>
+          <img id="planner-input-image" class="hidden preview-img" alt="Redacted screenshot handed to the planner">
+        </div>
       </details>
-      <p class="note">Keep this popup open while running. Closing it cancels the task. Fills one empty shipping street-address field. Does not submit forms. This is not a general PII detector.</p>
+
+      <div class="telemetry-box">
+        <p id="planner-mode" class="note telemetry-line"></p>
+        <p id="decision" class="note telemetry-line" aria-live="polite"></p>
+        <p id="metrics" class="note telemetry-line"></p>
+      </div>
+
+      <details class="aegis-details">
+        <summary>Local sanitized preview (prototype -- never sent)</summary>
+        <div class="details-body">
+          <p id="preview-status" class="note" role="status" aria-live="polite">Not sent. Local-only preview.</p>
+          <img id="preview-image" class="hidden preview-img" alt="Local sanitized preview, never uploaded">
+        </div>
+      </details>
+
+      <p class="note footer-note">Keep this popup open while running. Closing it cancels the task. Fills one empty shipping street-address field. Does not submit forms. This is not a general PII detector.</p>
     </main>
   </section>
 
+  <!-- ========================================================================= -->
+  <!-- TAB 2: AUTOFILL                                                           -->
+  <!-- ========================================================================= -->
   <section id="tab-autofill" class="tabpane" role="tabpanel" hidden>
     <main>
-      <p class="eyebrow">YOUR DATA. YOUR CONTROL.</p>
-      <h2 class="h1">Less typing.<br>More privacy.</h2>
-      <p class="intro">Scan the form, choose your details, and fill locally. The planner receives references, never your values.</p>
+      <div class="hero-card">
+        <p class="eyebrow">YOUR DATA · YOUR CONTROL</p>
+        <h2 class="h1">Less typing.<br>More privacy.</h2>
+        <p class="intro">Scan the form, choose your details, and fill locally. The planner receives references, never your values.</p>
+      </div>
 
-      <details class="af-saved-details">
+      <!-- Saved Details Accordion -->
+      <details class="af-saved-details aegis-details">
         <summary>Saved details (stored on this device only)</summary>
-        <p class="note">Stored encrypted on this device. Reused automatically here (leave a field in "This form asks for" blank to use the saved value) and whenever chat needs one -- e.g. "log in" -- via a reference handle; chat never holds or shows these values itself.</p>
-        <div class="af-saved-grid" id="af-saved-grid">
-          <label>First name<input data-ref="GIVEN_NAME_1" type="text" autocomplete="off" spellcheck="false" maxlength="120"></label>
-          <label>Last name<input data-ref="FAMILY_NAME_1" type="text" autocomplete="off" spellcheck="false" maxlength="120"></label>
-          <label class="af-wide">Full name<input data-ref="NAME_1" type="text" autocomplete="off" spellcheck="false" maxlength="200"></label>
-          <label class="af-wide">Email<input data-ref="EMAIL_1" type="text" autocomplete="off" spellcheck="false" maxlength="200"></label>
-          <label class="af-wide">Phone<input data-ref="TEL_1" type="text" autocomplete="off" spellcheck="false" maxlength="40"></label>
-          <label class="af-wide">Address line 1<input data-ref="ADDRESS_LINE1_1" type="text" autocomplete="off" spellcheck="false" maxlength="200"></label>
-          <label class="af-wide">Address line 2<input data-ref="ADDRESS_LINE2_1" type="text" autocomplete="off" spellcheck="false" maxlength="200"></label>
-          <label>City<input data-ref="ADDRESS_LEVEL2_1" type="text" autocomplete="off" spellcheck="false" maxlength="120"></label>
-          <label>State / region<input data-ref="ADDRESS_LEVEL1_1" type="text" autocomplete="off" spellcheck="false" maxlength="120"></label>
-          <label>Postal code<input data-ref="POSTAL_CODE_1" type="text" autocomplete="off" spellcheck="false" maxlength="40"></label>
-          <label>Country<input data-ref="COUNTRY_NAME_1" type="text" autocomplete="off" spellcheck="false" maxlength="120"></label>
-          <label class="af-wide">Organisation<input data-ref="ORGANIZATION_1" type="text" autocomplete="off" spellcheck="false" maxlength="200"></label>
-          <label class="af-wide">Coordinates<input data-ref="COORD_1" type="text" autocomplete="off" spellcheck="false" maxlength="120" placeholder="12.9716, 77.5946"></label>
-        </div>
-        <div class="af-saved-grid af-saved-credentials" id="af-saved-credentials">
-          <p class="note af-wide">Login credentials -- stored encrypted on this device only, never sent through chat. Used, via a reference handle, only when a page's login form is filled; the model never sees the value.</p>
-          <label class="af-wide">Username / email (login)<input data-ref="USERNAME_1" id="af-saved-username" maxlength="200" autocomplete="off"></label>
-          <label class="af-wide">Password (login)<input data-ref="PASSWORD_1" id="af-saved-password" type="password" maxlength="200" autocomplete="off"></label>
+        <div class="details-body">
+          <p class="note">Stored encrypted on this device. Reused automatically here (leave a field in "This form asks for" blank to use the saved value) and whenever chat needs one -- e.g. "log in" -- via a reference handle; chat never holds or shows these values itself.</p>
+          <div class="af-saved-grid" id="af-saved-grid">
+            <label class="field-label">First name<input data-ref="GIVEN_NAME_1" type="text" autocomplete="off" spellcheck="false" maxlength="120"></label>
+            <label class="field-label">Last name<input data-ref="FAMILY_NAME_1" type="text" autocomplete="off" spellcheck="false" maxlength="120"></label>
+            <label class="field-label af-wide">Full name<input data-ref="NAME_1" type="text" autocomplete="off" spellcheck="false" maxlength="200"></label>
+            <label class="field-label af-wide">Email<input data-ref="EMAIL_1" type="text" autocomplete="off" spellcheck="false" maxlength="200"></label>
+            <label class="field-label af-wide">Phone<input data-ref="TEL_1" type="text" autocomplete="off" spellcheck="false" maxlength="40"></label>
+            <label class="field-label af-wide">Address line 1<input data-ref="ADDRESS_LINE1_1" type="text" autocomplete="off" spellcheck="false" maxlength="200"></label>
+            <label class="field-label af-wide">Address line 2<input data-ref="ADDRESS_LINE2_1" type="text" autocomplete="off" spellcheck="false" maxlength="200"></label>
+            <label class="field-label">City<input data-ref="ADDRESS_LEVEL2_1" type="text" autocomplete="off" spellcheck="false" maxlength="120"></label>
+            <label class="field-label">State / region<input data-ref="ADDRESS_LEVEL1_1" type="text" autocomplete="off" spellcheck="false" maxlength="120"></label>
+            <label class="field-label">Postal code<input data-ref="POSTAL_CODE_1" type="text" autocomplete="off" spellcheck="false" maxlength="40"></label>
+            <label class="field-label">Country<input data-ref="COUNTRY_NAME_1" type="text" autocomplete="off" spellcheck="false" maxlength="120"></label>
+            <label class="field-label af-wide">Organisation<input data-ref="ORGANIZATION_1" type="text" autocomplete="off" spellcheck="false" maxlength="200"></label>
+            <label class="field-label af-wide">Coordinates<input data-ref="COORD_1" type="text" autocomplete="off" spellcheck="false" maxlength="120" placeholder="12.9716, 77.5946"></label>
+          </div>
+          <div class="af-saved-grid af-saved-credentials" id="af-saved-credentials">
+            <p class="note af-wide">Login credentials -- stored encrypted on this device only, never sent through chat. Used, via a reference handle, only when a page's login form is filled; the model never sees the value.</p>
+            <label class="field-label af-wide">Username / email (login)<input data-ref="USERNAME_1" id="af-saved-username" maxlength="200" autocomplete="off"></label>
+            <label class="field-label af-wide">Password (login)<input data-ref="PASSWORD_1" id="af-saved-password" type="password" maxlength="200" autocomplete="off"></label>
+          </div>
         </div>
       </details>
 
-      <div class="actions"><button id="af-scan" type="button">Scan this form</button></div>
-      <div id="af-scan-feedback" hidden></div>
-      <p id="af-fields-note" class="note">Open the form in the tab, then scan it to see which fields it asks for.</p>
-      <div class="af-grid" hidden>
-        <label data-kind="given-name" hidden>First name<input data-ref="GIVEN_NAME_1" type="text" autocomplete="off" spellcheck="false" maxlength="120"></label>
-        <label data-kind="family-name" hidden>Last name<input data-ref="FAMILY_NAME_1" type="text" autocomplete="off" spellcheck="false" maxlength="120"></label>
-        <label class="af-wide" data-kind="name" hidden>Full name<input data-ref="NAME_1" type="text" autocomplete="off" spellcheck="false" maxlength="200"></label>
-        <label class="af-wide" data-kind="email" hidden>Email<input data-ref="EMAIL_1" type="text" autocomplete="off" spellcheck="false" maxlength="200"></label>
-        <label class="af-wide" data-kind="tel" hidden>Phone<input data-ref="TEL_1" type="text" autocomplete="off" spellcheck="false" maxlength="40"></label>
-        <label class="af-wide" data-kind="address-line1" hidden>Address line 1<input data-ref="ADDRESS_LINE1_1" type="text" autocomplete="off" spellcheck="false" maxlength="200"></label>
-        <label class="af-wide" data-kind="address-line2" hidden>Address line 2<input data-ref="ADDRESS_LINE2_1" type="text" autocomplete="off" spellcheck="false" maxlength="200"></label>
-        <label data-kind="address-level2" hidden>City<input data-ref="ADDRESS_LEVEL2_1" type="text" autocomplete="off" spellcheck="false" maxlength="120"></label>
-        <label data-kind="address-level1" hidden>State / region<input data-ref="ADDRESS_LEVEL1_1" type="text" autocomplete="off" spellcheck="false" maxlength="120"></label>
-        <label data-kind="postal-code" hidden>Postal code<input data-ref="POSTAL_CODE_1" type="text" autocomplete="off" spellcheck="false" maxlength="40"></label>
-        <label data-kind="country-name" hidden>Country<input data-ref="COUNTRY_NAME_1" type="text" autocomplete="off" spellcheck="false" maxlength="120"></label>
-        <label class="af-wide" data-kind="organization" hidden>Organisation<input data-ref="ORGANIZATION_1" type="text" autocomplete="off" spellcheck="false" maxlength="200"></label>
+      <div class="actions">
+        <button id="af-scan" class="btn-primary" type="button">Scan this form <span aria-hidden="true">◎</span></button>
       </div>
+      <div id="af-scan-feedback" hidden></div>
+      <p id="af-fields-note" class="note hint-card">Open the form in the tab, then scan it to see which fields it asks for.</p>
+
+      <div class="af-grid" hidden>
+        <label data-kind="given-name" class="field-label" hidden>First name<input data-ref="GIVEN_NAME_1" type="text" autocomplete="off" spellcheck="false" maxlength="120"></label>
+        <label data-kind="family-name" class="field-label" hidden>Last name<input data-ref="FAMILY_NAME_1" type="text" autocomplete="off" spellcheck="false" maxlength="120"></label>
+        <label class="af-wide field-label" data-kind="name" hidden>Full name<input data-ref="NAME_1" type="text" autocomplete="off" spellcheck="false" maxlength="200"></label>
+        <label class="af-wide field-label" data-kind="email" hidden>Email<input data-ref="EMAIL_1" type="text" autocomplete="off" spellcheck="false" maxlength="200"></label>
+        <label class="af-wide field-label" data-kind="tel" hidden>Phone<input data-ref="TEL_1" type="text" autocomplete="off" spellcheck="false" maxlength="40"></label>
+        <label class="af-wide field-label" data-kind="address-line1" hidden>Address line 1<input data-ref="ADDRESS_LINE1_1" type="text" autocomplete="off" spellcheck="false" maxlength="200"></label>
+        <label class="af-wide field-label" data-kind="address-line2" hidden>Address line 2<input data-ref="ADDRESS_LINE2_1" type="text" autocomplete="off" spellcheck="false" maxlength="200"></label>
+        <label data-kind="address-level2" class="field-label" hidden>City<input data-ref="ADDRESS_LEVEL2_1" type="text" autocomplete="off" spellcheck="false" maxlength="120"></label>
+        <label data-kind="address-level1" class="field-label" hidden>State / region<input data-ref="ADDRESS_LEVEL1_1" type="text" autocomplete="off" spellcheck="false" maxlength="120"></label>
+        <label data-kind="postal-code" class="field-label" hidden>Postal code<input data-ref="POSTAL_CODE_1" type="text" autocomplete="off" spellcheck="false" maxlength="40"></label>
+        <label data-kind="country-name" class="field-label" hidden>Country<input data-ref="COUNTRY_NAME_1" type="text" autocomplete="off" spellcheck="false" maxlength="120"></label>
+        <label class="af-wide field-label" data-kind="organization" hidden>Organisation<input data-ref="ORGANIZATION_1" type="text" autocomplete="off" spellcheck="false" maxlength="200"></label>
+      </div>
+
       <p class="note">Kept in this popup only until the task is captured, then cleared. Filled values become visible to the website. Leave a field blank to not offer it.</p>
-      <div class="actions"><button id="af-run" type="button" disabled>Fill this page</button><button id="af-cancel" type="button" disabled>Cancel</button></div>
-      <p id="af-status" role="status" aria-live="polite">Scan a form to begin.</p>
-      <details><summary>What leaves this device?</summary><pre id="af-payload">No request sent.</pre></details>
-      <p id="af-metrics" class="note"></p>
-      <div id="af-refusals" hidden>
+
+      <div class="actions">
+        <button id="af-run" class="btn-primary" type="button" disabled>Fill this page <span aria-hidden="true">→</span></button>
+        <button id="af-cancel" class="btn-secondary" type="button" disabled>Cancel</button>
+      </div>
+
+      <div class="status-card">
+        <p id="af-status" class="status-text" role="status" aria-live="polite">Scan a form to begin.</p>
+      </div>
+
+      <details class="aegis-details">
+        <summary>What leaves this device?</summary>
+        <div class="details-body">
+          <pre id="af-payload">No request sent.</pre>
+        </div>
+      </details>
+      <p id="af-metrics" class="note telemetry-line"></p>
+
+      <div id="af-refusals" class="refusals-card" hidden>
         <p class="note"><strong>Blocked by the on-device validator:</strong></p>
         <ul id="af-refusals-list"></ul>
       </div>
     </main>
   </section>
 
+  <!-- ========================================================================= -->
+  <!-- TAB 3: PAGE PERCEPTION                                                    -->
+  <!-- ========================================================================= -->
   <section id="tab-scan" class="tabpane" role="tabpanel" hidden>
     <div id="page-scan-feedback" hidden></div>
     <p id="scan-msg" class="msg" hidden></p>
 
+    <!-- Verdict Card -->
     <section id="scan-verdict" class="verdict" hidden>
-      <b id="scan-verdict-head">—</b>
+      <div class="verdict-header">
+        <span class="verdict-icon">◈</span>
+        <b id="scan-verdict-head">—</b>
+      </div>
       <span id="scan-verdict-note" class="verdict-note"></span>
       <p class="note">Sent to the server: counts only (elements, regions, sensitive fields, text runs, pixel totals). No page text, names, URL or pixels.</p>
     </section>
 
+    <!-- Technical Readout Grid -->
     <section id="scan-readout" class="readout" hidden>
       <div class="fig"><span class="n" id="scan-n-elements">0</span><span class="l">interactive elements</span></div>
       <div class="fig"><span class="n" id="scan-n-fields">0</span><span class="l">data-entry fields</span></div>
       <div class="fig"><span class="n mark-amber" id="scan-n-opaque">0</span><span class="l">regions needing pixels</span></div>
       <div class="fig"><span class="n mark-red" id="scan-n-sensitive">0</span><span class="l">sensitive fields</span></div>
-      <div class="fig"><span class="n mark-red" id="scan-n-critical">0</span><span class="l">critical (confirm every time)</span></div>
+      <div class="fig"><span class="n mark-red" id="scan-n-critical">0</span><span class="l">critical (confirm)</span></div>
       <div class="fig"><span class="n mark-amber" id="scan-n-unscored">0</span><span class="l">unscored (unknown)</span></div>
       <div class="fig"><span class="n" id="scan-n-text">0</span><span class="l">text line boxes</span></div>
     </section>
 
+    <!-- Budget Meter -->
     <section id="scan-budget" class="budget" hidden>
       <label for="scan-pixel" class="budget-label">Viewport a vision model still needs</label>
-      <meter id="scan-pixel" min="0" max="100" low="20" high="50" optimum="0" value="0"></meter>
+      <div class="meter-track">
+        <meter id="scan-pixel" min="0" max="100" low="20" high="50" optimum="0" value="0"></meter>
+      </div>
       <p class="budget-note"><span id="scan-pixel-pct">0%</span> of the viewport needs a vision model. The rest is described by the DOM for free.</p>
     </section>
 
+    <!-- Timing Pills -->
     <section id="scan-timing" class="timing" hidden>
-      <span>inject <b id="scan-t-inject">–</b></span>
-      <span>snapshot <b id="scan-t-snapshot">–</b></span>
-      <span>capture <b id="scan-t-capture">–</b></span>
-      <span class="tot">total <b id="scan-t-total">–</b></span>
+      <span class="timing-pill">inject <b id="scan-t-inject">–</b></span>
+      <span class="timing-pill">snapshot <b id="scan-t-snapshot">–</b></span>
+      <span class="timing-pill">capture <b id="scan-t-capture">–</b></span>
+      <span class="timing-pill tot">total <b id="scan-t-total">–</b></span>
     </section>
 
     <section id="scan-shot" class="shot-wrap" hidden>
       <p class="shot-note" id="scan-shot-note"></p>
     </section>
 
+    <!-- Element Inventory Table -->
     <section id="scan-table-wrap" class="table-wrap" hidden>
       <div class="table-head">
         <h2>Element inventory</h2>
@@ -155,10 +284,12 @@
           <button class="chip" type="button" data-filter="unnamed">Unnamed</button>
         </div>
       </div>
-      <table id="scan-tbl">
-        <thead><tr><th>#</th><th>Role</th><th>Name</th><th>Box</th></tr></thead>
-        <tbody id="scan-tbody"></tbody>
-      </table>
+      <div class="table-scroll">
+        <table id="scan-tbl">
+          <thead><tr><th>#</th><th>Role</th><th>Name</th><th>Box</th></tr></thead>
+          <tbody id="scan-tbody"></tbody>
+        </table>
+      </div>
     </section>
 
     <footer class="foot">
@@ -167,30 +298,43 @@
     </footer>
   </section>
 
+  <!-- ========================================================================= -->
+  <!-- TAB 4: CONNECTORS                                                         -->
+  <!-- ========================================================================= -->
   <section id="tab-connectors" class="tabpane" role="tabpanel" hidden>
     <main>
-      <p class="eyebrow">LOCAL AGENT · CHAT + BROWSER ACTIONS</p>
-      <h2 class="h1">Connect with local agent.</h2>
-      <p class="intro">Opens the Aegis side panel -- chat, agent mode, and saved-details autofill all live there. Nothing opens until you connect.</p>
+      <div class="hero-card">
+        <p class="eyebrow">LOCAL AGENT · CHAT + BROWSER ACTIONS</p>
+        <h2 class="h1">Connect with local agent.</h2>
+        <p class="intro">Opens the Aegis side panel -- chat, agent mode, and saved-details autofill all live there. Nothing opens until you connect.</p>
+      </div>
+
+      <!-- Connector Status Widget -->
       <div id="connectors-widget" class="connectors-widget" data-state="not-connected">
         <span id="connectors-dot" class="status-dot" data-state="off"></span>
         <span id="connectors-label" class="connectors-label">Not connected</span>
       </div>
+
       <div class="actions">
-        <button id="connectors-connect" class="go" type="button">Connect with local agent</button>
-        <button id="connectors-disconnect" class="ghost" type="button" hidden>Disconnect</button>
+        <button id="connectors-connect" class="btn-primary" type="button">Connect with local agent <span aria-hidden="true">→</span></button>
+        <button id="connectors-disconnect" class="btn-secondary" type="button" hidden>Disconnect</button>
       </div>
-      <p id="connectors-note" class="note">Opens the side panel bound to this window. Everything inside it -- agent mode, saved-details fill, message input, audit cards -- is unchanged.</p>
+      <p id="connectors-note" class="note hint-card">Opens the side panel bound to this window. Everything inside it -- agent mode, saved-details fill, message input, audit cards -- is unchanged.</p>
 
       <hr class="connectors-rule">
 
-      <p class="eyebrow">BONUS · MCP AGENTS (CLAUDE, ETC.)</p>
-      <h2 class="h1" style="font-size:20px;">Connect an MCP agent.</h2>
-      <p class="intro">Opens a relay tab any MCP-connected agent (Claude Code, Claude Desktop, or another MCP client configured with Aegis's MCP server) can request page scans and actions through -- the SAME on-device validator and confirmation gates as chat apply, with no extra trust. Nothing is reachable from outside your machine.</p>
+      <div class="hero-card mcp-hero">
+        <p class="eyebrow">BONUS · MCP AGENTS (CLAUDE, ETC.)</p>
+        <h2 class="h1" style="font-size:18px;">Connect an MCP agent.</h2>
+        <p class="intro">Opens a relay tab any MCP-connected agent (Claude Code, Claude Desktop, or another MCP client configured with Aegis's MCP server) can request page scans and actions through -- the SAME on-device validator and confirmation gates as chat apply, with no extra trust. Nothing is reachable from outside your machine.</p>
+      </div>
+
       <div class="actions">
-        <button id="connectors-mcp-open" class="ghost" type="button">Open MCP relay tab</button>
+        <button id="connectors-mcp-open" class="btn-secondary af-wide" type="button">Open MCP relay tab <span aria-hidden="true">↗</span></button>
       </div>
     </main>
   </section>
 
-<script type="module" src="popup.js"></script></body></html>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

@@ -30,27 +30,27 @@ export async function paintScanPrelude(): Promise<void> {
       // A single travelling energy front; no full-screen strobe or flashing.
       const y = -90 + (height + 200) * t;
       const wash = ctx!.createLinearGradient(0, y - 120, 0, y + 10);
-      wash.addColorStop(0, '#56cfe900'); wash.addColorStop(.9, '#39c6d522'); wash.addColorStop(1, '#91f5ea00');
+      wash.addColorStop(0, 'rgba(229, 201, 135, 0)'); wash.addColorStop(.9, 'rgba(229, 201, 135, 0.14)'); wash.addColorStop(1, 'rgba(95, 208, 138, 0)');
       ctx!.fillStyle = wash; ctx!.fillRect(0, y - 120, width, 140);
-      ctx!.shadowColor = '#37dccc'; ctx!.shadowBlur = 14;
-      ctx!.strokeStyle = '#5ecfc8'; ctx!.lineWidth = 1.6;
+      ctx!.shadowColor = '#e5c987'; ctx!.shadowBlur = 12;
+      ctx!.strokeStyle = '#e5c987'; ctx!.lineWidth = 1.6;
       ctx!.beginPath(); ctx!.moveTo(0, y); ctx!.lineTo(width, y); ctx!.stroke();
       const cx = width * .43, cy = height * .44, radius = 54 + Math.sin(t * Math.PI) * 38;
       for (let ring = 0; ring < 3; ring++) {
         ctx!.beginPath(); ctx!.ellipse(cx, cy, radius + ring * 16, (radius + ring * 16) * .38, -.4 + ring * .42, t * 7 + ring, t * 7 + ring + Math.PI * 1.55);
-        ctx!.strokeStyle = ['#4dbfcd99', '#62d6df88', '#507cae66'][ring]; ctx!.lineWidth = 1.3; ctx!.stroke();
+        ctx!.strokeStyle = ['rgba(229, 201, 135, 0.6)', 'rgba(95, 208, 138, 0.5)', 'rgba(138, 128, 95, 0.4)'][ring]; ctx!.lineWidth = 1.3; ctx!.stroke();
       }
       for (let i = 0; i < 26; i++) {
         const angle = i * 2.399 + t * 8, r = radius + (i % 3) * 16;
         const x = cx + Math.cos(angle) * r, py = cy + Math.sin(angle) * r * .57;
         ctx!.beginPath(); ctx!.arc(x, py, i % 5 === 0 ? 2.4 : 1.3, 0, Math.PI * 2);
-        ctx!.fillStyle = '#61cfc9'; ctx!.fill();
+        ctx!.fillStyle = i % 2 === 0 ? '#e5c987' : '#5fd08a'; ctx!.fill();
       }
       // Bolt at the centre of the particle field.
       ctx!.beginPath(); ctx!.moveTo(cx + 7, cy - 28); ctx!.lineTo(cx - 17, cy + 5);
       ctx!.lineTo(cx - 1, cy + 5); ctx!.lineTo(cx - 7, cy + 30);
       ctx!.lineTo(cx + 20, cy - 7); ctx!.lineTo(cx + 3, cy - 7); ctx!.closePath();
-      ctx!.fillStyle = '#4ebeb8'; ctx!.fill(); ctx!.shadowBlur = 0;
+      ctx!.fillStyle = '#d8c292'; ctx!.fill(); ctx!.shadowBlur = 0;
       frame = requestAnimationFrame(draw);
     }
     frame = requestAnimationFrame(draw);

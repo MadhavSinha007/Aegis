@@ -23,22 +23,22 @@
     const style = document.createElement('style');
     style.textContent = `
       .card{font:13px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
-        background:#1c1730;color:#f4f1ff;border:1px solid #6d5fc7;border-radius:10px;
-        padding:12px 14px;min-width:250px;max-width:320px;box-shadow:0 10px 28px rgba(0,0,0,.4);
+        background:#141715;color:#efebe1;border:1px solid #29302b;border-left:3px solid #e5c987;border-radius:10px;
+        padding:12px 14px;min-width:250px;max-width:320px;box-shadow:0 12px 32px rgba(0,0,0,.5);
         display:flex;flex-direction:column;gap:8px;}
       .row{display:flex;align-items:center;gap:8px;}
-      .dot{width:8px;height:8px;border-radius:50%;background:#8b7ff0;flex:none;}
+      .dot{width:8px;height:8px;border-radius:50%;background:#5fd08a;box-shadow:0 0 6px rgba(95,208,138,0.4);flex:none;}
       .dot.busy{animation:aegis-pulse 1s ease-in-out infinite;}
       @keyframes aegis-pulse{0%,100%{opacity:.3}50%{opacity:1}}
-      .title{font-weight:600;letter-spacing:.01em;}
-      .msg{opacity:.88;}
+      .title{font-weight:600;letter-spacing:.01em;color:#efebe1;}
+      .msg{color:#949a90;font-size:12px;}
       .actions{display:flex;gap:8px;justify-content:flex-end;margin-top:2px;}
-      button{font:inherit;border:none;border-radius:6px;padding:5px 11px;cursor:pointer;}
-      button:focus-visible{outline:2px solid #b3a6ff;outline-offset:1px;}
-      .approve{background:#8b7ff0;color:#160f2e;font-weight:600;}
-      .approve:hover{background:#a297f5;}
-      .dismiss{background:transparent;color:#cfc8f5;border:1px solid #4d4370;}
-      .dismiss:hover{background:#2a2347;}
+      button{font:inherit;border:none;border-radius:6px;padding:6px 12px;cursor:pointer;font-size:12px;}
+      button:focus-visible{outline:2px solid #e5c987;outline-offset:1px;}
+      .approve{background:#e5c987;color:#141715;font-weight:600;}
+      .approve:hover{background:#ecd6a7;}
+      .dismiss{background:#1b1f1c;color:#d7dbd1;border:1px solid #29302b;}
+      .dismiss:hover{background:#222823;border-color:#3c443e;}
     `;
     card = document.createElement('div');
     card.className = 'card';
